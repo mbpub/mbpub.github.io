@@ -427,6 +427,8 @@ The matching rules in practice are:
 - if the client connects to an IP address such as `127.0.0.1`, that IP address must appear in a SAN entry of type `IP`
 - the certificate chain can be valid and trusted, but the connection still fails if the requested host name or IP does not match the SAN
 
+This DNS or IP matching applies to the **leaf certificate** presented by the server. The CA certificate does not need to contain the server DNS name. The CA is validated as the issuer in the trust chain, while the leaf certificate is validated as the service identity.
+
 Examples:
 
 | Client connects to | Certificate must contain |
