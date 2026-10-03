@@ -144,6 +144,22 @@ The scope strings differ between the two models.
 
 For delegated access, the app asks for concrete scopes. For app-only access, `.default` means the set of Graph application permissions already granted to the app registration.
 
+### Permission and scope terminology
+
+The same Graph capability is often described through both permission language and scope language, so the terms need to stay separate.
+
+| Term | Meaning | Example |
+|---|---|---|
+| permission | the access right configured on the app registration for Microsoft Graph | `User.Read`, `Files.Read`, `User.Read.All` |
+| delegated permission | a Graph permission used when a signed-in user is present | `User.Read`, `Files.Read`, `Sites.Read.All` |
+| application permission | a Graph permission used when the app acts without a signed-in user | `User.Read.All`, `Files.Read.All`, `Sites.Read.All` |
+| scope string | the value sent in a delegated token request | `User.Read` |
+| `.default` scope | special scope value that means "use the application permissions already granted to this app for this resource" | `https://graph.microsoft.com/.default` |
+
+In the **App registrations -> API permissions** page, values such as `User.Read` are shown as **Microsoft Graph permissions**. They appear under either **Delegated permissions** or **Application permissions** depending on the access model.
+
+In delegated flows, values such as `User.Read` are also the scope strings sent to Entra ID during token acquisition. In app-only flows, the code usually does not send individual application permission names as scopes. It sends `.default`, and Entra ID issues a token containing the already granted Graph application permissions.
+
 ### Permission selection guide
 
 Permission selection becomes simpler when it starts from the operation being implemented.
