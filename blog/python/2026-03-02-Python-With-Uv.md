@@ -12,6 +12,7 @@
 | `uv add ...` | declare dependencies | add FastAPI, Ruff, mypy, or pytest |
 | `uv sync` | materialize the environment from project files | create or update `.venv` to match `pyproject.toml` and `uv.lock` |
 | `uv run ...` | run commands inside the project environment | start Uvicorn, run Ruff, or run tests |
+| `uvx ...` | run a standalone tool in an isolated tool environment | run `ty` without adding it to the project |
 | `uv venv` | create a virtual environment explicitly | useful when the environment should exist before later steps |
 
 This page shows a `uv` setup for a small Python web project, including:
@@ -98,12 +99,14 @@ uv add fastapi pydantic-settings uvicorn
 uv add --dev ruff mypy pytest
 ```
 
-That creates:
+In that sequence, `uv init` is the step that creates `pyproject.toml` for the project. The later commands add the Python version pin, the virtual environment, and the dependency declarations.
 
-- a `pyproject.toml`
-- a local virtual environment in `.venv`
-- dependencies managed by `uv`
-- a pinned Python version for the folder
+That results in:
+
+- a `pyproject.toml` created by `uv init`
+- a `.python-version` file written by `uv python pin 3.12`
+- a local virtual environment in `.venv`, created explicitly by `uv venv`
+- dependencies added to `pyproject.toml` by `uv add ...`
 
 If the project should run under [Gunicorn](https://gunicorn.org/) in Linux deployments, add it explicitly:
 
@@ -163,13 +166,21 @@ Important parts:
 - `[dependency-groups]` can separate development tools from runtime packages
 - `[tool.*]` sections configure linters, formatters, and type checkers
 
+Tools declared in the dependency groups and configured in `[tool.*]` sections are typically run with `uv run`:
+
+```bash
+uv run ruff check .
+uv run mypy app
+uv run pytest
+```
+
 After dependency changes, `uv` also maintains a lock file:
 
 ```bash
 uv lock
 ```
 
-That produces `uv.lock`, which makes later environment recreation and container builds more reproducible.
+That writes a `uv.lock` file, which makes later environment recreation and container builds more reproducible.
 
 Add a runtime dependency:
 
@@ -189,13 +200,27 @@ Sync the environment from the project file:
 uv sync
 ```
 
+If `uv.lock` is present, `uv sync` uses it to recreate the resolved dependency set in the environment.
+
+Export the resolved project dependencies as a `pip`-style `requirements.txt`:
+
+```bash
+uv export -o requirements.txt
+```
+
+This exports the locked dependency set from the project as a `requirements.txt` file instead of copying the raw dependency declarations directly out of `pyproject.toml`.
+
 ## Virtual environments with `uv`
 
-`uv venv` creates a local virtual environment, usually in `.venv`.
+In a project with `pyproject.toml`, `uv` creates the project virtual environment as needed. The first `uv run`, `uv sync`, or `uv lock` command creates the project `.venv` if it does not already exist.
+
+`uv venv` creates that local virtual environment explicitly, usually in `.venv`.
 
 ```bash
 uv venv
 ```
+
+An explicit `uv venv` step is needed when the environment should exist before those project commands run, or when later steps expect `.venv` to be present immediately for manual activation or editor setup.
 
 Manual activation is also possible:
 
@@ -213,12 +238,22 @@ source .venv/bin/activate
 
 But with `uv`, activation is often optional because `uv run ...` can execute commands in the project environment directly.
 
+In VS Code, the Python extension activates the selected project environment automatically when a new integrated terminal is opened. If the project's `.venv` has been selected as the interpreter, the terminal starts with that environment activated.
+
 ## Minimal code structure
 
-A small web project can start with:
+A small web project can start with a Git repository:
+
+```bash
+git init
+```
+
+After that, a small web project can use a layout like this:
 
 ```text
 hello-uv/
+├─ .editorconfig
+├─ .gitignore
 ├─ .python-version
 ├─ .venv/
 ├─ pyproject.toml
@@ -234,6 +269,45 @@ hello-uv/
 │  └─ settings.py
 └─ tests/
    └─ test_smoke.py
+```
+
+A typical `.gitignore` for this kind of `uv` project can look like this:
+
+```gitignore
+# virtual environments
+.venv/
+
+# Python cache and build output
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# local environment files
+.env
+```
+
+A suitable `.editorconfig` for Python can look like this:
+
+```ini
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false
 ```
 
 Example `app/main.py`:
@@ -301,6 +375,18 @@ uv run gunicorn app.main:app -k uvicorn.workers.UvicornWorker -w 2 -b 0.0.0.0:80
 ```
 
 Here, `app.main:app` has the same meaning: load the `app.main` module and use the `app` object exported from it as the application entry point.
+
+In this setup, Gunicorn is the parent process that binds the listening socket, starts worker processes, monitors them, and restarts them if one exits unexpectedly. The `-w 2` setting creates two worker processes for the application. That number is only an example. A common starting point is `(2 × CPU cores) + 1`, then adjust it under load.
+
+Request handling is split between those layers:
+
+- **Gunicorn** accepts the server process role: bind address, worker lifecycle, and process supervision
+- **UvicornWorker** is the worker class started inside each Gunicorn worker process
+- **Uvicorn** handles the ASGI server work inside those workers: HTTP parsing, connection handling, and calling the ASGI application
+
+Gunicorn by itself is not the ASGI server in this command. Without an ASGI-capable worker class, Gunicorn does not run a FastAPI or Starlette application correctly. The `uvicorn.workers.UvicornWorker` setting is what makes each Gunicorn worker serve the app as ASGI.
+
+The workers share the same listening socket managed by Gunicorn. Incoming connections are handled by whichever worker process accepts the next connection, so the load is spread across the worker pool at the process level.
 
 Typical roles:
 
@@ -439,6 +525,8 @@ A common small-tool setup is:
 `uv` is not an alternative linter or formatter like Ruff. It is the tool that installs, manages, and runs project tools. In that role, `uv` can install and execute tools such as Ruff, mypy, ty, pytest, Black, or other command-line utilities inside the project environment.
 
 One common pattern is to add tools as development dependencies and run them through `uv run`. Another pattern is `uv tool ...`, which is used for installing and running standalone CLI tools outside one specific project environment.
+
+`uvx` is the short alias for `uv tool run`. It is not a general shortcut for `uv run`. In practice, `uv run` executes commands in the current project environment, while `uvx` runs a tool in an isolated tool environment outside the project.
 
 Run them with `uv`:
 
