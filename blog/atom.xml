@@ -12,6 +12,12 @@
     <updated>2026-11-30T00:00:00Z</updated>
   </entry>
   <entry>
+    <title>RAG with Azure AI Search Index, Blob Storage, and Python</title>
+    <id>https://mbpub.github.io/#blog/cloud/2026-11-10-RAG-With-Azure-Search-Index.md</id>
+    <link href="https://mbpub.github.io/#blog/cloud/2026-11-10-RAG-With-Azure-Search-Index.md" />
+    <updated>2026-11-10T00:00:00Z</updated>
+  </entry>
+  <entry>
     <title>VM creation in Azure and AWS</title>
     <id>https://mbpub.github.io/#blog/cloud/2026-11-09-VMs-Azure-AWS.md</id>
     <link href="https://mbpub.github.io/#blog/cloud/2026-11-09-VMs-Azure-AWS.md" />
@@ -28,11 +34,5 @@
     <id>https://mbpub.github.io/#blog/cloud/2026-11-07-AWS-CloudFormation.md</id>
     <link href="https://mbpub.github.io/#blog/cloud/2026-11-07-AWS-CloudFormation.md" />
     <updated>2026-11-07T00:00:00Z</updated>
-  </entry>
-  <entry>
-    <title>AWS Cognito with FastAPI and Vue SPA</title>
-    <id>https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md</id>
-    <link href="https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md" />
-    <updated>2026-10-13T00:00:00Z</updated>
   </entry>
 </feed>

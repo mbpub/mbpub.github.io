@@ -1,5 +1,6 @@
 [
   {"path":"cloud/2026-11-30-Azure-DevOps-Pipelines.md","title":"Azure DevOps Pipelines","date":"2026-11-30","tags":["azure","azure-devops"]},
+  {"path":"cloud/2026-11-10-RAG-With-Azure-Search-Index.md","title":"RAG with Azure AI Search Index, Blob Storage, and Python","date":"2026-11-10","tags":["azure","python","rag","ai-search","fastapi"]},
   {"path":"cloud/2026-11-09-VMs-Azure-AWS.md","title":"VM creation in Azure and AWS","date":"2026-11-09","tags":["azure","aws","bicep","cloudformation","vm","networking"]},
   {"path":"cloud/2026-11-08-Azure-Bicep.md","title":"Azure Bicep","date":"2026-11-08","tags":["azure","bicep","devops","iac"]},
   {"path":"cloud/2026-11-07-AWS-CloudFormation.md","title":"AWS CloudFormation","date":"2026-11-07","tags":["aws","cloudformation","devops","iac"]},
