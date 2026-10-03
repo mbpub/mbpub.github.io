@@ -875,6 +875,72 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
 This keeps the middleware self-contained: it reads the header, validates the token, opens any session it needs, and stores plain Python objects on the request for later code.
 
+### Global API error handling
+
+FastAPI can handle API errors globally so routes and services do not need to build the same error JSON structure repeatedly. One way to do that is middleware that catches exceptions and returns one common JSON envelope.
+
+This pattern is often used when every API error response should have the same shape, for example `isError`, `errorCode`, `message`, and optional request metadata.
+
+```python
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+
+app = FastAPI()
+
+class ApiErrorMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        try:
+            return await call_next(request)
+        except HTTPException as exc:
+            # Convert FastAPI HTTP errors into one common JSON shape.
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={
+                    "isError": True,
+                    "errorCode": "http_error",
+                    "message": exc.detail,
+                    "path": request.url.path,
+                },
+            )
+        except Exception as exc:
+            # Catch unhandled application errors and return a generic API response.
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "isError": True,
+                    "errorCode": "internal_error",
+                    "message": str(exc),
+                    "path": request.url.path,
+                },
+            )
+
+app.add_middleware(ApiErrorMiddleware)
+```
+
+If the application already has correlation state or request metadata, the middleware can include that in the error response as well.
+
+```python
+class ApiErrorMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        try:
+            return await call_next(request)
+        except Exception:
+            correlation_id = getattr(request.state, "correlation_id", None)
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "isError": True,
+                    "errorCode": "internal_error",
+                    "message": "Unhandled server error",
+                    "path": request.url.path,
+                    "correlationId": correlation_id,
+                },
+            )
+```
+
+Middleware is one centralization point for this behavior. FastAPI also supports exception handlers with `@app.exception_handler(...)`, which fit cases where different exception types need different response mapping without wrapping all request handling in middleware.
+
 ### Using a service layer
 
 For anything beyond trivial CRUD, a small service layer often keeps routes cleaner.
