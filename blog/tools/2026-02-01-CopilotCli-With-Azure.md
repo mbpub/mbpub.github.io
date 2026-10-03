@@ -306,28 +306,40 @@ From a WSL2 shell:
 
 ```bash
 incus launch images:ubuntu/24.04 copilot-dev
-```
 
-Open a shell in the container:
-
-```bash
+# open root shell in container
 incus exec copilot-dev -- bash
+
 ```
 
-### 2) Mount the project folder into the container
+### 2) Create a non-root user in the container
 
-For a Windows path such as `C:\Users\you\project`, the corresponding WSL2 path is `/mnt/c/Users/you/project`.
-
-Add the mount from WSL2:
+In that root shell, the `dev` user can be created with a home directory, added to the `sudo` group, and configured for passwordless `sudo`:
 
 ```bash
-incus config device add copilot-dev project disk source=/mnt/c/Users/you/project path=/workspace/project
+useradd -m dev
+passwd -d dev
+usermod -aG sudo dev
+visudo
 ```
 
-Verify that the files are visible:
+Add this line in `visudo`:
 
 ```bash
-incus exec copilot-dev -- ls -la /workspace/project
+dev ALL=(ALL) NOPASSWD:ALL
+```
+
+Create the container-local `/workspace` directory and assign that directory itself to `dev`:
+
+```bash
+mkdir -p /workspace
+chown dev:dev /workspace
+```
+
+Then start a shell as that user:
+
+```bash
+su - dev
 ```
 
 ### 3) Install Node.js and base tools in the container
@@ -336,14 +348,16 @@ Inside the container, install the required packages first:
 
 ```bash
 apt update
-apt install -y curl git unzip build-essential
+apt install -y curl git unzip build-essential ripgrep jq
 ```
 
-Then install Node.js. One route is NodeSource:
+Then install Node.js as the `dev` user with `fnm`. The Node.js download page lists current installation routes:
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-apt install -y nodejs
+su - dev
+curl -o- https://fnm.vercel.app/install | bash
+source /home/dev/.bashrc
+fnm install --use 26
 ```
 
 Verify the runtime:
@@ -388,7 +402,7 @@ Then start Copilot CLI in that shell:
 copilot --disable-client-telemetry
 ```
 
-For a one-shot command from WSL2, the same variables can be injected through `bash -lc`:
+After the project directory is mounted, the same variables can be injected through `bash -lc` from WSL2:
 
 ```bash
 incus exec copilot-dev -- bash -lc 'export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/ && export COPILOT_PROVIDER_TYPE=azure && export COPILOT_PROVIDER_API_KEY=... && export COPILOT_PROVIDER_WIRE_API=responses && export COPILOT_MODEL=<deployment-id> && export COPILOT_OFFLINE=true && cd /workspace/project && copilot --disable-client-telemetry'
@@ -409,18 +423,74 @@ EOF
 
 After reloading the shell, Copilot CLI starts with the same provider settings from any shell in that container.
 
-`COPILOT_OFFLINE=true` is included here because it is part of the earlier examples in this post. In Copilot CLI documentation, that setting disables GitHub sign-in and related GitHub-side features when used with a local provider. The Azure Foundry provider configuration shown here still targets the Azure endpoint defined by `COPILOT_PROVIDER_BASE_URL`.
+### 6) Create a named snapshot and restore a clean container
 
-### 6) Use the container from the VS Code terminal
+Incus snapshots capture the container state. A named snapshot can be created after the base packages, Node.js, and Copilot CLI are installed, and then restored later to return the container to that state.
 
-Two terminal flows are common from VS Code.
+Create a named snapshot from WSL2:
+
+```bash
+incus snapshot create copilot-dev clean-base
+```
+
+List snapshots:
+
+```bash
+incus snapshot list copilot-dev
+```
+
+After the project directory is mounted, work in the container with Copilot:
+
+```bash
+incus exec copilot-dev -- su - dev -c 'cd /workspace/project && copilot'
+```
+
+Restore the named snapshot when the container filesystem needs to return to the saved state:
+
+```bash
+incus snapshot restore copilot-dev clean-base
+```
+
+Start the container again if needed and reopen the shell:
+
+```bash
+incus start copilot-dev
+incus exec copilot-dev -- su - dev
+```
+
+When the project directory is mounted from `/mnt/c/...`, restoring the snapshot resets the container root filesystem and container configuration, but it does not revert changes made in the mounted project directory on the host filesystem. For a clean working tree on a mounted repository, the repository itself also needs to be reset separately. That can be done with Git inside the mounted project or by keeping the repository inside the container filesystem instead of on a Windows-backed mount.
+
+> If we need to re-create base image:
+> `incus stop copilot-dev --force && incus snapshot delete copilot-dev clean-base && incus snapshot create copilot-dev clean-base`
+
+### 7) Mount the project folder into the container
+
+For a Windows path such as `C:\Users\you\project`, the corresponding WSL2 path is `/mnt/c/Users/you/project`.
+
+Add the mount from WSL2:
+
+```bash
+incus config device add copilot-dev project disk source=/mnt/c/Users/you/project path=/workspace/project
+```
+
+Verify that the files are visible:
+
+```bash
+incus exec copilot-dev -- ls -la /workspace/project
+```
+
+When `/workspace/project` points at Windows-backed files, ownership and permission behavior can still reflect the mounted filesystem rather than standard Linux ownership.
+
+### 8) Use the container from the VS Code terminal
+
+Two terminal flows are common from VS Code after the project path is mounted.
 
 #### Option A: VS Code connected to WSL2
 
 Open VS Code on Windows, connect with the Remote - WSL extension, open the WSL workspace, and run:
 
 ```bash
-incus exec copilot-dev -- bash
+incus exec copilot-dev -- su - dev
 cd /workspace/project
 copilot
 ```
@@ -430,33 +500,11 @@ copilot
 From the VS Code WSL terminal:
 
 ```bash
-incus exec copilot-dev -- su -l root
-cd /workspace/project
-```
-
-A normal user account inside the container avoids staying on the root account for regular development commands.
-
-### 7) Create a non-root user in the container
-
-Inside the container:
-
-```bash
-adduser dev
-usermod -aG sudo dev
-mkdir -p /workspace
-chown -R dev:dev /workspace
-```
-
-Then start a shell as that user:
-
-```bash
 incus exec copilot-dev -- su - dev
 cd /workspace/project
 ```
 
-When `/workspace/project` points at Windows-backed files, ownership and permission behavior can still reflect the mounted filesystem rather than standard Linux ownership.
-
-### 8) Add a helper alias in WSL2
+### 9) Add a helper alias in WSL2
 
 In the WSL2 shell:
 
@@ -478,42 +526,128 @@ The same pattern also works as a one-shot command:
 incus exec copilot-dev -- su - dev -c 'cd /workspace/project && copilot'
 ```
 
-### 9) Create a named snapshot and restore a clean container
-
-Incus snapshots capture the container state. A named snapshot can be created after the base packages, Node.js, and Copilot CLI are installed, and then restored later to return the container to that state.
-
-Create a named snapshot from WSL2:
+If the command is a Bash function defined in `~/.bashrc`, for example `cop()`, the `su - dev -c '...'` form does not load that function by itself. Many default `~/.bashrc` files also return immediately for non-interactive shells, so sourcing that file inside `bash -lc` still does not reach later function definitions. The custom code in bash needs to be before:
 
 ```bash
-incus snapshot create copilot-dev clean-base
+case $- in
+  *i*) ;;
+  *) return;;
+esac
 ```
 
-List snapshots:
+One stable layout is to keep the function in a separate file and source that file from both `~/.bashrc` and the one-shot Incus command:
 
 ```bash
-incus snapshot list copilot-dev
+cat > ~/.copilot-functions.sh <<'EOF'
+cop() {
+  copilot --disable-client-telemetry "$@"
+}
+EOF
+echo 'source ~/.copilot-functions.sh' >> ~/.bashrc
 ```
 
-Work in the container with Copilot:
+Then use:
 
 ```bash
-incus exec copilot-dev -- su - dev -c 'cd /workspace/project && copilot'
+incus exec copilot-dev -- su - dev -c "bash -lc 'source ~/.copilot-functions.sh && cd /workspace/project && cop'"
 ```
 
-Restore the named snapshot when the container filesystem needs to return to the saved state:
+### Helper script: restore, remount, and start Copilot CLI
+
+The default flow below only replaces the mounted project path and starts Copilot CLI. Snapshot restore is available as an explicit `--restore` option for cases where the container filesystem needs to return to `clean-base` before the session starts. The command sources a separate helper file so a Bash function such as `cop()` is available without interactive-shell warnings and without depending on non-interactive `~/.bashrc` behavior.
 
 ```bash
-incus snapshot restore copilot-dev clean-base
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONTAINER="copilot-dev"
+SNAPSHOT="clean-base"
+DEVICE_NAME="project"
+CONTAINER_PATH="/workspace/project"
+
+restore_first=false
+
+if [[ "${1:-}" == "--restore" ]]; then
+  restore_first=true
+  shift
+fi
+
+if [[ $# -gt 1 ]]; then
+  echo "Usage: $0 [--restore] [project-path]" >&2
+  exit 1
+fi
+
+target_input="${1:-}"
+
+if [[ -z "$target_input" ]]; then
+  target_input="$(pwd -P)"
+  read -r -p "Mount current directory '$target_input' into ${CONTAINER}:${CONTAINER_PATH}? [y/N] " reply
+  [[ "$reply" =~ ^[Yy]$ ]] || exit 0
+fi
+
+if ! target_dir="$(readlink -f -- "$target_input")"; then
+  echo "Unable to resolve path: $target_input" >&2
+  exit 1
+fi
+
+if [[ ! -d "$target_dir" ]]; then
+  echo "Directory not found: $target_dir" >&2
+  exit 1
+fi
+
+incus info "$CONTAINER" >/dev/null
+
+if "$restore_first"; then
+  incus stop "$CONTAINER" --force >/dev/null 2>&1 || true
+  incus snapshot restore "$CONTAINER" "$SNAPSHOT"
+fi
+
+while IFS= read -r device_name; do
+  [[ -n "$device_name" ]] || continue
+  incus config device remove "$CONTAINER" "$device_name" >/dev/null 2>&1
+done < <(
+  incus config device show "$CONTAINER" | awk -v target_path="$CONTAINER_PATH" '
+    /^[^[:space:]].*:$/ {
+      if (device_name != "" && type == "disk" && path == target_path) {
+        print device_name
+      }
+      device_name = substr($1, 1, length($1) - 1)
+      type = ""
+      path = ""
+      next
+    }
+    /^[[:space:]]+type:[[:space:]]*/ { type = $2; next }
+    /^[[:space:]]+path:[[:space:]]*/ { path = $2; next }
+    END {
+      if (device_name != "" && type == "disk" && path == target_path) {
+        print device_name
+      }
+    }
+  '
+)
+
+incus config device add "$CONTAINER" "$DEVICE_NAME" disk source="$target_dir" path="$CONTAINER_PATH" >/dev/null 2>&1
+incus start "$CONTAINER" >/dev/null 2>&1 || true
+incus exec "$CONTAINER" -- su - dev -c "bash -lc 'source ~/.copilot-functions.sh && cd /workspace/project && cop'"
 ```
 
-Start the container again if needed and reopen the shell:
+Run the script from WSL2 with an explicit path:
 
 ```bash
-incus start copilot-dev
-incus exec copilot-dev -- su - dev
+./copilot-incus.sh /mnt/c/Users/you/project
 ```
 
-When the project directory is mounted from `/mnt/c/...`, restoring the snapshot resets the container root filesystem and container configuration, but it does not revert changes made in the mounted project directory on the host filesystem. For a clean working tree on a mounted repository, the repository itself also needs to be reset separately. That can be done with Git inside the mounted project or by keeping the repository inside the container filesystem instead of on a Windows-backed mount.
+Run it without arguments to use the current working directory after confirmation:
+
+```bash
+./copilot-incus.sh
+```
+
+Include snapshot restore only when the container should return to the saved base state first:
+
+```bash
+./copilot-incus.sh --restore /mnt/c/Users/you/project
+```
 
 ### 10) Common problems
 
@@ -550,15 +684,31 @@ Replace `you` and the project path as needed:
 
 ```bash
 incus launch images:ubuntu/24.04 copilot-dev
-incus config device add copilot-dev project disk source=/mnt/c/Users/you/project path=/workspace/project
-incus exec copilot-dev -- bash -lc 'apt update && apt install -y curl git build-essential && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt install -y nodejs'
+incus exec copilot-dev -- bash -lc 'apt update && apt install -y curl git unzip build-essential ripgrep jq'
 incus exec copilot-dev -- bash
 ```
 
 Then inside the container:
 
 ```bash
+useradd -m dev
+passwd -d dev
+usermod -aG sudo dev
+mkdir -p /workspace
+chown dev:dev /workspace
+su - dev
+curl -o- https://fnm.vercel.app/install | bash
+source /home/dev/.bashrc
+fnm install --use 26
 npm install -g @github/copilot
+```
+
+Back in WSL2:
+
+```bash
+exit
+incus config device add copilot-dev project disk source=/mnt/c/Users/you/project path=/workspace/project
+incus exec copilot-dev -- su - dev
 cd /workspace/project
 copilot
 ```
