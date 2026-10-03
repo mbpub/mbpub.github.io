@@ -1,4 +1,4 @@
-<!-- tags: agents, llm, rag -->
+<!-- tags: agents, llm, rag, architecture -->
 # Elements of Agentic Software Design
 
 This article covers the main design elements of LLM-based agentic software. It treats agents as software components inside larger systems and focuses on decomposition, data access, control of side effects, security, observability, and validation.
