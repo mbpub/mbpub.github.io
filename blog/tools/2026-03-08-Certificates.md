@@ -1890,6 +1890,16 @@ print(response.status_code)
 print(response.text)
 ```
 
+Here, `verify="demo-ca.crt"` does not register a Python callback like the later C# example. `requests` passes that CA file to the underlying TLS stack through `urllib3` and Python's `ssl` module. The TLS handshake then uses `demo-ca.crt` as a trust anchor when OpenSSL validates the server certificate chain and hostname.
+
+That means Python does the CA verification in the normal certificate-validation path:
+
+- the server sends its certificate chain during the TLS handshake
+- Python/OpenSSL tries to build a chain from that server certificate to a trusted CA in `demo-ca.crt`
+- hostname verification checks that the requested host matches the certificate SAN entries
+
+So `verify="demo-ca.crt"` is conceptually closer to "use this CA bundle for normal verification" than to "run custom certificate-validation code".
+
 Mutual TLS with a client certificate and private key:
 
 ```python
