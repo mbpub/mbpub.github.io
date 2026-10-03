@@ -22,7 +22,7 @@
 
 | Example file | Meaning |
 | --- | --- |
-| `demo-ca.crt` | CA certificate trusted for verification |
+| `demo-ca.crt` | demo CA certificate trusted for verification in the local examples |
 | `demo-ca.key` | CA private key used to sign certificates |
 | `server.key` | server private key |
 | `server.csr` | server certificate signing request |
@@ -1453,6 +1453,93 @@ curl \
   --key client.key \
   https://localhost/
 ```
+
+In this lab, `demo-ca.crt` is the self-generated CA certificate created earlier with `openssl req -x509`. It is not the server certificate and it is not a publicly signed certificate. It is the local trust anchor for the demo.
+
+In the example, the same demo CA signs both `server.crt` and `client.crt`, so:
+
+- the client uses `--cacert demo-ca.crt` to trust the CA that issued the server certificate
+- Nginx uses `ssl_client_certificate /etc/nginx/tls/demo-ca.crt;` to trust the CA that issued the client certificate
+
+That means the demo uses one private CA for both server-side TLS and mTLS client-certificate validation. This is common in small examples because it keeps the setup short, but it is not a protocol requirement.
+
+In other deployments, the CA roles can be separated:
+
+- the server certificate may be signed by a public Web PKI CA or by an internal server CA
+- the client certificates used for mTLS are usually signed by a private internal CA dedicated to client or workload identity
+
+Example:
+
+```text
+public client browser
+  -> trusts ISRG Root X1 in its OS/browser trust store
+  -> connects to https://api.example.com
+  -> receives server certificate signed through Let's Encrypt
+
+Nginx server
+  -> presents api.example.com server certificate issued by Let's Encrypt
+  -> requests a client certificate for mTLS
+  -> validates that client certificate against Corp Client Root CA
+
+employee device or service client
+  -> sends client certificate issued by Corp Client Root CA
+```
+
+In that arrangement, the server-side HTTPS certificate belongs to the public Web PKI path used by browsers, while the mTLS client certificate belongs to a separate private enterprise PKI path used only for client identity.
+
+Matching Nginx configuration:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+
+    ssl_certificate           /etc/letsencrypt/live/api.example.com/fullchain.pem;
+    ssl_certificate_key       /etc/letsencrypt/live/api.example.com/privkey.pem;
+
+    ssl_client_certificate    /etc/nginx/tls/corp-client-root-ca.crt;
+    ssl_verify_client         on;
+    ssl_verify_depth          2;
+
+    location / {
+        proxy_pass http://app_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Client-Verify $ssl_client_verify;
+        proxy_set_header X-Client-DN $ssl_client_s_dn;
+    }
+}
+```
+
+In this configuration, `ssl_certificate` and `ssl_certificate_key` belong to the public server-certificate chain, while `ssl_client_certificate` points to a different CA bundle used only to validate client certificates.
+
+Matching `curl` call when testing against a specific IP with `--resolve`:
+
+```bash
+curl \
+  --resolve api.example.com:443:127.0.0.1 \
+  --cert client.crt \
+  --key client.key \
+  https://api.example.com/
+```
+
+Here:
+
+- `--resolve api.example.com:443:127.0.0.1` makes `curl` connect to `127.0.0.1` while still using `api.example.com` for SNI and hostname validation
+- `--cert client.crt` and `--key client.key` provide the mTLS client identity issued by `Corp Client Root CA`
+- no extra `--cacert` is needed when the server certificate chains to a public CA already trusted by the client system
+
+If the server certificate were instead issued by an internal server CA, the call would also need the server CA trust anchor, for example:
+
+```bash
+curl \
+  --resolve api.example.com:443:127.0.0.1 \
+  --cacert corp-server-root-ca.crt \
+  --cert client.crt \
+  --key client.key \
+  https://api.example.com/
+```
+
+So `demo-ca.crt` in this section is the mTLS client CA and, in this specific lab, also the CA that issued the server certificate.
 
 #### Client certificate packaged as PFX
 
