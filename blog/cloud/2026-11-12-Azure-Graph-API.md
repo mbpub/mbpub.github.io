@@ -465,6 +465,17 @@ In Python, the fully recommended Microsoft Graph SDK path is usually:
 
 MSAL remains useful when the application needs direct control over OAuth details or explicit token-cache handling. For standard SDK-based Graph client code, `azure-identity` integrates more directly with `GraphServiceClient`.
 
+### MSAL application classes
+
+MSAL exposes two main client application classes in Python through [`PublicClientApplication`](https://learn.microsoft.com/python/api/msal/msal.application.publicclientapplication?view=msal-py-latest) and [`ConfidentialClientApplication`](https://learn.microsoft.com/python/api/msal/msal.application.confidentialclientapplication?view=msal-py-latest).
+
+| MSAL class | Typical flow types | Typical application type |
+|---|---|---|
+| `PublicClientApplication` | device code, interactive user sign-in | CLI tools, desktop apps, other public clients |
+| `ConfidentialClientApplication` | authorization code, client credentials, on-behalf-of | web apps, APIs, daemons, background services |
+
+The distinction is whether the application can safely hold a credential such as a client secret or certificate. Public clients do not keep a confidential credential. Confidential clients do.
+
 ### Python client choice in one view
 
 The Python authentication and Graph libraries fit different layers in the call path.
@@ -480,9 +491,9 @@ The two approaches can be mixed in one application, but the concepts stay separa
 - `azure-identity` exposes credential objects used by SDK clients
 - `msgraph-sdk` calls Graph APIs
 
-### Delegated access with MSAL device code flow
+### MSAL PublicClientApplication device code flow
 
-This example uses [MSAL device code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code) for a terminal application. The user signs in through the browser, Entra ID returns a delegated access token, and the Python script uses that token to call Graph as the signed-in user through direct REST requests.
+This example uses `PublicClientApplication` with [device code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code) for a terminal application. The user signs in through the browser, Entra ID returns a delegated access token, and the Python script uses that token to call Graph as the signed-in user through direct REST requests.
 
 ```bash
 uv add msal requests
@@ -575,6 +586,122 @@ The same delegated rules still apply:
 - a client secret is still not required for this public-client flow
 - Graph still evaluates both the delegated scopes and the user's actual rights
 - `/me` works because the token contains a signed-in user
+
+### MSAL ConfidentialClientApplication authorization code flow
+
+`ConfidentialClientApplication` is commonly used by backend web applications that receive an authorization code on a callback endpoint and exchange it for a delegated token.
+
+```bash
+uv add msal
+```
+
+```python
+import os
+
+import msal
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+CLIENT_SECRET = os.environ["CLIENT_SECRET"]
+REDIRECT_URI = os.environ["REDIRECT_URI"]                   # http://localhost:8000/callback
+
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+SCOPES = ["User.Read", "Files.Read", "Sites.Read.All"]
+
+
+def build_msal_app() -> msal.ConfidentialClientApplication:
+    return msal.ConfidentialClientApplication(
+        client_id=CLIENT_ID,
+        authority=AUTHORITY,
+        client_credential=CLIENT_SECRET,
+    )
+
+
+def build_sign_in_url(state: str) -> str:
+    app = build_msal_app()
+    return app.get_authorization_request_url(
+        scopes=SCOPES,
+        state=state,
+        redirect_uri=REDIRECT_URI,
+    )
+
+
+def exchange_code_for_token(auth_code: str) -> dict:
+    app = build_msal_app()
+    result = app.acquire_token_by_authorization_code(
+        code=auth_code,
+        scopes=SCOPES,
+        redirect_uri=REDIRECT_URI,
+    )
+    if "access_token" not in result:
+        raise RuntimeError(f"Token acquisition failed: {result}")
+    return result
+
+
+def login_redirect_example() -> str:
+    # The state value is bound to the browser session and validated on callback.
+    state = "replace-with-request-bound-state"
+    return build_sign_in_url(state)
+
+
+def callback_example(auth_code: str) -> str:
+    token_result = exchange_code_for_token(auth_code)
+    return token_result["access_token"]
+```
+
+In a web framework, the application redirects the browser to the sign-in URL, receives the `code` on the callback route, and then exchanges that code for a delegated token with `acquire_token_by_authorization_code`.
+
+### MSAL ConfidentialClientApplication client credentials flow
+
+The same `ConfidentialClientApplication` class is also used for app-only access through the client credentials flow.
+
+```bash
+uv add msal requests
+```
+
+```python
+import os
+
+import msal
+import requests
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+CLIENT_SECRET = os.environ["CLIENT_SECRET"]
+TARGET_USER_UPN = os.environ["TARGET_USER_UPN"]             # user@contoso.com
+
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+SCOPES = ["https://graph.microsoft.com/.default"]
+
+
+def main() -> None:
+    app = msal.ConfidentialClientApplication(
+        client_id=CLIENT_ID,
+        authority=AUTHORITY,
+        client_credential=CLIENT_SECRET,
+    )
+
+    result = app.acquire_token_for_client(scopes=SCOPES)
+    if "access_token" not in result:
+        raise RuntimeError(f"Token acquisition failed: {result}")
+
+    token = result["access_token"]
+
+    response = requests.get(
+        f"https://graph.microsoft.com/v1.0/users/{TARGET_USER_UPN}",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=30,
+    )
+    response.raise_for_status()
+    user = response.json()
+    print(f"Target user: {user['displayName']} <{user.get('userPrincipalName', '')}>")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+This client-credentials pattern is app-only. It does not produce a delegated user token, and it does not support `/me`. The token returned by `acquire_token_for_client` is the application token later sent to Graph.
 
 ### Recommended SDK equivalent of the same delegated flow
 
