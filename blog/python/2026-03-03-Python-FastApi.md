@@ -17,7 +17,7 @@
 The normal request path is:
 
 ```text
-HTTP request -> route -> DTO validation -> dependency/service -> ORM model -> database
+HTTP request -> middleware -> route -> DTO validation -> dependency/service -> ORM model -> database
 ```
 
 This page shows a minimal but realistic setup using:
@@ -290,6 +290,123 @@ If field names differ between DTOs and ORM models, or nested objects need reshap
 
 If mapping becomes more complex, move it into explicit conversion helpers instead of hiding it inside the ORM model.
 
+### Alternative: sharing one DTO intentionally
+
+There is also a narrower alternative where one Pydantic DTO is shared across routes, services, and tests. That pattern fits cases where the write shape is intentionally the same in multiple places and the application does not need different validation rules for create and update.
+
+In that style, the shared DTO is still separate from the SQLAlchemy model. The DTO becomes the application data contract, while the ORM model remains the persistence type.
+
+```python
+from pydantic import BaseModel, ConfigDict, EmailStr
+
+# Shared application DTO used by routes and services.
+class UserData(BaseModel):
+    email: EmailStr
+    full_name: str
+
+# Read DTO adds fields that only exist after persistence.
+class UserRead(UserData):
+    id: int
+    model_config = ConfigDict(from_attributes=True)
+
+async def create_user(payload: UserData, db: AsyncSession) -> UserRead:
+    # Copy matching DTO fields into the ORM model.
+    user = User(**payload.model_dump())
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    # Convert the ORM object back into the response DTO.
+    return UserRead.model_validate(user)
+
+async def replace_user(user: User, payload: UserData) -> User:
+    # Reuse the same shared DTO for a full replacement update.
+    user.email = payload.email
+    user.full_name = payload.full_name
+    return user
+```
+
+Here `UserData` is the shared DTO. The same type can be used in the route body, in the service layer, and in tests that call the service directly.
+
+Partial updates still need a separate type because omitted fields and explicit `null` values are different states in HTTP APIs.
+
+```python
+class UserPatch(BaseModel):
+    email: EmailStr | None = None
+    full_name: str | None = None
+```
+
+This leads to a practical split:
+
+- one shared DTO for the common write shape
+- one patch DTO for partial updates
+- one read DTO for persisted fields such as `id`, timestamps, or derived values
+- one ORM model for the database row
+
+That keeps the number of DTOs smaller while still keeping API models and ORM entities separate.
+
+### Alternative: sharing one model with both API and database
+
+There is a further step where one model definition is used for both validation and database mapping. In the FastAPI ecosystem, the direct way to do that is [SQLModel](https://sqlmodel.tiangolo.com/), which combines [Pydantic](https://docs.pydantic.dev/) and [SQLAlchemy](https://www.sqlalchemy.org/) model behavior in one class style.
+
+That means one class can be used as the table model and also as the typed object moved through parts of the application.
+
+```python
+from sqlmodel import Field, SQLModel, Session, create_engine
+
+class User(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    email: str
+    full_name: str
+
+engine = create_engine("sqlite:///app.db")
+
+def create_user(payload: User) -> User:
+    # The same model type is used for input data and for the DB row.
+    with Session(engine) as session:
+        session.add(payload)
+        session.commit()
+        session.refresh(payload)
+        return payload
+```
+
+In that example, `User` is both the API-side data object and the table mapping. There is no separate conversion step because the application is intentionally using one model for both responsibilities.
+
+Even with this style, projects often keep a small split between create, patch, and persisted models so fields such as `id`, timestamps, or server-generated values are not required in input payloads.
+
+```python
+from sqlmodel import Field, SQLModel
+
+class UserBase(SQLModel):
+    email: str
+    full_name: str
+
+class User(UserBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+class UserCreate(UserBase):
+    pass
+
+class UserPatch(SQLModel):
+    email: str | None = None
+    full_name: str | None = None
+```
+
+This is still a shared-model approach because the API DTOs and table model come from the same model family and field definitions.
+
+The trade-off is that transport concerns and persistence concerns are now coupled more tightly. When the API shape and the table shape start to diverge, separate DTOs and ORM models usually stay easier to change.
+
+### Comparison of the three approaches
+
+The three model-sharing patterns above differ mainly in coupling, mapping work, and how directly the database structure appears in API-side code.
+
+| Approach | Model split | Data copy / object conversion | DB details exposed to API layer | Typical fit |
+| --- | --- | --- | --- | --- |
+| Separate DTOs and ORM model | create/update/read DTOs are separate from the table model | explicit `model_dump()` and `model_validate()` steps between API and ORM objects | low | services where API shape and table shape change independently |
+| Shared DTO plus separate ORM model | one shared write DTO, plus dedicated patch/read DTOs, with a separate table model | fewer DTO variants, but still one DTO-to-ORM conversion step | medium-low | services where several write paths use the same payload shape |
+| Shared API and DB model | one SQLModel-style model family used for validation and persistence | fewer conversions and one fewer in-memory object copy in direct CRUD flows | high | smaller CRUD-style services where API fields and table fields closely match |
+
+The last approach removes part of the mapping layer and can avoid creating a separate ORM object from a DTO during straightforward create and update flows. The same coupling also means table fields, persistence-oriented defaults, and database-facing naming choices are more visible in request and response model design.
+
 ## Request handling and services
 
 This section shows how request processing, dependencies, and service objects can be organized.
@@ -300,15 +417,21 @@ FastAPI dependencies provide a structured way to supply shared runtime objects t
 
 FastAPI dependency injection provides shared values such as database sessions, authenticated users, settings, or service objects. It is not a large container framework; it is a lightweight dependency mechanism built into [FastAPI](https://fastapi.tiangolo.com/).
 
-Example database dependency:
+The important lifetime detail is that FastAPI dependencies are usually resolved per request. A dependency function runs while handling one HTTP request, and the produced value is then reused within that same request when the same dependency is needed again. That does not make it global across requests.
+
+Example database dependency with request scope:
 
 ```python
 from collections.abc import AsyncIterator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 async def get_db() -> AsyncIterator[AsyncSession]:
+    # A new session is opened for the current request.
     async with SessionLocal() as session:
+        # The yielded object is injected into route handlers and
+        # other dependencies during this request only.
         yield session
+    # After the request finishes, the context manager closes the session.
 ```
 
 Then use it in a route:
@@ -327,7 +450,305 @@ async def create_user(payload: UserCreate, db: AsyncSession = Depends(get_db)):
     return UserRead.model_validate(user)
 ```
 
+In that example, each request gets its own `AsyncSession`. Two concurrent requests do not share the same session object.
+
+Shared objects across requests are also possible, but they are usually created outside the dependency function and then returned by it. Settings objects, stateless helper services, compiled templates, or connection factories often follow that pattern.
+
+Example shared dependency:
+
+```python
+from pydantic_settings import BaseSettings
+
+class Settings(BaseSettings):
+    app_name: str = "Example API"
+
+# Created once at startup or module import time.
+settings = Settings()
+
+def get_settings() -> Settings:
+    # The same settings object is returned for every request.
+    return settings
+```
+
+Route:
+
+```python
+@router.get("/info")
+async def read_info(settings: Settings = Depends(get_settings)):
+    return {"app_name": settings.app_name}
+```
+
+That means FastAPI supports both patterns:
+
+- request-scoped dependencies for objects such as DB sessions, authenticated users, or request-derived services
+- shared dependencies for objects such as configuration, clients, factories, or stateless services
+
+The main distinction is where the object is created. If the dependency function creates it inside the function body, it is normally request-scoped. If the object already exists at module level, startup time, or `app.state`, the dependency can return that shared instance to every request.
+
 Service classes can also be injected instead of putting all logic directly in the route.
+
+Minimal example:
+
+```python
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+class UserService:
+    def __init__(self, db: AsyncSession, settings: Settings):
+        # Dependencies needed by the service itself.
+        self.db = db
+        self.settings = settings
+
+    async def get_user_email(self, user_id: int) -> str | None:
+        # Service code uses its injected dependencies instead of
+        # reading globals directly inside business logic.
+        user = await self.db.get(User, user_id)
+        if user is None:
+            return None
+        return user.email
+
+def get_user_service(
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UserService:
+    # FastAPI resolves the service dependencies first and then
+    # constructs the service for the current request.
+    return UserService(db=db, settings=settings)
+
+@router.get("/{user_id}/email")
+async def read_user_email(
+    user_id: int,
+    service: UserService = Depends(get_user_service),
+):
+    # The route depends on the service, not on the DB session directly.
+    return {"email": await service.get_user_email(user_id)}
+```
+
+The dependency chain is: route -> `get_user_service()` -> `get_db()` and `get_settings()`. That lets route handlers stay small while the service still receives typed dependencies through normal FastAPI dependency wiring.
+
+### Request correlation state with `contextvars`
+
+`contextvars` provides task-local state for async Python code. In a FastAPI request path, that makes it possible to attach correlation data once in middleware and read or update that state later in services without threading the value through every function signature.
+
+For `asyncio`, the important behavior is that the context value flows through `await` calls inside the same request task, but it does not become a global shared variable across unrelated concurrent requests.
+
+Example:
+
+```python
+from contextvars import ContextVar, Token
+from uuid import uuid4
+from fastapi import FastAPI, Request
+from starlette.middleware.base import BaseHTTPMiddleware
+
+app = FastAPI()
+
+# Request-local map for correlation data.
+correlation_state_var: ContextVar[dict[str, str]] = ContextVar("correlation_state")
+
+def get_correlation_state() -> dict[str, str]:
+    try:
+        return correlation_state_var.get()
+    except LookupError:
+        return {}
+
+def set_correlation_value(key: str, value: str) -> None:
+    # Copy the current map, update it, and store the new map back
+    # into the request-local context variable.
+    state = dict(get_correlation_state())
+    state[key] = value
+    correlation_state_var.set(state)
+
+class CorrelationIdMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        correlation_id = request.headers.get("X-Correlation-ID") or str(uuid4())
+        initial_state = {
+            "correlation_id": correlation_id,
+            "path": request.url.path,
+        }
+
+        # Bind a fresh correlation map to the current request context.
+        token: Token[dict[str, str]] = correlation_state_var.set(initial_state)
+
+        try:
+            response = await call_next(request)
+            # Return the correlation id so callers can match logs and responses.
+            response.headers["X-Correlation-ID"] = correlation_id
+            return response
+        finally:
+            # Remove the request-local state after the request finishes.
+            correlation_state_var.reset(token)
+
+app.add_middleware(CorrelationIdMiddleware)
+```
+
+Service example:
+
+```python
+class AuditService:
+    async def mark_step(self, step_name: str) -> None:
+        # Read the current request correlation state.
+        state = get_correlation_state()
+        correlation_id = state.get("correlation_id")
+
+        # Add more request-local values that later code can also read.
+        set_correlation_value("last_step", step_name)
+
+        print(f"correlation_id={correlation_id} step={step_name}")
+```
+
+Route:
+
+```python
+from fastapi import Depends
+
+def get_audit_service() -> AuditService:
+    return AuditService()
+
+@app.post("/jobs/{job_id}")
+async def run_job(job_id: int, audit: AuditService = Depends(get_audit_service)):
+    set_correlation_value("job_id", str(job_id))
+    await audit.mark_step("job-started")
+    return get_correlation_state()
+```
+
+In that flow, middleware creates the initial per-request correlation map, the route adds `job_id`, and the service reads and updates the same request-local state.
+
+This pattern is usually reserved for cross-cutting metadata such as correlation IDs, trace IDs, tenant IDs, or small logging fields. Core business data still stays clearer when passed explicitly through DTOs, service methods, or normal dependencies.
+
+### Common middleware for JWT-based request context
+
+Middleware runs before the route handler and can attach request-wide state that later dependencies, routes, and services can read. A common pattern is to validate a JWT from the `Authorization` header once, convert the claims into a plain Python object, and store that object on `request.state`.
+
+That keeps header parsing and token validation out of individual route functions.
+
+```python
+from dataclasses import dataclass
+from fastapi import FastAPI, HTTPException, Request, status
+from starlette.middleware.base import BaseHTTPMiddleware
+
+# Plain Python object stored on the request after token validation.
+@dataclass(slots=True)
+class AuthContext:
+    # Stable user identifier taken from the JWT subject claim.
+    user_id: str
+    # Email claim copied into a typed attribute.
+    email: str
+    # Immutable role collection for later authorization checks.
+    roles: tuple[str, ...]
+
+def verify_jwt(token: str, secret_key: str, algorithm: str) -> AuthContext:
+    # Decode the token and validate signature, expiry, and claim shape.
+    payload = decode_and_validate_jwt(token, secret_key=secret_key, algorithm=algorithm)
+    # Convert the raw JWT payload dictionary into a plain Python object.
+    return AuthContext(
+        user_id=str(payload["sub"]),
+        email=str(payload["email"]),
+        roles=tuple(payload.get("roles", [])),
+    )
+
+class AuthMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, settings: Settings):
+        super().__init__(app)
+        # Configuration injected when the middleware is registered on the app.
+        self.settings = settings
+
+    async def dispatch(self, request: Request, call_next):
+        # `dispatch()` is the middleware handler.
+        # It receives the incoming request, performs pre-route work,
+        # calls the next layer with `call_next(request)`, and returns the response.
+        request.state.auth = None
+
+        # Read the Authorization header from the HTTP request.
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            # Remove the Bearer prefix and keep only the token value.
+            token = auth_header.removeprefix("Bearer ").strip()
+            # Validate the token and attach the typed auth object to request state.
+            request.state.auth = verify_jwt(
+                token,
+                secret_key=self.settings.jwt_secret,
+                algorithm=self.settings.jwt_algorithm,
+            )
+
+        # Continue to the route handler or the next middleware.
+        return await call_next(request)
+
+app = FastAPI()
+# Register the middleware and pass in the configuration it needs.
+app.add_middleware(AuthMiddleware, settings=settings)
+```
+
+Routes and dependencies can then read that object without repeating the JWT parsing logic:
+
+```python
+from fastapi import Depends, Request
+
+def get_current_auth(request: Request) -> AuthContext:
+    # Read the object prepared earlier by the middleware.
+    auth = request.state.auth
+    if auth is None:
+        # Reject the request when no valid auth context was attached.
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid token",
+        )
+    return auth
+
+@router.get("/me")
+async def read_me(auth: AuthContext = Depends(get_current_auth)):
+    # The route receives the typed auth object instead of parsing headers itself.
+    return {"user_id": auth.user_id, "email": auth.email, "roles": auth.roles}
+```
+
+The middleware converts the JWT payload into an `AuthContext` dataclass, which is an ordinary Python object. The rest of the code works with typed attributes such as `auth.user_id` instead of raw header strings or unstructured token payload dictionaries.
+
+Middleware does not use FastAPI `Depends(...)` injection directly. If it needs configuration, the usual patterns are:
+
+- pass a settings object into `add_middleware(...)`
+- read shared objects from `app.state`
+- import a module-level settings instance when the application already centralizes configuration there
+
+Database access follows the same rule. Middleware does not receive route-level dependencies, so it cannot declare `db: AsyncSession = Depends(get_db)`. If middleware needs database data, it should receive the session factory in its constructor or read it from `app.state`, then open and close its own session inside `dispatch()`.
+
+Example:
+
+```python
+class AuthMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, settings: Settings, session_factory: async_sessionmaker[AsyncSession]):
+        super().__init__(app)
+        # Configuration for token validation.
+        self.settings = settings
+        # Session factory used to open a DB session inside the middleware.
+        self.session_factory = session_factory
+
+    async def dispatch(self, request: Request, call_next):
+        # Middleware handler for each incoming request.
+        request.state.auth = None
+
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.removeprefix("Bearer ").strip()
+            # Convert the JWT into a typed auth object first.
+            auth = verify_jwt(
+                token,
+                secret_key=self.settings.jwt_secret,
+                algorithm=self.settings.jwt_algorithm,
+            )
+
+            # Middleware opens and closes its own DB session because
+            # FastAPI route dependencies are not available here.
+            async with self.session_factory() as db:
+                # Load any extra user data needed later in the request.
+                user = await load_user_by_id(db, auth.user_id)
+
+            # Store both objects for later dependencies, routes, or services.
+            request.state.auth = auth
+            request.state.user = user
+
+        return await call_next(request)
+```
+
+This keeps the middleware self-contained: it reads the header, validates the token, opens any session it needs, and stores plain Python objects on the request for later code.
 
 ### Using a service layer
 
@@ -386,6 +807,455 @@ Why use async here?
 - it works well when the service spends time waiting on the database or network
 
 But async is not magic. CPU-heavy work still needs separate handling.
+
+## Binary data and multipart form-data
+
+This section covers request and response patterns where the HTTP body is not JSON. FastAPI can handle raw binary bodies, streamed request content, streamed binary responses, and browser-style `multipart/form-data` uploads.
+
+### Raw binary request and response streams
+
+For raw binary traffic, the client usually sends `application/octet-stream` or another non-JSON media type. In that case, the route can read the body as a stream instead of loading the whole payload into memory first.
+
+Example request-stream handler:
+
+```python
+from pathlib import Path
+from fastapi import FastAPI, Request
+
+app = FastAPI()
+
+upload_dir = Path("uploads")
+upload_dir.mkdir(exist_ok=True)
+
+@app.post("/files/raw")
+async def upload_raw_file(request: Request) -> dict[str, str | int | None]:
+    # Read extra metadata from HTTP headers because the body itself
+    # contains only raw binary bytes.
+    original_name = request.headers.get("X-Filename", "incoming.bin")
+    content_type = request.headers.get("Content-Type")
+    document_type = request.headers.get("X-Document-Type")
+
+    target = upload_dir / original_name
+    total_bytes = 0
+
+    # Open the destination file for binary output.
+    with target.open("wb") as output_file:
+        # `request.stream()` yields the HTTP request body in chunks.
+        async for chunk in request.stream():
+            total_bytes += len(chunk)
+            # Write each binary chunk directly to the output stream.
+            output_file.write(chunk)
+
+    return {
+        "filename": original_name,
+        "content_type": content_type,
+        "document_type": document_type,
+        "bytes_written": total_bytes,
+    }
+```
+
+In that example, the request body is treated as a binary input stream. The route reads chunks from `request.stream()` and writes them to the file output stream incrementally, while extra metadata such as filename or document type is read from HTTP headers.
+
+Example request:
+
+```text
+POST /files/raw HTTP/1.1
+Content-Type: application/octet-stream
+X-Filename: photo.bin
+X-Document-Type: avatar
+
+...binary body...
+```
+
+Streaming the response body follows the same idea in the opposite direction. Instead of building one large `bytes` object, the route yields chunks into the HTTP response stream.
+
+```python
+from collections.abc import Iterator
+from fastapi.responses import StreamingResponse
+
+def iter_file_chunks(path: Path, chunk_size: int = 64 * 1024) -> Iterator[bytes]:
+    # Open the source file for binary input.
+    with path.open("rb") as input_file:
+        while chunk := input_file.read(chunk_size):
+            # Each yielded chunk is written to the HTTP response body stream.
+            yield chunk
+
+@app.get("/files/raw/{name}")
+async def download_raw_file(name: str) -> StreamingResponse:
+    path = upload_dir / name
+    return StreamingResponse(
+        iter_file_chunks(path),
+        media_type="application/octet-stream",
+        headers={
+            # Download filename presented to the client.
+            "Content-Disposition": f'attachment; filename="{name}"',
+            # Example custom metadata headers returned with the stream.
+            "X-File-Name": name,
+            "X-File-Size": str(path.stat().st_size),
+            "X-Document-Type": "raw-binary",
+        },
+    )
+```
+
+Here the file is read as a binary input stream and `StreamingResponse` writes those chunks into the outgoing HTTP body stream. Extra response headers can carry metadata such as filename, file size, checksum, version, or application-specific type information.
+
+This raw-body pattern fits cases where the request contains only the binary content itself. If the request also needs normal form fields such as a title, filename, or description, `multipart/form-data` is usually the matching format.
+
+### Writing a raw request stream directly into the database
+
+Another pattern is to persist the request body directly in the database instead of writing a temporary file first. A common structure is one metadata row for the document and one chunk row per binary block.
+
+Example ORM sketch:
+
+```python
+from sqlalchemy import ForeignKey, Integer, LargeBinary, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+class StoredFile(Base):
+    __tablename__ = "stored_files"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(255))
+    total_bytes: Mapped[int] = mapped_column(Integer, default=0)
+
+class StoredFileChunk(Base):
+    __tablename__ = "stored_file_chunks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("stored_files.id"), index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+```
+
+Route example:
+
+```python
+from fastapi import Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+@app.post("/files/raw/db")
+async def upload_raw_file_to_db(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, int | str]:
+    filename = request.headers.get("X-Filename", "incoming.bin")
+    content_type = request.headers.get("Content-Type", "application/octet-stream")
+
+    file_row = StoredFile(filename=filename, content_type=content_type, total_bytes=0)
+    db.add(file_row)
+    await db.flush()
+
+    total_bytes = 0
+    chunk_index = 0
+
+    # Read the HTTP body as a stream and insert one DB row per chunk.
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+
+        total_bytes += len(chunk)
+        db.add(
+            StoredFileChunk(
+                file_id=file_row.id,
+                chunk_index=chunk_index,
+                data=chunk,
+            )
+        )
+        chunk_index += 1
+
+    file_row.total_bytes = total_bytes
+    await db.commit()
+
+    return {"file_id": file_row.id, "filename": filename, "bytes_written": total_bytes}
+```
+
+In that pattern, the route still reads the HTTP body from `request.stream()`, but each chunk is written into the database immediately instead of going through a filesystem path first.
+
+### Reading binary data from the database with HTTP range support
+
+Range requests are common for media files, resumable downloads, and browser preview controls. The response needs to recognize the `Range` header, return `206 Partial Content`, and include `Content-Range` plus `Accept-Ranges`.
+
+With chunked DB storage, one practical approach is:
+
+1. read the file metadata row to get the total length
+2. parse the requested byte range
+3. select only the chunk rows that overlap the requested byte range
+4. trim the first and last chunk to the exact start and end byte offsets
+
+Example:
+
+```python
+from collections.abc import AsyncIterator
+from fastapi import Depends, Header, HTTPException, Response, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+def parse_range_header(range_header: str | None, total_size: int) -> tuple[int, int]:
+    if not range_header:
+        return 0, total_size - 1
+
+    if not range_header.startswith("bytes="):
+        raise HTTPException(status_code=416, detail="Invalid range unit")
+
+    start_text, end_text = range_header.removeprefix("bytes=").split("-", maxsplit=1)
+    start = int(start_text) if start_text else 0
+    end = int(end_text) if end_text else total_size - 1
+
+    if start < 0 or end < start or end >= total_size:
+        raise HTTPException(status_code=416, detail="Range not satisfiable")
+
+    return start, end
+
+async def iter_db_file_range(
+    db: AsyncSession,
+    file_id: int,
+    start: int,
+    end: int,
+    chunk_size: int = 64 * 1024,
+) -> AsyncIterator[bytes]:
+    first_chunk = start // chunk_size
+    last_chunk = end // chunk_size
+
+    result = await db.execute(
+        select(StoredFileChunk)
+        .where(
+            StoredFileChunk.file_id == file_id,
+            StoredFileChunk.chunk_index >= first_chunk,
+            StoredFileChunk.chunk_index <= last_chunk,
+        )
+        .order_by(StoredFileChunk.chunk_index)
+    )
+
+    for row in result.scalars():
+        chunk_start = row.chunk_index * chunk_size
+        chunk_end = chunk_start + len(row.data) - 1
+
+        slice_start = max(start, chunk_start) - chunk_start
+        slice_end = min(end, chunk_end) - chunk_start + 1
+        yield row.data[slice_start:slice_end]
+
+@app.get("/files/raw/db/{file_id}")
+async def download_raw_file_from_db(
+    file_id: int,
+    range_header: str | None = Header(default=None, alias="Range"),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    file_row = await db.get(StoredFile, file_id)
+    if file_row is None:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    start, end = parse_range_header(range_header, file_row.total_bytes)
+    content_length = end - start + 1
+
+    status_code = status.HTTP_206_PARTIAL_CONTENT if range_header else status.HTTP_200_OK
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(content_length),
+        "Content-Disposition": f'attachment; filename="{file_row.filename}"',
+    }
+    if range_header:
+        headers["Content-Range"] = f"bytes {start}-{end}/{file_row.total_bytes}"
+
+    return StreamingResponse(
+        iter_db_file_range(db, file_id=file_id, start=start, end=end),
+        status_code=status_code,
+        media_type=file_row.content_type,
+        headers=headers,
+    )
+```
+
+Example range request:
+
+```text
+GET /files/raw/db/42 HTTP/1.1
+Range: bytes=0-1048575
+```
+
+That returns only the requested byte interval from the DB-backed file. When no `Range` header is present, the route streams the whole object.
+
+### Multipart form-data uploads
+
+Browser file uploads commonly use `multipart/form-data`, where one request contains both text fields and file parts. FastAPI maps those parts to `Form(...)` and `UploadFile`.
+
+Add the multipart parser dependency:
+
+```bash
+uv add python-multipart
+```
+
+Example:
+
+```python
+from pathlib import Path
+from fastapi import FastAPI, File, Form, UploadFile
+
+app = FastAPI()
+
+upload_dir = Path("uploads")
+upload_dir.mkdir(exist_ok=True)
+
+@app.post("/files/form")
+async def upload_file_with_metadata(
+    title: str = Form(),
+    description: str = Form(),
+    file: UploadFile = File(),
+) -> dict[str, str | int]:
+    target = upload_dir / file.filename
+    total_bytes = 0
+
+    # `UploadFile` exposes an async file-like interface for the uploaded part.
+    with target.open("wb") as output_file:
+        while chunk := await file.read(64 * 1024):
+            total_bytes += len(chunk)
+            output_file.write(chunk)
+
+    await file.close()
+
+    return {
+        "title": title,
+        "description": description,
+        "filename": file.filename,
+        "content_type": file.content_type or "application/octet-stream",
+        "bytes_written": total_bytes,
+    }
+```
+
+In that route:
+
+- `title` and `description` come from normal form fields
+- `file` is the uploaded binary part
+- the file content is read in chunks and written to disk
+- the route can return both metadata and upload information
+
+That makes `multipart/form-data` the normal choice when one HTTP request needs both structured fields and binary content.
+
+### Server-Sent Events
+
+Server-Sent Events (SSE) keep one HTTP response open and send a sequence of text events from the server to the browser. The response media type is `text/event-stream`, and each event is written in the SSE wire format.
+
+The browser-side event model is documented in the Mozilla MDN reference for [`EventSource`](https://developer.mozilla.org/docs/Web/API/EventSource).
+
+A minimal FastAPI implementation can stream SSE messages with `StreamingResponse`.
+
+```python
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+
+app = FastAPI()
+
+async def event_stream() -> AsyncIterator[str]:
+    counter = 0
+    while True:
+        payload = {
+            "counter": counter,
+            "status": "running",
+        }
+
+        # SSE format: optional event name, optional id, data lines, blank line.
+        yield f"event: message\nid: {counter}\ndata: {json.dumps(payload)}\n\n"
+        counter += 1
+        await asyncio.sleep(1)
+
+@app.get("/events")
+async def sse_events() -> StreamingResponse:
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            # Prevent buffering and caching of the event stream.
+            "Cache-Control": "no-store",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+```
+
+In that example, the route does not return one complete JSON document. Instead, it keeps yielding SSE-formatted text frames into the open response stream.
+
+Browser-side JavaScript can consume the stream with `EventSource`:
+
+```html
+<script>
+  const source = new EventSource("/events");
+
+  source.addEventListener("message", (event) => {
+    const payload = JSON.parse(event.data);
+    console.log(payload.counter, payload.status);
+  });
+</script>
+```
+
+The server can also send named events, reconnect hints, or heartbeat comments:
+
+```text
+retry: 5000
+
+: keep-alive
+
+event: job-update
+data: {"jobId":42,"state":"finished"}
+
+```
+
+This pattern fits one-way server-to-client updates such as job progress, log tails, status notifications, or dashboard refresh events. The browser reconnects automatically when the connection drops.
+
+### WebSockets
+
+WebSockets provide a long-lived two-way connection between the client and the server. Unlike SSE, both sides can send messages after the connection is established.
+
+FastAPI exposes WebSockets through a dedicated `@app.websocket(...)` route type.
+
+```python
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+
+app = FastAPI()
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket) -> None:
+    # Accept the incoming WebSocket handshake.
+    await websocket.accept()
+
+    try:
+        while True:
+            # Wait for the next text message from the client.
+            message = await websocket.receive_text()
+            # Send a response back on the same socket connection.
+            await websocket.send_text(f"echo: {message}")
+    except WebSocketDisconnect:
+        # The client closed the connection.
+        pass
+```
+
+Minimal browser example:
+
+```html
+<script>
+  const socket = new WebSocket("ws://127.0.0.1:8000/ws");
+
+  socket.addEventListener("open", () => {
+    socket.send("hello");
+  });
+
+  socket.addEventListener("message", (event) => {
+    console.log(event.data);
+  });
+</script>
+```
+
+This pattern fits bidirectional cases such as chat, collaborative editing, interactive terminals, or application protocols where the browser and server both send messages over time.
+
+### Related libraries
+
+Some binary-data cases use extra libraries around the FastAPI route layer:
+
+- [`python-multipart`](https://github.com/Kludex/python-multipart) parses `multipart/form-data` request bodies for `Form(...)` and `UploadFile`
+- [`aiofiles`](https://github.com/Tinche/aiofiles) provides async file access when route code needs file-style operations without direct synchronous disk calls
+- [`boto3`](https://github.com/boto/boto3) and [`aioboto3`](https://github.com/terricain/aioboto3) are often used when uploaded binary content is streamed to S3-compatible object storage instead of the local filesystem or a database
+- [`fastapi-storages`](https://github.com/aminalaee/fastapi-storages) provides storage-oriented helpers for FastAPI applications that persist files outside the application process
+- [`sse-starlette`](https://github.com/sysid/sse-starlette) provides an SSE response class for Starlette and FastAPI applications
 
 ## End-to-end example
 
@@ -545,6 +1415,102 @@ async def create_user_ui(
 `static/users.css` can then hold the page styles served by the mounted static route.
 
 This pattern can sit beside JSON APIs in the same application. The HTML route renders a page for a browser, while API routes keep returning JSON for programmatic clients. The POST handler uses a `303` redirect so a page refresh repeats the GET request instead of resubmitting the form body.
+
+### Co-hosting SPA static files
+
+FastAPI can also host a built SPA and JSON APIs in the same process. A common layout is to mount the compiled asset directory for JavaScript, CSS, and images, then return the SPA `index.html` file from `/`.
+
+When local development or frequently changing deployments need fresh files on every reload, the HTML response can disable browser caching explicitly.
+
+```python
+from pathlib import Path
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+app = FastAPI()
+
+spa_dir = Path("frontend-dist")
+
+# Serve compiled static assets such as app.js, app.css, and images.
+app.mount("/assets", StaticFiles(directory=spa_dir / "assets"), name="assets")
+
+@app.get("/")
+async def spa_index() -> FileResponse:
+    # Return the SPA entry file for the browser root URL.
+    response = FileResponse(spa_dir / "index.html")
+    # Disable browser caching so each reload fetches the current file.
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+```
+
+An example build output layout is:
+
+```text
+frontend-dist/
+├─ index.html
+└─ assets/
+   ├─ app.js
+   ├─ app.css
+   └─ logo.svg
+```
+
+With that layout:
+
+- `GET /` returns `frontend-dist/index.html`
+- `GET /assets/app.js` returns the JavaScript bundle
+- API routes such as `/api/users` can still be handled by normal FastAPI routers in the same application
+
+Client-side routing usually needs one more fallback route so URLs such as `/users/42` also return the SPA entry file instead of a server-side 404.
+
+```python
+from fastapi import HTTPException
+
+@app.get("/{full_path:path}")
+async def spa_routes(full_path: str) -> FileResponse:
+    # Let real files keep their normal routes instead of masking them.
+    requested = spa_dir / full_path
+    if requested.exists() and requested.is_file():
+        raise HTTPException(status_code=404)
+
+    response = FileResponse(spa_dir / "index.html")
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
+```
+
+In practice, API routes are usually mounted under a prefix such as `/api`, while the SPA owns `/` and the non-API browser paths.
+
+To disable caching for the mounted asset files as well, the static file handler can be customized. A practical approach is to subclass `StaticFiles`, force fresh responses instead of `304 Not Modified`, and attach no-cache headers to every file response.
+
+```python
+from pathlib import Path
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+class NoCacheStaticFiles(StaticFiles):
+    def is_not_modified(self, response_headers, request_headers) -> bool:
+        # Always send the file instead of returning 304 Not Modified.
+        return False
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+        return response
+
+app = FastAPI()
+spa_dir = Path("frontend-dist")
+
+# Every asset response now carries no-cache headers.
+app.mount("/assets", NoCacheStaticFiles(directory=spa_dir / "assets"), name="assets")
+```
+
+That setup is mainly a development or frequently changing-content pattern. For versioned production assets such as `app.4f2c1b.js`, long-lived caching is usually the normal deployment model.
 
 ## Database workflow
 
