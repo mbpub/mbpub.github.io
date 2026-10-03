@@ -152,13 +152,40 @@ Result:
 
 ### Literal style (`|`)
 
-Literal style preserves line breaks exactly. It is commonly used for scripts, certificates, and embedded text blocks.
+Literal style preserves line breaks exactly. It is commonly used for scripts, certificates, embedded text blocks, and patch content.
 
 ```yaml
 script: |
  echo "hello"
  echo "world"
 ```
+
+### Chomping indicators (`|-`, `|+`, `>-`, `>+`)
+
+Block scalar headers can include a chomping indicator after `|` or `>`. This controls what happens to trailing newline characters at the end of the block.
+
+```yaml
+patch: |-
+ diff --git a/file.txt b/file.txt
+ index 1111111..2222222 100644
+ --- a/file.txt
+ +++ b/file.txt
+```
+
+In `patch: |-`:
+- `patch` is the key
+- `|` means the value is a literal multi-line string
+- `-` means strip the final trailing newline
+
+This is commonly used when the exact line structure must be preserved, but no extra newline should be kept at the end of the value.
+
+Common forms:
+- `|` = preserve line breaks, keep one final newline
+- `|-` = preserve line breaks, strip the final newline
+- `|+` = preserve line breaks, keep final newline and trailing blank lines
+- `>` = fold most line breaks into spaces, keep one final newline
+- `>-` = fold most line breaks into spaces, strip the final newline
+- `>+` = fold most line breaks into spaces, keep final newline and trailing blank lines
 
 ## 9. Inline forms
 
@@ -182,7 +209,137 @@ name: doc2
 
 Sometimes `...` is used to mark the end.
 
-## 11. Anchors and aliases
+## 11. Kubernetes and Kustomize patterns
+
+YAML syntax stays the same in [Kubernetes](https://kubernetes.io/docs/home/) and [Kustomize](https://kubectl.docs.kubernetes.io/references/kustomize/), but some structures appear frequently enough to be worth recognizing.
+
+### Repeated top-level fields in Kubernetes manifests
+
+Many Kubernetes resources use the same top-level layout.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+ name: web
+spec:
+ replicas: 2
+```
+
+Common fields:
+- `apiVersion`: API group and version
+- `kind`: resource type
+- `metadata`: identifying fields such as `name`, `namespace`, and labels
+- `spec`: desired state
+- `status`: observed state, usually added by the cluster rather than written by hand
+
+### Labels and selectors
+
+Labels are mappings of string keys to string values. Selectors often need to match those labels exactly.
+
+```yaml
+metadata:
+ labels:
+  app: web
+  tier: frontend
+spec:
+ selector:
+  matchLabels:
+   app: web
+```
+
+This is ordinary nested YAML, but the matching key/value pairs are operationally important in Kubernetes resources.
+
+### Arrays of objects
+
+Kubernetes manifests often contain sequences of mappings.
+
+```yaml
+containers:
+ - name: web
+   image: nginx:1.27
+   ports:
+    - containerPort: 80
+ - name: sidecar
+   image: busybox:1.36
+```
+
+This pattern appears in `containers`, `env`, `ports`, `volumes`, `volumeMounts`, `rules`, and many other fields.
+
+### Embedded JSON inside YAML
+
+Some tools and annotations store JSON text inside YAML strings.
+
+```yaml
+metadata:
+ annotations:
+  example.com/config: '{"enabled":true,"mode":"safe"}'
+```
+
+This is valid because YAML can contain JSON-style text as a string value.
+
+### Block strings for scripts, patches, and configuration fragments
+
+Literal blocks are common when a value contains shell commands, certificates, config fragments, or patch text.
+
+```yaml
+data:
+ startup.sh: |-
+  echo starting
+  ./app --port 8080
+```
+
+This pattern also appears in ConfigMaps, Secrets after encoding, Helm values, and patch definitions.
+
+### Kustomize patch blocks
+
+Kustomize files often refer to patches either by path or as inline block strings.
+
+```yaml
+patches:
+ - target:
+    kind: Deployment
+    name: web
+   patch: |-
+    - op: replace
+      path: /spec/replicas
+      value: 3
+```
+
+Here `patch` is a YAML string whose content is interpreted later as patch data by Kustomize.
+
+### Quoting values that look like other types
+
+In Kubernetes-related YAML, values that look numeric, boolean, or duration-like are often quoted intentionally because the receiving field expects a string.
+
+```yaml
+env:
+ - name: FEATURE_FLAG
+   value: "true"
+ - name: PORT
+   value: "8080"
+```
+
+Without quotes, YAML may parse these as booleans or numbers instead of strings.
+
+### Resource quantities and special strings
+
+Kubernetes commonly uses string values with units or special formats.
+
+```yaml
+resources:
+ requests:
+  cpu: "250m"
+  memory: "128Mi"
+```
+
+These are strings, not plain numeric values.
+
+### File names used by Kustomize
+
+Kustomize commonly uses a file named `kustomization.yaml`, though `kustomization.yml` and `Kustomization` also exist in some workflows. The file content is still ordinary YAML.
+
+## 12. Anchors and aliases
 
 Anchors and aliases allow reuse of repeated values or mappings. They are commonly used when the same structure appears multiple times in one document.
 
@@ -204,7 +361,7 @@ service2:
 - `*defaults` references it
 - `<<:` merges mappings
 
-## 12. Common mistakes
+## 13. Common mistakes
 
 Most YAML errors are caused by indentation, spacing, or ambiguous scalar values. These issues are syntactically small but can change parsing behavior significantly.
 
@@ -238,7 +395,7 @@ May be parsed unexpectedly. Safer:
 status: "on"
 ```
 
-## 13. Example config
+## 14. Example config
 
 This example combines mappings, nested mappings, and sequences in a typical application configuration layout.
 
@@ -265,7 +422,7 @@ logging:
  format: json
 ```
 
-## 14. YAML vs JSON
+## 15. YAML vs JSON
 
 YAML and JSON can represent similar data structures, but they differ in syntax, readability, and parser behavior.
 
@@ -279,7 +436,7 @@ JSON characteristics:
 - explicit structural delimiters
 - more uniform parser behavior across implementations
 
-## 15. Common rules
+## 16. Common rules
 
 These rules reduce parsing errors and improve maintainability in configuration files.
 
