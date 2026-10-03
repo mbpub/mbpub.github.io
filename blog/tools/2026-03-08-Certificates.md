@@ -848,6 +848,14 @@ openssl verify -CAfile demo-ca.crt client.crt
 
 In production chains, a leaf certificate is often signed by an intermediate CA, and the intermediate is signed by a root CA. The root is usually already present in the client trust store.
 
+Practical storage and transmission roles are:
+
+| Certificate type | Typical location | Sent by server during TLS |
+| --- | --- | --- |
+| leaf certificate | server certificate file | yes |
+| intermediate CA | server chain file or full chain file | yes |
+| root CA | client or OS trust store | usually no |
+
 ### Root CA vs intermediate CA
 
 The two CA levels have different roles:
@@ -1323,6 +1331,14 @@ For HTTPS, two different protocol layers matter:
 
 That means `curl -H "Host: ..."` is enough to test HTTP virtual hosting, but not enough by itself to test HTTPS certificate selection. For HTTPS, the URL host or `--resolve` entry must also match the certificate name.
 
+The practical flow is:
+
+1. DNS or `--resolve` chooses the target IP address
+2. the TLS handshake sends the SNI host name
+3. Nginx selects the matching certificate for that SNI name
+4. the client verifies that the certificate SAN matches the requested host name
+5. after TLS is established, the HTTP `Host` header routes the request inside the web server or application
+
 Test plain HTTP name-based routing without DNS:
 
 ```bash
@@ -1502,6 +1518,8 @@ In that configuration, the handshake succeeds only when:
 - the client trusts the server certificate chain
 - the client certificate chains to one of the CAs configured in `ssl_client_certificate`
 - the client certificate is valid for client authentication
+
+That validation step establishes that the client identity comes from a trusted CA and is structurally valid for mTLS. It does not by itself decide what the client is authorized to access inside the application.
 
 If the client certificate is missing or fails validation, Nginx rejects the request during the TLS handshake before normal HTTP request processing.
 
@@ -1749,6 +1767,8 @@ openssl x509 -in server.crt -noout -ocsp_uri -issuer -serial
 
 Revocation handling details are platform- and application-specific. Many internal lab setups omit live revocation infrastructure entirely.
 
+Practical behavior also varies across clients and operating systems. Some environments perform revocation checks only when explicitly configured, some soft-fail when the revocation responder cannot be reached, and some CLI tools do not perform live revocation checks by default.
+
 ## Practical checklist
 
 When handling an unknown certificate package, the normal sequence is:
@@ -1932,6 +1952,8 @@ response = requests.get(
 ### C# HttpClient HTTPS example
 
 This example uses [.NET `HttpClient`](https://learn.microsoft.com/dotnet/api/system.net.http.httpclient) with a custom trusted CA and an optional client certificate.
+
+Unlike the Python example above, this C# sample uses `ServerCertificateCustomValidationCallback`, so the trust decision is made by explicit application code rather than only by the default CA-bundle validation path.
 
 Server-authenticated TLS only:
 
