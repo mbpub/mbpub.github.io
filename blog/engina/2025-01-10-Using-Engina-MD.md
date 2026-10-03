@@ -131,7 +131,7 @@ If `blog/about.md` exists, it is shown as a standalone About page and is not inc
 
 If `blog/cover.md` exists, it is used as the Home page. It does not need a date-based filename, date, or tags. If it contains `<!-- last -->`, the app replaces that marker with a section linking to up to five latest dated posts.
 
-## 10. YouTube embed tips
+## 10. YouTube embed Hints
 
 - Use the embed form `https://www.youtube.com/embed/VIDEO_ID`.
 - A normal watch URL such as `https://www.youtube.com/watch?v=...` is not the same as an embed URL.
