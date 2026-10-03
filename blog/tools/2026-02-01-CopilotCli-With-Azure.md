@@ -74,13 +74,14 @@ Select the model with `--model my-provider/my-model` on the command line or with
 
 ## Using Environment Variables
 
-Environment variables can configure the same connection for a single model. This covers the basic settings but not the full `providers.json` surface:
+Environment variables can configure the same connection for a single model. This covers the basic settings but not the full `providers.json` surface. Capability flags such as vision can also be exposed through environment variables:
 
 ```bash
 export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
 export COPILOT_PROVIDER_TYPE=azure
 export COPILOT_PROVIDER_API_KEY=...
 export COPILOT_PROVIDER_WIRE_API=responses
+export COPILOT_PROVIDER_VISION=true
 export COPILOT_MODEL=<deployment-id>
 ```
 
@@ -109,6 +110,7 @@ export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
 export COPILOT_PROVIDER_TYPE=azure
 export COPILOT_PROVIDER_API_KEY="..."
 export COPILOT_PROVIDER_WIRE_API=responses
+export COPILOT_PROVIDER_VISION=true
 export COPILOT_MODEL=<deployment-id>
 
 export COPILOT_OFFLINE=true
@@ -172,6 +174,7 @@ export COPILOT_PROVIDER_BASE_URL=https://api.deepseek.com
 export COPILOT_PROVIDER_TYPE=openai
 export COPILOT_PROVIDER_API_KEY=...
 export COPILOT_PROVIDER_WIRE_API=responses
+export COPILOT_PROVIDER_VISION=true
 export COPILOT_MODEL=deepseek-flash
 ```
 
@@ -233,6 +236,7 @@ COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
 COPILOT_PROVIDER_TYPE=azure
 COPILOT_PROVIDER_API_KEY=...
 COPILOT_PROVIDER_WIRE_API=responses
+COPILOT_PROVIDER_VISION=true
 COPILOT_MODEL=<deployment-id>
 COPILOT_OFFLINE=true
 ```
@@ -253,6 +257,7 @@ cop3() {
     --env COPILOT_PROVIDER_TYPE=azure \
     --env COPILOT_PROVIDER_API_KEY="${AZURE_OPENAI_API_KEY}" \
     --env COPILOT_PROVIDER_WIRE_API=responses \
+    --env COPILOT_PROVIDER_VISION=true \
     --env COPILOT_MODEL=<deployment-id> \
     --env COPILOT_OFFLINE=true \
     copilot . -- --disable-client-telemetry
@@ -378,6 +383,7 @@ export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
 export COPILOT_PROVIDER_TYPE=azure
 export COPILOT_PROVIDER_API_KEY=...
 export COPILOT_PROVIDER_WIRE_API=responses
+export COPILOT_PROVIDER_VISION=true
 export COPILOT_MODEL=<deployment-id>
 export COPILOT_OFFLINE=true
 ```
@@ -391,7 +397,7 @@ copilot --disable-client-telemetry
 After the project directory is mounted, the same variables can be injected from WSL2 while still running Copilot CLI as `dev`:
 
 ```bash
-incus exec copilot-dev -- su - dev -c "bash -lc 'export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/ && export COPILOT_PROVIDER_TYPE=azure && export COPILOT_PROVIDER_API_KEY=... && export COPILOT_PROVIDER_WIRE_API=responses && export COPILOT_MODEL=<deployment-id> && export COPILOT_OFFLINE=true && cd /workspace/project && copilot --disable-client-telemetry'"
+incus exec copilot-dev -- su - dev -c "bash -lc 'export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/ && export COPILOT_PROVIDER_TYPE=azure && export COPILOT_PROVIDER_API_KEY=... && export COPILOT_PROVIDER_WIRE_API=responses && export COPILOT_PROVIDER_VISION=true && export COPILOT_MODEL=<deployment-id> && export COPILOT_OFFLINE=true && cd /workspace/project && copilot --disable-client-telemetry'"
 ```
 
 For repeated use, the same exports can be appended to `~/.bashrc` inside the container:
@@ -402,6 +408,7 @@ export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
 export COPILOT_PROVIDER_TYPE=azure
 export COPILOT_PROVIDER_API_KEY=...
 export COPILOT_PROVIDER_WIRE_API=responses
+export COPILOT_PROVIDER_VISION=true
 export COPILOT_MODEL=<deployment-id>
 export COPILOT_OFFLINE=true
 EOF
