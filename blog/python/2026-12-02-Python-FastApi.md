@@ -70,6 +70,20 @@ A clean FastAPI application usually separates:
 
 That separation helps avoid mixing transport concerns, validation, and persistence logic in one file.
 
+```mermaid
+flowchart LR
+    C[Client] --> R[FastAPI route]
+    R --> I[Request DTO]
+    R --> D[Dependency]
+    D --> S[Service]
+    S --> M[SQLAlchemy model]
+    M --> DB[(Database)]
+    S --> O[Response DTO]
+    O --> C
+```
+
+This diagram shows the main request path through a small FastAPI application. The client sends a request to a route, the route receives validated input through a request DTO, and dependencies provide shared runtime objects such as a database session or service instance. The service layer performs the main application work, uses SQLAlchemy models for persistence, and reads or writes data in the database. The response is then shaped through a response DTO before it is returned to the client.
+
 ### Minimal PostgreSQL configuration
 
 A small async [SQLAlchemy](https://www.sqlalchemy.org/) setup can look like this:
@@ -105,9 +119,7 @@ This section covers the separation between persistence models and API-facing dat
 
 The distinction between ORM entities and DTOs keeps database concerns separate from HTTP contracts.
 
-These are usually kept as separate types.
-
-Why?
+These are usually kept as separate types:
 
 - [SQLAlchemy](https://www.sqlalchemy.org/) models represent database rows and persistence behavior
 - [Pydantic](https://docs.pydantic.dev/) models represent validated API input and output
@@ -150,7 +162,7 @@ class UserRead(BaseModel):
 
 ### Sharing or reusing DTOs
 
-A common mistake is trying to use one class for everything.
+Avoid trying to use one class for everything.
 
 A common structure is:
 
@@ -214,6 +226,42 @@ for key, value in update_data.items():
 ```
 
 This is usually enough for CRUD-style services.
+
+### Reusing matching fields without manual assignment
+
+When DTO fields and model constructor fields have the same names, `model_dump()` can be passed directly into the ORM model constructor. That avoids repeating assignments such as `email=payload.email` and `full_name=payload.full_name` one by one.
+
+```python
+payload = UserCreate(email="a@example.com", full_name="Alice")
+user = User(**payload.model_dump())
+```
+
+The reverse direction is similar for response DTOs. If the response model uses `from_attributes=True`, the ORM object can be converted without copying each field manually.
+
+```python
+response = UserRead.model_validate(user)
+```
+
+A small helper function can keep that pattern in one place:
+
+```python
+def to_user_model(payload: UserCreate) -> User:
+    return User(**payload.model_dump())
+
+def to_user_read(user: User) -> UserRead:
+    return UserRead.model_validate(user)
+```
+
+For update DTOs, `exclude_unset=True` keeps only fields that were actually provided, so unchanged fields do not need to be copied or checked one by one.
+
+```python
+def apply_user_update(user: User, payload: UserUpdate) -> User:
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(user, key, value)
+    return user
+```
+
+If field names differ between DTOs and ORM models, or nested objects need reshaping, explicit mapping helpers are still clearer than repeating conversion logic inside every route.
 
 If mapping becomes more complex, move it into explicit conversion helpers instead of hiding it inside the ORM model.
 

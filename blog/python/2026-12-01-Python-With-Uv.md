@@ -297,7 +297,11 @@ This is intentionally minimal. For larger projects, common additions are:
 A common small-tool setup is:
 
 - **Ruff** for linting and formatting support
-- **mypy** for type checking
+- **mypy** or **[ty](https://docs.astral.sh/ty/)** for type checking
+
+`uv` is not an alternative linter or formatter like Ruff. It is the tool that installs, manages, and runs project tools. In that role, `uv` can install and execute tools such as Ruff, mypy, ty, pytest, Black, or other command-line utilities inside the project environment.
+
+One common pattern is to add tools as development dependencies and run them through `uv run`. Another pattern is `uv tool ...`, which is used for installing and running standalone CLI tools outside one specific project environment.
 
 Run them with `uv`:
 
@@ -305,6 +309,7 @@ Run them with `uv`:
 uv run ruff check .
 uv run ruff format .
 uv run mypy app
+uvx ty check
 ```
 
 This provides a baseline for:
@@ -313,6 +318,8 @@ This provides a baseline for:
 - common style issues
 - obvious mistakes
 - type consistency
+
+`ty` is Astral's type checker and language server. In a `uv` workflow it can be used as an alternative to mypy for type checking, while Ruff still remains the linting and formatting tool.
 
 ## PEP 8 and style
 
@@ -332,21 +339,25 @@ The goal is not perfect theoretical style; it is readable, maintainable code.
 
 A practical Python setup in [Visual Studio Code](https://code.visualstudio.com/) usually includes these extensions:
 
-- **Python** (`ms-python.python`) for interpreter selection, debugging, test discovery, environment handling, and general Python editor support
-- **Pylance** (`ms-python.vscode-pylance`) for language intelligence, type analysis, imports, and navigation
-- **Jupyter** (`ms-toolsai.jupyter`) for notebooks, interactive cells, and data exploration workflows
-- **Ruff** (`charliermarsh.ruff`) for linting, import cleanup, and formatting when Ruff is used as the formatter
-- **autopep8** (`ms-python.autopep8`) only when the project uses `autopep8` as the formatter instead of Ruff or Black
+- **[Python](https://marketplace.visualstudio.com/items?itemName=ms-python.python)** (`ms-python.python`) for interpreter selection, debugging, test discovery, environment handling, and general Python editor support
+- **[Pylance](https://marketplace.visualstudio.com/items?itemName=ms-python.vscode-pylance)** (`ms-python.vscode-pylance`) for language intelligence, type analysis, imports, and navigation
+- **[Jupyter](https://marketplace.visualstudio.com/items?itemName=ms-toolsai.jupyter)** (`ms-toolsai.jupyter`) for notebooks, interactive cells, and data exploration workflows
+- **[Ruff](https://marketplace.visualstudio.com/items?itemName=charliermarsh.ruff)** (`charliermarsh.ruff`) for linting, import cleanup, and formatting when Ruff is used as the formatter
+- **[autopep8](https://marketplace.visualstudio.com/items?itemName=ms-python.autopep8)** (`ms-python.autopep8`) only when the project uses `autopep8` as the formatter instead of Ruff or Black
 
 A few other extensions are commonly added depending on the workflow:
 
-- **Python Debugger** (`ms-python.debugpy`) for explicit debugger support when it is not already pulled in through the Python extension bundle
-- **Black Formatter** (`ms-python.black-formatter`) when the project standard is Black instead of Ruff formatting
-- **isort** (`ms-python.isort`) when import sorting is handled separately instead of by Ruff
-- **Mypy Type Checker** (`ms-python.mypy-type-checker`) when mypy diagnostics are surfaced directly in the editor
-- **Docker** (`ms-azuretools.vscode-docker`) when Python services are built and run in containers
+- **[Python Debugger](https://marketplace.visualstudio.com/items?itemName=ms-python.debugpy)** (`ms-python.debugpy`) for explicit debugger support when it is not already pulled in through the Python extension bundle
+- **[Black Formatter](https://marketplace.visualstudio.com/items?itemName=ms-python.black-formatter)** (`ms-python.black-formatter`) when the project standard is Black instead of Ruff formatting
+- **[isort](https://marketplace.visualstudio.com/items?itemName=ms-python.isort)** (`ms-python.isort`) when import sorting is handled separately instead of by Ruff
+- **[Mypy Type Checker](https://marketplace.visualstudio.com/items?itemName=ms-python.mypy-type-checker)** (`ms-python.mypy-type-checker`) when mypy diagnostics are surfaced directly in the editor
+- **[Docker](https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-docker)** (`ms-azuretools.vscode-docker`) when Python services are built and run in containers
 
 For a compact but complete Python developer experience, the usual baseline is Python, Pylance, Jupyter, and Ruff, with Black, autopep8, isort, or mypy extensions added only when the project uses those tools.
+
+When a project uses a local `.venv` created by `uv venv`, Visual Studio Code commonly detects that environment automatically through the Python extension. After the workspace is opened, the interpreter is often selected from `.venv` without manual activation, and new integrated terminals can activate that environment automatically when `python.terminal.activateEnvironment` is enabled. If automatic detection does not happen, selecting the interpreter once from the command palette or setting `python.defaultInterpreterPath` to the `.venv` Python path is usually enough.
+
+With the matching extensions installed, Visual Studio Code can also run several checks automatically while editing or saving files. Ruff can format on save when it is set as the Python formatter, and save actions can trigger fix-all and import organization. Pylance runs type analysis continuously in the editor, and the Mypy Type Checker extension can surface mypy diagnostics in the Problems view when that extension is enabled for the workspace.
 
 A minimal `.vscode/settings.json` can look like this:
 
@@ -385,9 +396,11 @@ A matching `.vscode/extensions.json` suggestion:
 That setup provides:
 
 - interpreter selection
-- formatting on save
-- import cleanup
-- basic type checking through Pylance
+- automatic environment activation in new terminals
+- Ruff formatting on save
+- save-time fix-all and import cleanup
+- basic type checking through Pylance while editing
+- optional mypy diagnostics through the Mypy extension
 - Ruff integration in the editor
 
 ## Minimal end-to-end project flow
