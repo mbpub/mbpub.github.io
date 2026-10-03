@@ -1,6 +1,6 @@
 # Experience profile
 
-Summary of my experience across cloud platforms, platform engineering, software architecture, technical leadership, and hands-on implementation. Focus is on technical scope, architectural themes, delivery responsibility, and selected representative work, while omitting customer, employer, and product-identifying details.
+Summary of *my* experience across cloud platforms, platform engineering, software architecture, technical leadership, and hands-on implementation. Focus is on technical scope, architectural themes, delivery responsibility, and selected representative work, while omitting customer, employer, and product-identifying details.
 
 ## Core technology profile
 
@@ -45,8 +45,7 @@ Architecture themes grouped by platform, integration, data, and AI-related conce
 
 - Doctoral background in computer science and software architecture
 - Technical publications and books in software development and architecture
-- Professional Scrum Master
-- Certified IT Project Manager
+- Certified IT Project Manager and Professional Scrum Master
 
 ## Representative work
 
