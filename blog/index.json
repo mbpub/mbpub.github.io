@@ -26,6 +26,7 @@
   {"path":"cloud/2026-03-12-Docker.md","title":"Docker Commands and Dockerfile Basics","date":"2026-03-12","tags":["docker","containers"]},
   {"path":"cloud/2026-03-10-Yaml-Primer.md","title":"YAML syntax primer","date":"2026-03-10","tags":["yaml"]},
   {"path":"cloud/2026-03-08-Certificates.md","title":"TLS and SSL certificates in practice with OpenSSL","date":"2026-03-08","tags":["tls","ssl"]},
+  {"path":"cloud/2026-03-06-Routing.md","title":"Linux IP Routing","date":"2026-03-06","tags":["network"]},
   {"path":"python/2026-03-03-Python-FastApi.md","title":"Python FastAPI","date":"2026-03-03","tags":["python","fastapi","sqlalchemy"]},
   {"path":"python/2026-03-02-Python-With-Uv.md","title":"Python with Uv","date":"2026-03-02","tags":["python","uv"]},
   {"path":"tools/2026-03-01-Using-GoPass.md","title":"Using GoPass with Git Bash on Windows","date":"2026-03-01","tags":["gopass","gpg","secrets","tools"]},
