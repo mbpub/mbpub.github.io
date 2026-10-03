@@ -464,6 +464,7 @@ button {
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
   text-align: start;
+  vertical-align: top;
 }
 
 .post-content th {

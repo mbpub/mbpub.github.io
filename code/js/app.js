@@ -241,7 +241,7 @@ function createPagination(onPageChange, initialPage = 1) {
       previous.disabled = currentPage === 1;
       next.disabled = currentPage === pageCount;
       navigation.hidden = pageCount === 1;
-      status.textContent = `Page ${currentPage} of ${pageCount}`;
+      status.textContent = `${currentPage} of ${pageCount}`;
     }
   }
 

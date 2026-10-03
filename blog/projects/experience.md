@@ -1,6 +1,6 @@
 # Experience profile
 
-This page summarizes my experience across cloud platforms, platform engineering, software architecture, technical leadership, and hands-on implementation. It focuses on technical scope, architectural themes, delivery responsibility, and selected representative work, while omitting customer, employer, and product-identifying details.
+Summary of my experience across cloud platforms, platform engineering, software architecture, technical leadership, and hands-on implementation. Focuses is on technical scope, architectural themes, delivery responsibility, and selected representative work, while omitting customer, employer, and product-identifying details.
 
 ## Core technology profile
 
@@ -69,6 +69,10 @@ Architecture and delivery work for cloud-first SaaS platforms in regulated envir
 - Reduced friction between product change, infrastructure change, and operational rollout.
 - Established a clearer path for incremental modernization instead of large replacement programs.
 
+From one VM with Windows Services, one node Mongo and RabbitQM without replication, to Azure native App Services, App Functions, Azure Service Bus and Atlas Mongo for Azure:  
+
+![Azure SaaS](./images/saas.jpg)
+
 ---
 
 ### 2. Kubernetes, containers, and platform operations
@@ -93,6 +97,10 @@ Container platform work focused on runtime consistency, deployment standardizati
 - Standardized deployment and runtime practices across services and environments.
 - Improved traceability of infrastructure and deployment changes.
 - Supported more predictable operations for distributed systems with growing service counts.
+
+From Azure DevOps via Terraform and K8s Kustomize deploying to AWS EKS:
+
+![Azure EKS](../cloud/images/aws-eks.jpg)
 
 ---
 

@@ -76,7 +76,7 @@ The site uses bundled local webfonts from `code/css/inter/` and `code/css/source
 - A footer button to return to the top of the current page.
 - Responsive layouts for phone and desktop widths; mobile navigation shows icons only while retaining accessible labels.
 - Print styles that omit interactive controls, hide embedded YouTube iframes, and keep post content legible on paper.
-- Markdown tables and syntax highlighting for Bash, Dockerfile, Python, JavaScript, C#, R, PowerShell, YAML, JSON, XML, and additional common languages.
+- Markdown tables with top-aligned cell content, and syntax highlighting for Bash, Dockerfile, Python, JavaScript, C#, R, PowerShell, YAML, JSON, XML, and additional common languages.
 - Mermaid diagrams in fenced `mermaid` code blocks, rendered client-side from the local `code/libs/mermaid.min.js` library without npm or a build step.
 - Minimal built-in math rendering for `$...$` and `$$...$$`, with support for superscripts, subscripts, `\frac{...}{...}`, `\sqrt{...}`, selected Greek letters, and a few common operators.
 - Copy button on fenced code blocks for copying raw code, plus a small wrap toggle for long lines.
