@@ -845,6 +845,102 @@ Why use async here?
 
 But async is not magic. CPU-heavy work still needs separate handling.
 
+## Retrying remote calls for resilience
+
+This section covers outbound HTTP calls from a FastAPI application to other services. Retries are usually implemented in the service or client layer, not directly in route functions, so the retry policy stays in one place.
+
+The common split is:
+
+- inject a shared outbound HTTP client
+- wrap the remote call in a service method
+- retry only transient failures such as timeouts, connection errors, or `502`/`503`/`504`
+- keep retries bounded with a small retry count and backoff delay
+
+Minimal example with [HTTPX](https://www.python-httpx.org/) and [Tenacity](https://tenacity.readthedocs.io/):
+
+```python
+import httpx
+from fastapi import Depends
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+client = httpx.AsyncClient(base_url="https://remote-api.example")
+
+def get_http_client() -> httpx.AsyncClient:
+    # Shared outbound HTTP client reused across requests.
+    return client
+
+class BillingService:
+    def __init__(self, http_client: httpx.AsyncClient):
+        self.http_client = http_client
+
+    @retry(
+        retry=retry_if_exception_type(
+            (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError)
+        ),
+        wait=wait_exponential(multiplier=0.5, min=0.5, max=5),
+        stop=stop_after_attempt(3),
+        reraise=True,
+    )
+    async def get_invoice(self, invoice_id: str) -> dict:
+        response = await self.http_client.get(f"/invoices/{invoice_id}", timeout=5.0)
+
+        # Retry only transient upstream status codes.
+        if response.status_code in {502, 503, 504}:
+            raise httpx.ReadTimeout(
+                f"Transient upstream status: {response.status_code}",
+                request=response.request,
+            )
+
+        response.raise_for_status()
+        return response.json()
+
+def get_billing_service(
+    http_client: httpx.AsyncClient = Depends(get_http_client),
+) -> BillingService:
+    return BillingService(http_client)
+
+@router.get("/invoices/{invoice_id}")
+async def read_invoice(
+    invoice_id: str,
+    billing: BillingService = Depends(get_billing_service),
+):
+    return await billing.get_invoice(invoice_id)
+```
+
+In that structure, the route depends on the service, the service depends on the shared HTTP client, and the retry policy stays attached to the remote call implementation instead of being repeated across routes.
+
+The main rule is to retry only operations that are safe to repeat. `GET` requests are usually the simplest case. For write operations such as `POST`, retries normally need an idempotency key or another server-side deduplication mechanism.
+
+Some projects avoid decorators and keep the retry loop explicit inside the service method. That version makes the retry conditions and logging points more visible.
+
+```python
+import asyncio
+import httpx
+
+async def fetch_with_retry(client: httpx.AsyncClient, url: str) -> dict:
+    for attempt in range(3):
+        try:
+            response = await client.get(url, timeout=5.0)
+            if response.status_code in {502, 503, 504}:
+                raise httpx.ReadTimeout(
+                    f"Transient upstream status: {response.status_code}",
+                    request=response.request,
+                )
+            response.raise_for_status()
+            return response.json()
+        except (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError):
+            if attempt == 2:
+                raise
+            await asyncio.sleep(0.5 * (2**attempt))
+```
+
+That pattern fits the same FastAPI DI structure: inject the client once, keep the retry logic in the service layer, and let routes stay focused on HTTP input and output.
+
 ## Binary data and multipart form-data
 
 This section covers request and response patterns where the HTTP body is not JSON. FastAPI can handle raw binary bodies, streamed request content, streamed binary responses, and browser-style `multipart/form-data` uploads.
