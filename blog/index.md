@@ -1,0 +1,71 @@
+# Blog archive
+
+
+## 2026
+
+### December
+
+- 2026-12-02 - [Python FastAPI](<python/2026-12-02-Python-FastApi.md>)
+- 2026-12-01 - [Python with Uv](<python/2026-12-01-Python-With-Uv.md>)
+
+### November
+
+- 2026-11-08 - [Azure Bicep](<cloud/2026-11-08-Azure-Bicep.md>)
+- 2026-11-07 - [AWS CloudFormation](<cloud/2026-11-07-AWS-CloudFormation.md>)
+- 2026-11-01 - [Azure DevOps Pipelines](<cloud/2026-11-01-Azure-DevOps-Pipelines.md>)
+
+### October
+
+- 2026-10-13 - [AWS Cognito with FastAPI and Vue SPA](<cloud/2026-10-13-AWS-Cognito.md>)
+- 2026-10-12 - [Azure Entra ID App Registrations](<cloud/2026-10-12-Azure-Entra-ID-Apps.md>)
+- 2026-10-11 - [OpenID Connect for web apps: authorization code flow](<cloud/2026-10-11-OpenIDConnect.md>)
+
+### September
+
+- 2026-09-21 - [Azure Container Apps](<cloud/2026-09-21-Azure-Container-Apps.md>)
+- 2026-09-20 - [Deploying a Python App on AWS](<cloud/2026-09-20-AWS-Python-Deploy.md>)
+- 2026-09-15 - [AWS EKS Auto Mode with Terraform](<cloud/2026-09-15-AWS-EKS.md>)
+- 2026-09-14 - [Azure AKS with Terraform](<cloud/2026-09-14-Azure-AKS.md>)
+
+### August
+
+- 2026-08-13 - [AWS Users, IAM, Policies, and Organizations](<cloud/2026-08-13-AWS-Users.md>)
+- 2026-08-12 - [AWS Networking](<cloud/2026-08-12-AWS-Networking.md>)
+- 2026-08-10 - [Azure Networking (AZ-700)](<cloud/2026-08-10-Azure-Networking.md>)
+- 2026-08-09 - [Azure Users, Entra ID, and RBAC with Azure CLI](<cloud/2026-08-09-Azure-Users.md>)
+
+### May
+
+- 2026-05-20 - [Azure Well Architected Framework Parts](<cloud/2026-05-20-Azure-Well-Architected.md>)
+- 2026-05-04 - [Engineering Leadership Topics](<software/2026-05-04-Engineering-Leadership-Topics.md>)
+- 2026-05-03 - [Stakeholder Communication](<software/2026-05-03-Stakeholder-Communication.md>)
+- 2026-05-02 - [Software Stakeholders](<software/2026-05-02-Software-Stakeholders.md>)
+
+### April
+
+- 2026-04-04 - [Argo CD on AWS EKS with Azure DevOps Git Repo](<cloud/2026-04-04-Argo-CD.md>)
+- 2026-04-03 - [Terraform on AWS](<cloud/2026-04-03-Terraform.md>)
+- 2026-04-02 - [Kubernetes Fundamentals](<cloud/2026-04-02-K8s.md>)
+
+### March
+
+- 2026-03-02 - [Docker Commands and Dockerfile Basics](<cloud/2026-03-02-Docker.md>)
+- 2026-03-01 - [YAML syntax primer](<cloud/2026-03-01-Yaml-Primer.md>)
+
+### February
+
+- 2026-02-28 - [Using GoPass with Git Bash on Windows](<tools/2026-02-28-Using-GoPass.md>)
+- 2026-02-15 - [Vue SPA in the Browser Without Node.js](<development/2026-02-15-Vue-in-Browser.md>)
+- 2026-02-14 - [Durable-style orchestration with ASP.NET Core and MongoDB](<development/2026-02-14-Durable-Functions-With-Mongo.md>)
+- 2026-02-12 - [MongoDB BSON dump and restore in ASP.NET](<development/2026-02-12-Mongo-Dump.md>)
+
+### January
+
+- 2026-01-10 - [Multi-model chat and local RAG with Microsoft.Extensions.AI](<development/2026-01-10-LLM-Chat-With-RAG.md>)
+
+## 2025
+
+### January
+
+- 2025-01-11 - [Markdown Sample](<engina/2025-01-11-Markdown-Sample.md>)
+- 2025-01-10 - [Using Engina-MD](<engina/2025-01-10-How-To-Use-Engina-MD.md>)

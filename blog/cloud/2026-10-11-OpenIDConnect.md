@@ -1,0 +1,517 @@
+<!-- tags: oidc, iam, python -->
+
+# OpenID Connect for web apps: authorization code flow
+
+[OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html), usually shortened to OIDC, is an identity layer built on top of [OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749). In a web application, the most common pattern is the **[authorization code flow](https://www.rfc-editor.org/rfc/rfc6749#section-4.1)**. For browser-based sign-in to a server-rendered or backend-driven web app, this flow is typically combined with **[PKCE](https://www.rfc-editor.org/rfc/rfc7636)**.
+
+## Core flow
+
+### Main idea
+
+A user is redirected from the web app to the identity provider. After successful authentication, the provider redirects the browser back with an authorization code. The web app backend then exchanges that code for tokens.
+
+Typical tokens involved:
+
+- **ID token**: proves the user's identity to the client application
+- **Access token**: used to call APIs
+- **Refresh token**: optionally used to get new access tokens without forcing the user to sign in again
+
+### Authorization code flow for web apps
+
+A simplified sequence looks like this:
+
+```mermaid
+sequenceDiagram
+    participant U as User Browser
+    participant C as Web App
+    participant I as Identity Provider
+
+    U->>C: Open protected page
+    C-->>U: Redirect to authorization endpoint
+    U->>I: Authenticate
+    I-->>U: Redirect back with authorization code
+    U->>C: Send callback request with code
+    C->>I: Exchange code for tokens
+    I-->>C: Return ID token, access token, optional refresh token
+    C-->>U: Create session and return app page
+```
+
+## Provider metadata and requests
+
+### Important endpoints and well-known URLs
+
+OIDC providers publish metadata through a [discovery document](https://openid.net/specs/openid-connect-discovery-1_0.html). The most important URL is:
+
+- `https://issuer.example.com/.well-known/openid-configuration`
+
+This document usually contains endpoint URLs such as:
+
+- `authorization_endpoint`
+- `token_endpoint`
+- `userinfo_endpoint`
+- `jwks_uri`
+- `end_session_endpoint` if supported
+
+A common validation-related URL is the [JWKS](https://www.rfc-editor.org/rfc/rfc7517) endpoint:
+
+- `https://issuer.example.com/.well-known/jwks.json`
+
+In practice, clients should usually read the discovery document first instead of hardcoding every endpoint.
+
+### Typical authorization request
+
+The browser is redirected to the provider with parameters like these:
+
+- `client_id`
+- `response_type=code`
+- `scope=openid profile email`
+- `redirect_uri`
+- `state`
+- `nonce`
+- `code_challenge`
+- `code_challenge_method=S256`
+
+Example:
+
+```text
+GET https://issuer.example.com/authorize?
+  client_id=web-client&
+  response_type=code&
+  scope=openid%20profile%20email&
+  redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&
+  state=af0ifjsldkj&
+  nonce=n-0S6_WzA2Mj&
+  code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&
+  code_challenge_method=S256
+```
+
+### PKCE: code verifier and code challenge
+
+PKCE protects the authorization code flow against code interception. The client creates a random `code_verifier`, then derives a `code_challenge` from it.
+
+Rules:
+
+- `code_verifier` should be high-entropy random data
+- with `S256`, the `code_challenge` is the Base64URL-encoded SHA-256 hash of the verifier
+- the original verifier is sent later to the token endpoint
+
+Example values often used in documentation:
+
+- `code_verifier`:
+
+```text
+dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+```
+
+- matching `code_challenge` with `S256`:
+
+```text
+E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+```
+
+### Token request example
+
+After the app receives the authorization code, the backend sends a POST request to the token endpoint.
+
+```text
+POST https://issuer.example.com/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&
+code=SplxlOBeZQQYbYS6WxSbIA&
+redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&
+client_id=web-client&
+code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+```
+
+## Python implementation
+
+### Python example
+
+A small Flask example makes the flow more concrete. This example shows:
+
+- redirecting the browser to the authorization endpoint
+- storing `state`, `nonce`, and `code_verifier` in the server session
+- exchanging the authorization code for tokens
+- reading basic claims from the ID token payload
+
+```python
+import base64
+import hashlib
+import json
+import secrets
+from urllib.parse import urlencode
+
+import requests
+from flask import Flask, redirect, request, session, url_for
+
+app = Flask(__name__)
+app.secret_key = "replace-this-in-real-code"
+
+OIDC_CONFIG_URL = "https://issuer.example.com/.well-known/openid-configuration"
+CLIENT_ID = "web-client"
+CLIENT_SECRET = "replace-if-your-provider-requires-it"
+REDIRECT_URI = "http://127.0.0.1:5000/callback"
+SCOPES = ["openid", "profile", "email"]
+
+
+def base64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def create_code_verifier() -> str:
+    return base64url(secrets.token_bytes(32))
+
+
+def create_code_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64url(digest)
+
+
+def fetch_oidc_config() -> dict:
+    response = requests.get(OIDC_CONFIG_URL, timeout=10)
+    response.raise_for_status()
+    return response.json()
+
+
+def decode_jwt_payload(token: str) -> dict:
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise ValueError("Invalid JWT format")
+    payload = parts[1]
+    padding = "=" * (-len(payload) % 4)
+    return json.loads(base64.urlsafe_b64decode(payload + padding))
+
+
+@app.route("/login")
+def login():
+    config = fetch_oidc_config()
+    verifier = create_code_verifier()
+    challenge = create_code_challenge(verifier)
+    state = secrets.token_urlsafe(24)
+    nonce = secrets.token_urlsafe(24)
+
+    session["code_verifier"] = verifier
+    session["state"] = state
+    session["nonce"] = nonce
+
+    params = {
+        "client_id": CLIENT_ID,
+        "response_type": "code",
+        "scope": " ".join(SCOPES),
+        "redirect_uri": REDIRECT_URI,
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    return redirect(f"{config['authorization_endpoint']}?{urlencode(params)}")
+
+
+@app.route("/callback")
+def callback():
+    if request.args.get("state") != session.get("state"):
+        return {"error": "invalid_state"}, 400
+
+    code = request.args.get("code")
+    if not code:
+        return {"error": "missing_code"}, 400
+
+    config = fetch_oidc_config()
+    token_response = requests.post(
+        config["token_endpoint"],
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": REDIRECT_URI,
+            "client_id": CLIENT_ID,
+            "client_secret": CLIENT_SECRET,
+            "code_verifier": session["code_verifier"],
+        },
+        timeout=10,
+    )
+    token_response.raise_for_status()
+    tokens = token_response.json()
+
+    id_token_claims = decode_jwt_payload(tokens["id_token"])
+    if id_token_claims.get("nonce") != session.get("nonce"):
+        return {"error": "invalid_nonce"}, 400
+
+    return {
+        "access_token": tokens.get("access_token"),
+        "id_token_claims": {
+            "sub": id_token_claims.get("sub"),
+            "iss": id_token_claims.get("iss"),
+            "aud": id_token_claims.get("aud"),
+            "email": id_token_claims.get("email"),
+            "name": id_token_claims.get("name"),
+        },
+    }
+```
+
+In production, the app should also validate the ID token signature, issuer, audience, and expiration instead of only decoding the payload.
+
+### Token validation with JWKS in Python
+
+A more realistic Python setup validates the ID token signature against the provider's JWKS document. A common approach is to use `PyJWT` together with `PyJWKClient`.
+
+```python
+import jwt
+from jwt import PyJWKClient
+
+OIDC_ISSUER = "https://issuer.example.com"
+CLIENT_ID = "web-client"
+JWKS_URL = "https://issuer.example.com/.well-known/jwks.json"
+
+
+def validate_id_token(id_token: str, expected_nonce: str) -> dict:
+    jwk_client = PyJWKClient(JWKS_URL)
+    signing_key = jwk_client.get_signing_key_from_jwt(id_token)
+
+    claims = jwt.decode(
+        id_token,
+        signing_key.key,
+        algorithms=["RS256"],
+        audience=CLIENT_ID,
+        issuer=OIDC_ISSUER,
+        options={
+            "require": ["exp", "iat", "iss", "aud", "sub"],
+        },
+    )
+
+    if claims.get("nonce") != expected_nonce:
+        raise ValueError("Invalid nonce")
+
+    return claims
+```
+
+This validation step typically checks:
+
+- the signature using the correct public key from JWKS
+- `iss` against the expected issuer
+- `aud` against the client ID
+- `exp` so expired tokens are rejected
+- `nonce` against the original login request when used
+
+In a real application, the JWKS URL is usually read from `jwks_uri` in the discovery document instead of being hardcoded.
+
+## Tokens and session lifecycle
+
+### ID token structure and claims
+
+An ID token is usually a [JWT](https://www.rfc-editor.org/rfc/rfc7519) with three Base64URL-encoded parts:
+
+```text
+header.payload.signature
+```
+
+Typical header fields:
+
+- `alg`: signing algorithm such as `RS256`
+- `kid`: key identifier used to select the right key from `jwks_uri`
+- `typ`: often `JWT`
+
+Typical payload claims:
+
+- `iss`: issuer identifier
+- `sub`: stable subject identifier for the user
+- `aud`: audience, usually the client ID
+- `exp`: expiration time
+- `iat`: issued-at time
+- `auth_time`: when the user authenticated, if provided
+- `nonce`: value that should match the original authorization request when used
+- `email`: user email if the scope and provider include it
+- `name`: display name if available
+- `preferred_username`: provider-specific username-style claim
+
+Example payload:
+
+```json
+{
+  "iss": "https://issuer.example.com",
+  "sub": "248289761001",
+  "aud": "web-client",
+  "exp": 1765000000,
+  "iat": 1764999700,
+  "nonce": "n-0S6_WzA2Mj",
+  "email": "alice@example.com",
+  "name": "Alice Example"
+}
+```
+
+The client should not trust claims only because they look correct. The token signature and validation rules still matter.
+
+### Logout flow
+
+OIDC logout support varies by provider, but a common pattern is:
+
+1. clear the local application session
+2. redirect the browser to the provider logout endpoint
+3. optionally send `id_token_hint`
+4. optionally send `post_logout_redirect_uri`
+5. return the user to a signed-out page
+
+A simplified sequence:
+
+```mermaid
+sequenceDiagram
+    participant U as User Browser
+    participant C as Web App
+    participant I as Identity Provider
+
+    U->>C: Click logout
+    C->>C: Clear local session
+    C-->>U: Redirect to end_session_endpoint
+    U->>I: Request provider logout
+    I-->>U: Redirect back to post_logout_redirect_uri
+    U->>C: Open signed-out page
+```
+
+Example logout request:
+
+```text
+GET https://issuer.example.com/logout?
+  id_token_hint=eyJ...&
+  post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Fsigned-out
+```
+
+Some providers use `end_session_endpoint`, others use provider-specific logout URLs. The discovery document is the first place to check.
+
+### Refresh token flow
+
+When the access token expires, the application can sometimes use a refresh token to obtain a new access token without sending the user through the full login flow again.
+
+A simplified sequence:
+
+```mermaid
+sequenceDiagram
+    participant C as Web App
+    participant I as Identity Provider
+    participant API as Protected API
+
+    C->>API: Call API with access token
+    API-->>C: Access token expired
+    C->>I: Send refresh token to token endpoint
+    I-->>C: Return new access token
+    C->>API: Retry API call with new access token
+    API-->>C: Return protected data
+```
+
+Typical refresh token request:
+
+```text
+POST https://issuer.example.com/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&
+refresh_token=def50200...&
+client_id=web-client
+```
+
+Python example:
+
+```python
+import requests
+
+
+def refresh_access_token(token_endpoint: str, refresh_token: str) -> dict:
+    response = requests.post(
+        token_endpoint,
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": "web-client",
+            "client_secret": "replace-if-required",
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+    return response.json()
+```
+
+Important notes:
+
+- not every provider issues refresh tokens to browser-facing login flows
+- some providers require the `offline_access` scope
+- refresh tokens should be stored more carefully than access tokens
+- the provider may rotate the refresh token, so the app should store the newest one returned by the token endpoint
+- if refresh fails, the app usually needs to send the user through login again
+
+### Handling refresh tokens in a web app
+
+For a server-side web app, the usual pattern is:
+
+- keep the refresh token on the backend side, not in browser JavaScript
+- store it in the server session or another protected server-side store
+- use it only when the access token is expired or close to expiry
+- replace the stored refresh token if the provider returns a new one
+- clear the session and require login again if refresh fails
+
+A minimal Python example:
+
+```python
+import time
+import requests
+from flask import session
+
+
+def get_valid_access_token(token_endpoint: str) -> str:
+    access_token = session.get("access_token")
+    expires_at = session.get("access_token_expires_at", 0)
+
+    if access_token and time.time() < expires_at - 30:
+        return access_token
+
+    refresh_token = session.get("refresh_token")
+    if not refresh_token:
+        raise RuntimeError("No refresh token in session")
+
+    response = requests.post(
+        token_endpoint,
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": "web-client",
+            "client_secret": "replace-if-required",
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
+    tokens = response.json()
+
+    session["access_token"] = tokens["access_token"]
+    session["access_token_expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
+
+    if "refresh_token" in tokens:
+        session["refresh_token"] = tokens["refresh_token"]
+
+    return session["access_token"]
+```
+
+This keeps the refresh logic small:
+
+- reuse the current access token while it is still valid
+- refresh only when needed
+- update expiry time from `expires_in`
+- store a rotated refresh token when the provider returns one
+
+For browser-only applications, refresh-token handling depends on the provider and security model. A backend-managed session is usually the simpler and safer pattern.
+
+## Validation checklist
+
+### What to validate
+
+For a web app using OIDC, common checks include:
+
+- verify `state` on the callback to prevent CSRF-style attacks
+- verify `nonce` in the ID token when used
+- validate the ID token signature using keys from `jwks_uri`
+- validate issuer `iss`
+- validate audience `aud`
+- validate token expiration `exp`
+- use HTTPS for all redirects and token exchanges
+
+## Summary
+
+For web applications, the authorization code flow is the standard OIDC sign-in pattern. The browser gets redirected to the identity provider, the app receives an authorization code, and the backend exchanges it for tokens. Discovery through `/.well-known/openid-configuration` makes endpoint lookup easier, and PKCE adds an important protection layer through the `code_verifier` and `code_challenge` pair.
+

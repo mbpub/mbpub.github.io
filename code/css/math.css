@@ -1,0 +1,89 @@
+.math-inline,
+.math-block {
+  font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif;
+  color: inherit;
+}
+
+.math-inline {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.math-block {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 1rem auto;
+  padding: 0.25rem 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  vertical-align: middle;
+  margin-inline: 0.12em;
+  line-height: 1.1;
+}
+
+.math-frac-num,
+.math-frac-den {
+  display: block;
+  padding-inline: 0.2em;
+  text-align: center;
+}
+
+.math-frac-num {
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 0.08em;
+}
+
+.math-frac-den {
+  padding-top: 0.08em;
+}
+
+.math-sqrt {
+  display: inline-flex;
+  align-items: flex-start;
+  vertical-align: middle;
+  margin-inline: 0.08em;
+}
+
+.math-sqrt-symbol {
+  font-size: 1.15em;
+  line-height: 1;
+  padding-right: 0.04em;
+}
+
+.math-sqrt-content {
+  display: inline-block;
+  border-top: 1px solid currentColor;
+  padding: 0.08em 0.12em 0 0.12em;
+}
+
+.math-script-group {
+  display: inline-flex;
+  align-items: flex-start;
+}
+
+.math-script {
+  font-size: 0.72em;
+  line-height: 1;
+}
+
+.math-script-group > .math-script {
+  margin-left: 0.05em;
+}
+
+.math-script-group > sub.math-script {
+  align-self: flex-end;
+}
+
+.math-inline .math-frac,
+.math-inline .math-sqrt,
+.math-inline .math-script-group {
+  white-space: nowrap;
+}

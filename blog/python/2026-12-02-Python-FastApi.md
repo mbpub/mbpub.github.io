@@ -1,0 +1,465 @@
+<!-- tags: python -->
+# Python FastAPI
+
+[FastAPI](https://fastapi.tiangolo.com/) is a Python framework for building HTTP APIs with modern typing, async support, automatic validation, and OpenAPI documentation without extensive framework ceremony. It is commonly used for small and medium services that need clear request and response models, dependency injection, and a direct path to database access.
+
+This page shows a minimal but realistic setup using:
+
+- **FastAPI** for the web API
+- **[Uvicorn](https://www.uvicorn.org/)** as the ASGI server
+- **[Pydantic](https://docs.pydantic.dev/)** for request and response DTOs
+- **[SQLAlchemy](https://www.sqlalchemy.org/)** for database access
+- **asyncio** and async database sessions
+- **[PostgreSQL](https://www.postgresql.org/docs/)** as the example database
+- **uv** for a small project setup
+
+The focus is on how these pieces fit together, especially how to keep API DTOs and database models separate without making data copying painful.
+
+## Project setup
+
+### Minimal `uv` project setup
+
+A small project can start like this:
+
+```bash
+uv init fastapi-sample
+cd fastapi-sample
+uv add fastapi uvicorn sqlalchemy asyncpg pydantic-settings
+```
+
+A minimal layout might be:
+
+```text
+fastapi-sample/
+├─ pyproject.toml
+├─ app/
+│  ├─ main.py
+│  ├─ db.py
+│  ├─ models.py
+│  ├─ schemas.py
+│  ├─ deps.py
+│  └─ routes/
+│     └─ users.py
+```
+
+Run the app locally with:
+
+```bash
+uv run uvicorn app.main:app --reload
+```
+
+Note the server is **[Uvicorn](https://www.uvicorn.org/)**, not "unicorn".
+
+## Core structure
+
+### Core ideas
+
+A clean FastAPI application usually separates:
+
+- **routes** for HTTP endpoints
+- **dependencies** for shared injected services
+- **schemas** for [Pydantic](https://docs.pydantic.dev/) request and response models
+- **models** for [SQLAlchemy](https://www.sqlalchemy.org/) ORM entities
+- **db** for engine and session setup
+
+That separation helps avoid mixing transport concerns, validation, and persistence logic in one file.
+
+### Minimal PostgreSQL configuration
+
+A small async [SQLAlchemy](https://www.sqlalchemy.org/) setup can look like this:
+
+```python
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+DATABASE_URL = "postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb"
+
+engine = create_async_engine(DATABASE_URL, echo=False)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+```
+
+With settings:
+
+```python
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+class Settings(BaseSettings):
+    database_url: str = "postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb"
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+settings = Settings()
+```
+
+Then use `settings.database_url` when creating the engine.
+
+## Data modeling and mapping
+
+### SQLAlchemy model vs Pydantic DTO
+
+These are usually kept as separate types.
+
+Why?
+
+- [SQLAlchemy](https://www.sqlalchemy.org/) models represent database rows and persistence behavior
+- [Pydantic](https://docs.pydantic.dev/) models represent validated API input and output
+- API contracts often differ from database structure
+- keeping them separate avoids leaking internal columns directly into the API
+
+Example SQLAlchemy model:
+
+```python
+from sqlalchemy import String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+class Base(DeclarativeBase):
+    pass
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(200))
+```
+
+Example Pydantic DTOs:
+
+```python
+from pydantic import BaseModel, ConfigDict, EmailStr
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    full_name: str
+
+class UserRead(BaseModel):
+    id: int
+    email: EmailStr
+    full_name: str
+    model_config = ConfigDict(from_attributes=True)
+```
+
+`from_attributes=True` lets [Pydantic](https://docs.pydantic.dev/) read values from ORM objects without manual field-by-field extraction in direct cases.
+
+### Sharing or reusing DTOs
+
+A common mistake is trying to use one class for everything.
+
+A common structure is:
+
+- one DTO for **create input**
+- one DTO for **update input**
+- one DTO for **read output**
+- one ORM model for the database row
+
+That sounds repetitive, but it keeps responsibilities clear.
+
+A common compromise is:
+
+- share field groups through small helper base models
+- keep API DTOs separate from ORM models
+- use `model_validate()` and `model_dump()` to reduce copying noise
+
+Example:
+
+```python
+from pydantic import BaseModel, ConfigDict, EmailStr
+
+class UserBase(BaseModel):
+    email: EmailStr
+    full_name: str
+
+class UserCreate(UserBase):
+    pass
+
+class UserUpdate(BaseModel):
+    email: EmailStr | None = None
+    full_name: str | None = None
+
+class UserRead(UserBase):
+    id: int
+    model_config = ConfigDict(from_attributes=True)
+```
+
+This avoids duplicating the shared fields while still keeping create, update, and read concerns separate.
+
+### Copying data between Pydantic and SQLAlchemy
+
+For create operations, a common pattern is:
+
+```python
+payload = UserCreate(email="a@example.com", full_name="Alice")
+user = User(**payload.model_dump())
+```
+
+For read operations:
+
+```python
+result = UserRead.model_validate(user)
+```
+
+For partial updates:
+
+```python
+update_data = payload.model_dump(exclude_unset=True)
+for key, value in update_data.items():
+    setattr(user, key, value)
+```
+
+This is usually enough for CRUD-style services.
+
+If mapping becomes more complex, move it into explicit conversion helpers instead of hiding it inside the ORM model.
+
+## Request handling and services
+
+### Dependency injection in FastAPI
+
+FastAPI dependency injection provides shared values such as database sessions, authenticated users, settings, or service objects. It is not a large container framework; it is a lightweight dependency mechanism built into [FastAPI](https://fastapi.tiangolo.com/).
+
+Example database dependency:
+
+```python
+from collections.abc import AsyncIterator
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+async def get_db() -> AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session
+```
+
+Then use it in a route:
+
+```python
+from fastapi import APIRouter, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+router = APIRouter(prefix="/users", tags=["users"])
+@router.post("/", response_model=UserRead)
+async def create_user(payload: UserCreate, db: AsyncSession = Depends(get_db)):
+    user = User(**payload.model_dump())
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return UserRead.model_validate(user)
+```
+
+You can also inject service classes instead of putting all logic directly in the route.
+
+### Using a service layer
+
+For anything beyond trivial CRUD, a small service layer often keeps routes cleaner.
+
+```python
+class UserService:
+    def __init__(self, db: AsyncSession):
+        self.db = db
+    async def create_user(self, payload: UserCreate) -> User:
+        user = User(**payload.model_dump())
+        self.db.add(user)
+        await self.db.commit()
+        await self.db.refresh(user)
+        return user
+```
+
+Dependency:
+
+```python
+async def get_user_service(db: AsyncSession = Depends(get_db)) -> UserService:
+    return UserService(db)
+```
+
+Route:
+
+```python
+@router.post("/", response_model=UserRead)
+async def create_user(payload: UserCreate, service: UserService = Depends(get_user_service)):
+    user = await service.create_user(payload)
+    return UserRead.model_validate(user)
+```
+
+This makes testing easier because the route depends on a service abstraction rather than directly on persistence details.
+
+### Asyncio and async database access
+
+FastAPI supports both sync and async endpoints, but if you choose async database drivers such as [`asyncpg`](https://magicstack.github.io/asyncpg/current/), keep the whole path async.
+
+Example:
+
+```python
+from sqlalchemy import select
+
+@router.get("/", response_model=list[UserRead])
+async def list_users(db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(User).order_by(User.id))
+    users = result.scalars().all()
+    return [UserRead.model_validate(user) for user in users]
+```
+
+Why use async here?
+
+- it fits naturally with FastAPI
+- it avoids blocking the event loop during I/O waits
+- it works well when the service spends time waiting on the database or network
+
+But async is not magic. CPU-heavy work still needs separate handling.
+
+## End-to-end example
+
+### Minimal complete example
+
+```python
+from collections.abc import AsyncIterator
+from fastapi import Depends, FastAPI, APIRouter
+from pydantic import BaseModel, ConfigDict, EmailStr
+from sqlalchemy import String, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+DATABASE_URL = "postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb"
+engine = create_async_engine(DATABASE_URL, echo=False)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+
+class Base(DeclarativeBase):
+    pass
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(200))
+
+class UserBase(BaseModel):
+    email: EmailStr
+    full_name: str
+
+class UserCreate(UserBase):
+    pass
+
+class UserRead(UserBase):
+    id: int
+    model_config = ConfigDict(from_attributes=True)
+
+async def get_db() -> AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+@router.post("/", response_model=UserRead)
+async def create_user(payload: UserCreate, db: AsyncSession = Depends(get_db)):
+    user = User(**payload.model_dump())
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return UserRead.model_validate(user)
+
+@router.get("/", response_model=list[UserRead])
+async def list_users(db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(User).order_by(User.id))
+    users = result.scalars().all()
+    return [UserRead.model_validate(user) for user in users]
+
+app = FastAPI(title="FastAPI sample")
+app.include_router(router)
+```
+
+## Database workflow
+
+### Alembic migrations
+
+If you use [SQLAlchemy](https://www.sqlalchemy.org/) seriously, add [Alembic](https://alembic.sqlalchemy.org/) early. It gives you a controlled way to evolve the database schema instead of changing tables manually.
+
+Install it:
+
+```bash
+uv add --dev alembic
+```
+
+Initialize it once in the project:
+
+```bash
+uv run alembic init alembic
+```
+
+A minimal `alembic.ini` usually points at your database URL, but many projects instead load the URL from application settings inside `alembic/env.py`.
+
+Example `alembic/env.py` idea:
+
+```python
+from logging.config import fileConfig
+from alembic import context
+from sqlalchemy import engine_from_config, pool
+from app.db import settings
+from app.models import Base
+
+config = context.config
+config.set_main_option("sqlalchemy.url", settings.database_url)
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name)
+target_metadata = Base.metadata
+```
+
+Create a migration after changing models:
+
+```bash
+uv run alembic revision --autogenerate -m "create users table"
+```
+
+Apply migrations:
+
+```bash
+uv run alembic upgrade head
+```
+
+A typical workflow is:
+
+1. update SQLAlchemy models
+2. generate a migration
+3. review the generated migration file
+4. apply it locally
+5. ship it with the application
+
+Even when using autogeneration, always review the migration before trusting it.
+
+### Running PostgreSQL locally
+
+A quick [Docker](https://docs.docker.com/) example:
+
+```bash
+docker run --name fastapi-postgres \
+  -e POSTGRES_USER=appuser \
+  -e POSTGRES_PASSWORD=appsecret \
+  -e POSTGRES_DB=appdb \
+  -p 5432:5432 \
+  -d postgres:17
+```
+
+Then point `DATABASE_URL` at:
+
+```text
+postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb
+```
+
+## Practical notes
+
+### Implementation notes
+
+- keep ORM models and API DTOs separate
+- use `from_attributes=True` for direct ORM-to-response conversion
+- use `model_dump()` for create and update payload mapping
+- keep async all the way through if you choose async DB access
+- inject sessions and services through FastAPI dependencies
+- move business logic out of route functions once routes start growing
+- keep the first version minimal before adding repositories, unit-of-work patterns, or many abstractions
+
+## Summary
+
+A common FastAPI setup for a PostgreSQL-backed service is:
+
+- FastAPI + Uvicorn for the HTTP layer
+- Pydantic DTOs for validated input and output
+- SQLAlchemy ORM models for persistence
+- async [SQLAlchemy](https://www.sqlalchemy.org/) sessions with [`asyncpg`](https://magicstack.github.io/asyncpg/current/)
+- dependency injection for sessions and services
+- small explicit mapping between DTOs and ORM models
+
+That gives you a codebase that stays readable, testable, and easy to extend without forcing the API layer and database layer into the same types.
+

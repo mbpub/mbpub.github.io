@@ -1,0 +1,817 @@
+<!-- tags: cloud, aws, networking -->
+# AWS Networking
+
+AWS networking building blocks and connectivity patterns across services such as [Amazon VPC](https://docs.aws.amazon.com/vpc/), [AWS PrivateLink](https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html), [AWS Direct Connect](https://docs.aws.amazon.com/directconnect/), and [Transit Gateway](https://docs.aws.amazon.com/vpc/latest/tgw/what-is-transit-gateway.html).
+
+## Part 1: Virtual Networks and Connectivity
+
+At the center of AWS networking is the [Virtual Private Cloud (VPC)](https://docs.aws.amazon.com/vpc/), or VPC. It acts as the private network boundary for your AWS resources and gives you control over addressing, segmentation, routing, and connectivity.
+
+### Amazon VPC
+
+Amazon VPC is the foundational private network in AWS. It lets you define your own address space and organize workloads into isolated segments while still enabling controlled communication between resources.
+
+- CIDR blocks
+- Subnets
+- VPC Peering
+- Internet Gateway (IGW)
+- Egress-only Internet Gateway
+
+#### CIDR blocks and subnets
+
+CIDR-based address planning defines the IP range of the VPC. That address space is then divided into subnets, which help separate workloads, availability zones, and routing behavior.
+
+#### Public and private subnets
+
+A subnet is considered public when its route table sends internet-bound traffic to an Internet Gateway. A subnet is considered private when it does not expose resources directly to the internet and usually relies on NAT or private connectivity for outbound access.
+
+#### VPC Peering
+
+VPC Peering connects two VPCs privately over the AWS backbone. It is commonly used to link application environments, shared services, or separate accounts without traversing the public internet.
+
+#### Internet Gateway (IGW)
+
+An Internet Gateway enables inbound and outbound internet connectivity for resources in public subnets. It is attached at the VPC level and works together with route tables and public IP addressing.
+
+#### Egress-only Internet Gateway
+
+An egress-only Internet Gateway provides outbound-only internet access for IPv6 traffic. It is used when IPv6-enabled workloads need internet egress without allowing unsolicited inbound connections.
+
+```mermaid
+flowchart TD
+    Internet[Internet]
+    Igw[IGW or Egress-only IGW]
+    Public[Public subnet\nEC2 + public IP]
+    Private[Private subnet\nEC2]
+    Nat[NAT Gateway]
+
+    Internet --> Igw
+    Igw --> Public
+    Private --> Nat
+    Nat --> Igw
+```
+
+### Elastic IP
+
+An Elastic IP is a static public IPv4 address that can be associated with supported AWS resources. It is commonly used when a stable public address is required for NAT, bastion hosts, or externally reachable services.
+
+### Route Tables
+
+Route tables control how traffic leaves a subnet and where it is sent next. Each subnet is associated with a route table, and routing decisions are based on destination prefixes and next-hop targets.
+
+- associated with one or more subnets
+- Contains local routes and custom routes
+- Default route examples: `0.0.0.0/0`, `::/0`
+- Targets can include IGW, NAT Gateway, Transit Gateway, VPC Peering, VGW, ENI
+
+#### Local routes
+
+Every VPC route table includes a local route for the VPC CIDR. This route enables communication between subnets inside the same VPC.
+
+#### Custom routes
+
+Custom routes direct traffic to specific targets such as NAT Gateways, peering connections, Transit Gateways, or virtual appliances. They are used when default local routing is not sufficient.
+
+#### Service chaining with appliances
+
+Service chaining means directing traffic through an inspection point such as a firewall appliance before it continues to its destination. In AWS this is often implemented with route tables, Gateway Load Balancer, or appliance subnets.
+
+### NAT Gateway
+
+[AWS NAT Gateway](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html) provides managed outbound internet connectivity for instances in private subnets. It is typically placed in a public subnet and used by private subnets through route table entries.
+
+- Outbound traffic
+- Typically deployed in a public subnet
+- Used by private subnets
+
+#### Public NAT Gateway
+
+A public NAT Gateway uses an Elastic IP and provides internet egress for private IPv4 workloads. It is the standard design for outbound-only internet access from private subnets.
+
+```mermaid
+flowchart LR
+    Ec2[Private EC2] --> Rt[Route table]
+    Rt --> Nat[NAT Gateway]
+    Nat --> Igw[Internet Gateway]
+    Igw --> Internet[Internet]
+```
+
+#### Private NAT Gateway
+
+A private NAT Gateway is used for private connectivity scenarios rather than internet egress. It can be used when traffic must be translated before reaching other private networks.
+
+### Connectivity to AWS managed services
+
+AWS provides several patterns for connecting VPCs to managed services. The main approaches differ in whether traffic stays private, uses public endpoints, or is routed through service-specific endpoints.
+
+- Gateway Endpoints
+  - Amazon S3
+  - DynamoDB
+- Interface Endpoints
+  - powered by AWS PrivateLink
+- VPC endpoint policies
+
+#### Gateway Endpoints
+
+Gateway Endpoints provide private access from a VPC to supported AWS services such as Amazon S3 and DynamoDB. They are implemented through route tables and do not require public internet access.
+
+#### Interface Endpoints
+
+Interface Endpoints create elastic network interfaces with private IP addresses inside your subnets. They are powered by AWS PrivateLink and are used for private access to many AWS services and supported partner services.
+
+#### VPC endpoint policies
+
+Endpoint policies restrict which actions and resources are allowed through a VPC endpoint. They add another layer of control beyond IAM and resource policies.
+
+### AWS PrivateLink
+
+AWS PrivateLink is the broader private connectivity model for supported services. It allows consumers to access services privately and also allows providers to publish services privately.
+
+- Endpoint Service
+  - publishing your own service behind a Network Load Balancer to consumers over PrivateLink
+- Interface Endpoint
+  - what the consumer sees in their own VPC
+- Integration with DNS
+
+#### Endpoint Service
+
+An endpoint service is used when you want to publish your own service privately to consumers. It is typically exposed behind a Network Load Balancer and consumed through interface endpoints.
+
+#### Interface Endpoint
+
+The interface endpoint is what the consumer sees in their own VPC: one or more private IP addresses mapped to the target service. This makes service consumption private from a networking perspective.
+
+#### Integration with DNS
+
+PrivateLink often depends on correct DNS integration. Private DNS can make the standard service name resolve to the private endpoint address inside the VPC.
+
+```mermaid
+flowchart LR
+    Client[Client in VPC] --> Dns[Private DNS resolution]
+    Dns --> Endpoint[Interface Endpoint ENI]
+    Endpoint --> Service[AWS service or provider service]
+```
+
+### Site-to-Site VPN and Customer Gateway
+
+[AWS Site-to-Site VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html) provides encrypted connectivity between AWS and external networks over the internet. It is commonly used for branch or datacenter connectivity when dedicated private circuits are not required.
+
+- Virtual Private Gateway (VGW) or Transit Gateway attachment
+- Customer Gateway
+- BGP or static routing
+
+#### Customer Gateway
+
+A Customer Gateway represents the on-premises VPN device or external gateway configuration on the customer side. AWS uses it together with the VPN connection definition to establish tunnels.
+
+#### Virtual Private Gateway (VGW)
+
+A Virtual Private Gateway is the AWS-side VPN concentrator attached to a VPC. It is used in traditional VPC-based hybrid connectivity designs.
+
+#### BGP and static routing
+
+VPN connections can use BGP for dynamic route exchange or static routes for simpler environments. BGP is generally preferred for resilience and easier route management.
+
+### AWS Direct Connect
+
+[AWS Direct Connect](https://docs.aws.amazon.com/directconnect/) provides private dedicated connectivity from on-premises environments to AWS. It is used when organizations need more predictable latency, bandwidth, or hybrid connectivity than internet-based VPN can provide.
+
+- private dedicated connectivity
+- private virtual interface
+- public virtual interface
+- transit virtual interface
+
+#### Direct Connect Gateway
+
+A Direct Connect Gateway allows Direct Connect connectivity to reach multiple VPCs or Transit Gateways. It simplifies large hybrid topologies that span regions or accounts.
+
+```mermaid
+flowchart LR
+    OnPrem[On-prem network] -->|Direct Connect| Dx[DX Gateway]
+    Dx --> Tgw[Transit Gateway]
+    Dx --> Vpc[VPC]
+```
+
+### Transit Gateway
+
+[AWS Transit Gateway](https://docs.aws.amazon.com/vpc/latest/tgw/what-is-transit-gateway.html) is a managed transit hub for connecting VPCs, VPNs, and Direct Connect attachments. It reduces the complexity of many-to-many peering relationships and centralizes routing.
+
+- hub-and-spoke connectivity
+- VPC attachments
+- VPN attachments
+- Direct Connect integration
+- route tables
+
+#### Transit Gateway route tables
+
+Transit Gateway route tables control how attached networks communicate with each other. They are central to segmentation and traffic flow in larger AWS environments.
+
+```mermaid
+flowchart LR
+    VpcA[VPC A] --> Tgw[Transit Gateway]
+    VpcB[VPC B] --> Tgw
+    VpcC[VPC C] --> Tgw
+    Vpn[VPN attachment] --> Tgw
+```
+
+### DNS in AWS
+
+DNS is critical in AWS networking because connectivity depends not only on routes and IPs, but also on correct name resolution. This becomes especially important when private endpoints and hybrid DNS are introduced.
+
+- Route 53 public hosted zones
+- Route 53 private hosted zones
+- Route 53 Resolver
+- Resolver inbound and outbound endpoints
+
+#### Route 53 public hosted zones
+
+Public hosted zones manage internet-facing DNS records. They are used when AWS hosts authoritative DNS for public domains.
+
+#### Route 53 private hosted zones
+
+Private hosted zones provide internal name resolution for resources inside one or more VPCs. They are commonly used for internal service discovery and private endpoint naming.
+
+#### Route 53 Resolver
+
+Route 53 Resolver handles DNS resolution inside VPCs and supports hybrid forwarding scenarios. Resolver endpoints are used when DNS queries must move between AWS and on-premises environments.
+
+### Network appliances and inspection
+
+AWS supports third-party or custom network appliances running on EC2. These are commonly used for firewalling, routing, inspection, proxying, or advanced traffic control.
+
+- EC2-based appliances
+- Gateway Load Balancer
+- appliance mode patterns
+
+#### Gateway Load Balancer
+
+Gateway Load Balancer is designed for transparent insertion of virtual appliances into the traffic path. It is commonly used when scaling inspection appliances across multiple flows and subnets.
+
+### Bastion and administrative access
+
+Administrative access should be controlled separately from application traffic. AWS provides several patterns for secure management access.
+
+- Bastion host
+- AWS Systems Manager Session Manager
+
+#### Bastion host
+
+A bastion host is a hardened instance used as a controlled entry point for administrative access. It is usually placed in a public subnet and tightly restricted.
+
+#### Session Manager
+
+Session Manager provides shell access to instances without requiring inbound SSH from the internet. It is often preferred over bastion hosts because it reduces exposed management surfaces.
+
+## Part 2: Load Balancing and Traffic Distribution
+
+AWS offers several traffic distribution services, and the right choice depends mainly on the protocol layer, scope, and feature set you need. Some services work at Layer 4, some at Layer 7, and some operate globally through DNS.
+
+### Elastic Load Balancing (ELB)
+
+Elastic Load Balancing is the AWS family of managed load balancers. The main variants are Application Load Balancer, Network Load Balancer, and Gateway Load Balancer.
+
+### Application Load Balancer (ALB)
+
+Application Load Balancer is a Layer 7 load balancer for HTTP and HTTPS traffic. It understands application-level concepts such as host headers, paths, and web routing rules.
+
+- Layer 7
+- HTTP/HTTPS
+- host-based routing
+- path-based routing
+- TLS termination
+- WAF integration
+
+#### Host-based routing
+
+Host-based routing sends requests to different target groups based on the requested hostname. This is commonly used when multiple applications share one entry point.
+
+#### Path-based routing
+
+Path-based routing sends different URL paths to different target groups. This is commonly used for splitting APIs, web apps, and static content behind one load balancer.
+
+#### TLS termination
+
+TLS termination offloads certificate handling from backend applications. This simplifies certificate management and centralizes HTTPS handling.
+
+### Network Load Balancer (NLB)
+
+Network Load Balancer is a Layer 4 load balancer for TCP, UDP, and TLS traffic. It is designed for high performance, static IP use cases, and low-latency transport handling.
+
+- Layer 4
+- TCP/UDP/TLS
+- static IP support
+- PrivateLink provider pattern
+
+#### Static IP support
+
+NLB can present stable IP addresses per Availability Zone. This is commonly used when clients or integrations depend on fixed addresses.
+
+### Gateway Load Balancer (GWLB)
+
+Gateway Load Balancer is used for inserting and scaling network virtual appliances. It is not a traditional web load balancer, but a service-chaining component for inspection and security flows.
+
+- appliance insertion
+- transparent traffic steering
+- inspection workloads
+
+### Route 53 routing policies
+
+Route 53 can distribute traffic globally through DNS responses. It does not proxy traffic, but it influences which endpoint clients connect to.
+
+- basic routing
+- weighted routing
+- latency-based routing
+- failover routing
+- geolocation and geoproximity routing
+- health checks
+
+#### Health checks
+
+Route 53 health checks help determine whether endpoints should continue receiving traffic. They are commonly used in failover and multi-region designs.
+
+### Amazon CloudFront
+
+Amazon CloudFront is AWS’s global content delivery network. It accelerates content delivery and can also act as a secure edge entry point for web applications.
+
+- content caching and acceleration
+- edge delivery
+- TLS offload
+- WAF integration
+
+#### Edge caching
+
+Edge caching improves performance by serving content closer to users. It also reduces load on origin systems for cacheable responses.
+
+#### Origin protection
+
+CloudFront can help protect origins by reducing direct exposure and centralizing edge controls. It is often combined with WAF and origin access restrictions.
+
+### AWS Global Accelerator
+
+AWS Global Accelerator provides global anycast entry points that route traffic over the AWS backbone to healthy regional endpoints. It is commonly used when applications need fast failover and improved global path selection without relying only on DNS.
+
+- anycast IPs
+- global entry point
+- health-based routing
+- TCP/UDP acceleration
+
+```mermaid
+flowchart LR
+    Users[Users] --> Ga[Global Accelerator]
+    Ga --> AlbA[Region A ALB]
+    Ga --> AlbB[Region B ALB]
+```
+
+## Part 3: Network Security
+
+Security in AWS networking is layered. Some controls work at subnet or instance level, while others provide centralized inspection, filtering, and monitoring across larger environments.
+
+### Security Groups
+
+Security Groups are stateful virtual firewalls attached to ENIs and instances. They are one of the most common controls for restricting traffic at the workload level.
+
+- stateful rules
+- attached to ENIs/instances
+- allow rules only
+- inbound and outbound rules
+
+#### Stateful behavior
+
+Because Security Groups are stateful, return traffic is automatically allowed for established flows. This simplifies rule design compared to stateless filtering models.
+
+### Network ACLs (NACLs)
+
+Network ACLs are stateless subnet-level filtering controls. They are evaluated in rule order and can explicitly allow or deny traffic.
+
+- subnet-level
+- stateless
+- ordered rules
+- allow and deny
+
+#### Subnet-level filtering
+
+NACLs apply to all traffic entering or leaving a subnet. They are commonly used when broad subnet boundary controls are needed in addition to Security Groups.
+
+### AWS Network Firewall
+
+AWS Network Firewall is a managed network security service for centralized inspection and filtering. It is commonly used in hub-and-spoke or centralized egress architectures.
+
+- stateful inspection
+- stateless rules
+- domain filtering
+- Suricata-compatible rule model
+- centralized deployment patterns
+
+#### Stateless and stateful rule groups
+
+AWS Network Firewall supports both stateless and stateful rule groups. This allows different inspection strategies depending on performance and security requirements.
+
+#### Domain filtering
+
+Domain-based controls can restrict outbound access to selected destinations. This is commonly used when egress should be limited by destination names rather than only IP ranges.
+
+### AWS WAF
+
+AWS WAF protects web applications against common Layer 7 attacks. It is typically associated with CloudFront, ALB, or other supported services.
+
+- web ACLs
+- managed rules
+- rate limiting
+- Layer 7 protection
+
+### Shield
+
+AWS Shield provides protection against distributed denial-of-service attacks. Shield Standard is included automatically for many AWS services, while Shield Advanced adds more capabilities and operational support.
+
+### VPC Flow Logs
+
+VPC Flow Logs record metadata about IP traffic flowing through network interfaces, subnets, or VPCs. They are commonly used for troubleshooting, auditing, and traffic analysis.
+
+- VPC, subnet, or ENI scope
+- accepted and rejected traffic metadata
+- CloudWatch Logs or S3 destinations
+
+### Reachability Analyzer and monitoring
+
+Visibility and diagnostics are essential because network issues are often about understanding the actual path as much as the intended design. AWS provides several tools to validate connectivity and inspect traffic behavior.
+
+- Reachability Analyzer
+- Network Access Analyzer
+- CloudWatch metrics
+- VPC Flow Logs
+- Traffic Mirroring
+
+#### Reachability Analyzer
+
+Reachability Analyzer evaluates whether a network path should be reachable based on current configuration. It is commonly used for validating routes, gateways, ACLs, and security groups.
+
+#### Network Access Analyzer
+
+Network Access Analyzer helps identify unintended network exposure based on defined policies. It is commonly used for continuous validation of security posture.
+
+#### Traffic Mirroring
+
+Traffic Mirroring copies network traffic from ENIs to monitoring or inspection tools. It is used for deep packet inspection, forensics, and advanced troubleshooting.
+
+## Appendix: AWS Networking Cheat Sheet
+
+This appendix keeps the notes in a compact revision format. It works well as a quick recap after reading the longer explanations above.
+
+### Core networking
+- **[VPC](https://docs.aws.amazon.com/vpc/)**
+  - Private network in AWS
+  - Contains subnets
+  - Supports peering
+- **Subnet**
+  - Segment of VPC address space
+  - Can be public or private
+- **[Elastic IP](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/elastic-ip-addresses-eip.html)**
+  - Static public IPv4 address for supported resources
+
+### Routing
+- **[Route Table](https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Route_Tables.html)**
+  - Associated with subnets
+  - Includes local and custom routes
+- **[NAT Gateway](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)**
+  - Managed outbound internet access for private subnets
+- **[Transit Gateway](https://docs.aws.amazon.com/vpc/latest/tgw/what-is-transit-gateway.html)**
+  - Managed transit hub for VPCs and hybrid connectivity
+
+### Connectivity
+- **[VPC Peering](https://docs.aws.amazon.com/vpc/latest/peering/what-is-vpc-peering.html)**
+  - Private AWS backbone connection between VPCs
+- **[Site-to-Site VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)**
+  - Encrypted connectivity over the internet
+- **Customer Gateway**
+  - Represents the external VPN device or gateway
+- **Virtual Private Gateway**
+  - AWS-side VPN gateway for a VPC
+- **[Direct Connect](https://docs.aws.amazon.com/directconnect/)**
+  - Private dedicated connectivity to AWS
+- **Direct Connect Gateway**
+  - Extends Direct Connect across multiple VPCs or TGWs
+
+### Private access to services
+- **[Gateway Endpoint](https://docs.aws.amazon.com/vpc/latest/privatelink/gateway-endpoints.html)**
+  - Private access to S3 or DynamoDB from a VPC
+- **[Interface Endpoint](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html)**
+  - Private IP-based access to supported services
+- **[PrivateLink](https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html)**
+  - Private connectivity framework for supported services
+- **Endpoint Service**
+  - Publish your own service privately through PrivateLink
+
+### DNS
+- **[Route 53 Public Hosted Zones](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/AboutHZWorkingWith.html)**
+  - Public DNS hosting
+- **[Route 53 Private Hosted Zones](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html)**
+  - Private DNS for VPCs
+- **[Route 53 Resolver](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-DSN-queries-to-vpc.html)**
+  - Hybrid DNS resolution and forwarding
+
+### Load balancing / traffic distribution
+- **[ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html)**
+  - Layer 7 load balancing for HTTP/HTTPS
+- **[NLB](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html)**
+  - Layer 4 load balancing for TCP/UDP/TLS
+- **[GWLB](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html)**
+  - Appliance insertion and traffic inspection
+- **[Route 53](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/Welcome.html)**
+  - DNS-based global endpoint selection
+- **[CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Introduction.html)**
+  - Content caching and edge delivery
+- **[Global Accelerator](https://docs.aws.amazon.com/global-accelerator/latest/dg/what-is-global-accelerator.html)**
+  - Anycast global entry point over AWS backbone
+
+### Security
+- **[Security Group](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-security-groups.html)**
+  - Stateful workload-level filtering
+- **[NACL](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-network-acls.html)**
+  - Stateless subnet-level filtering
+- **[AWS Network Firewall](https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html)**
+  - Managed centralized network inspection
+- **[AWS WAF](https://docs.aws.amazon.com/waf/latest/developerguide/waf-chapter.html)**
+  - Layer 7 web protection
+- **[Shield](https://docs.aws.amazon.com/waf/latest/developerguide/ddos-overview.html)**
+  - DDoS protection
+
+### Monitoring
+- **[VPC Flow Logs](https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs.html)**
+  - Traffic metadata logging
+- **[Reachability Analyzer](https://docs.aws.amazon.com/vpc/latest/reachability/what-is-reachability-analyzer.html)**
+  - Path validation
+- **[Network Access Analyzer](https://docs.aws.amazon.com/vpc/latest/network-access-analyzer/what-is-network-access-analyzer.html)**
+  - Exposure analysis
+- **[Traffic Mirroring](https://docs.aws.amazon.com/vpc/latest/mirroring/what-is-traffic-mirroring.html)**
+  - Packet copy for inspection
+
+## Appendix: Minimal AWS CLI example
+
+This is a small example that creates:
+
+- one VPC
+- one public subnet
+- one private subnet
+- one Internet Gateway
+- one route table for the public subnet
+- one security group
+- one public Application Load Balancer in the public subnet
+- one Linux EC2 instance in the private subnet
+
+This is only a minimal sample. In real environments, you would usually also add a NAT Gateway for private subnet outbound access, separate route tables, tighter security rules, and more careful subnet design.
+
+### Variables
+
+```bash
+REGION=eu-west-1
+VPC_CIDR=10.20.0.0/16
+PUBLIC_SUBNET_CIDR=10.20.1.0/24
+PRIVATE_SUBNET_CIDR=10.20.2.0/24
+VPC_NAME=vpc-demo
+PUBLIC_SUBNET_NAME=subnet-public-demo
+PRIVATE_SUBNET_NAME=subnet-private-demo
+IGW_NAME=igw-demo
+RT_NAME=rt-public-demo
+SG_NAME=sg-demo
+ALB_NAME=alb-demo
+INSTANCE_NAME=ec2-private-demo
+AMI_ID=ami-xxxxxxxxxxxxxxxxx
+INSTANCE_TYPE=t3.micro
+KEY_NAME=my-keypair
+```
+
+Replace `AMI_ID` and `KEY_NAME` with values valid for your account and region.
+
+### Create the VPC
+
+```bash
+VPC_ID=$(aws ec2 create-vpc \
+  --region $REGION \
+  --cidr-block $VPC_CIDR \
+  --tag-specifications "ResourceType=vpc,Tags=[{Key=Name,Value=$VPC_NAME}]" \
+  --query 'Vpc.VpcId' \
+  --output text)
+```
+
+Enable DNS support and hostnames:
+
+```bash
+aws ec2 modify-vpc-attribute --region $REGION --vpc-id $VPC_ID --enable-dns-support
+aws ec2 modify-vpc-attribute --region $REGION --vpc-id $VPC_ID --enable-dns-hostnames
+```
+
+### Create one public and one private subnet
+
+```bash
+PUBLIC_SUBNET_ID=$(aws ec2 create-subnet \
+  --region $REGION \
+  --vpc-id $VPC_ID \
+  --cidr-block $PUBLIC_SUBNET_CIDR \
+  --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=$PUBLIC_SUBNET_NAME}]" \
+  --query 'Subnet.SubnetId' \
+  --output text)
+
+PRIVATE_SUBNET_ID=$(aws ec2 create-subnet \
+  --region $REGION \
+  --vpc-id $VPC_ID \
+  --cidr-block $PRIVATE_SUBNET_CIDR \
+  --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=$PRIVATE_SUBNET_NAME}]" \
+  --query 'Subnet.SubnetId' \
+  --output text)
+```
+
+Enable automatic public IP assignment only on the public subnet:
+
+```bash
+aws ec2 modify-subnet-attribute \
+  --region $REGION \
+  --subnet-id $PUBLIC_SUBNET_ID \
+  --map-public-ip-on-launch
+```
+
+### Create and attach an Internet Gateway
+
+```bash
+IGW_ID=$(aws ec2 create-internet-gateway \
+  --region $REGION \
+  --tag-specifications "ResourceType=internet-gateway,Tags=[{Key=Name,Value=$IGW_NAME}]" \
+  --query 'InternetGateway.InternetGatewayId' \
+  --output text)
+
+aws ec2 attach-internet-gateway \
+  --region $REGION \
+  --internet-gateway-id $IGW_ID \
+  --vpc-id $VPC_ID
+```
+
+### Create a public route table and associate it with the public subnet
+
+```bash
+RT_ID=$(aws ec2 create-route-table \
+  --region $REGION \
+  --vpc-id $VPC_ID \
+  --tag-specifications "ResourceType=route-table,Tags=[{Key=Name,Value=$RT_NAME}]" \
+  --query 'RouteTable.RouteTableId' \
+  --output text)
+
+aws ec2 create-route \
+  --region $REGION \
+  --route-table-id $RT_ID \
+  --destination-cidr-block 0.0.0.0/0 \
+  --gateway-id $IGW_ID
+
+aws ec2 associate-route-table \
+  --region $REGION \
+  --route-table-id $RT_ID \
+  --subnet-id $PUBLIC_SUBNET_ID
+```
+
+### Create a security group
+
+This minimal example allows HTTP and SSH inbound. In real environments, restrict this much more carefully.
+
+```bash
+SG_ID=$(aws ec2 create-security-group \
+  --region $REGION \
+  --group-name $SG_NAME \
+  --description "demo security group" \
+  --vpc-id $VPC_ID \
+  --query 'GroupId' \
+  --output text)
+
+aws ec2 authorize-security-group-ingress \
+  --region $REGION \
+  --group-id $SG_ID \
+  --ip-permissions '[
+    {"IpProtocol":"tcp","FromPort":80,"ToPort":80,"IpRanges":[{"CidrIp":"0.0.0.0/0"}]},
+    {"IpProtocol":"tcp","FromPort":22,"ToPort":22,"IpRanges":[{"CidrIp":"0.0.0.0/0"}]}
+  ]'
+```
+
+### Create a public Application Load Balancer
+
+An ALB must be placed in public subnets. For a real ALB, AWS normally expects at least two subnets in different Availability Zones. This sample stays minimal and shows the command shape only.
+
+```bash
+aws elbv2 create-load-balancer \
+  --region $REGION \
+  --name $ALB_NAME \
+  --subnets $PUBLIC_SUBNET_ID \
+  --security-groups $SG_ID \
+  --scheme internet-facing \
+  --type application
+```
+
+### Launch a Linux EC2 instance in the private subnet
+
+```bash
+aws ec2 run-instances \
+  --region $REGION \
+  --image-id $AMI_ID \
+  --instance-type $INSTANCE_TYPE \
+  --key-name $KEY_NAME \
+  --subnet-id $PRIVATE_SUBNET_ID \
+  --security-group-ids $SG_ID \
+  --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$INSTANCE_NAME}]"
+```
+
+This instance is in the private subnet, so it does not automatically become internet-reachable just because the VPC has an Internet Gateway.
+
+### Show created resources
+
+Show VPCs:
+
+```bash
+aws ec2 describe-vpcs \
+  --region $REGION \
+  --vpc-ids $VPC_ID \
+  --output table
+```
+
+Show subnets:
+
+```bash
+aws ec2 describe-subnets \
+  --region $REGION \
+  --subnet-ids $PUBLIC_SUBNET_ID $PRIVATE_SUBNET_ID \
+  --output table
+```
+
+Show route tables:
+
+```bash
+aws ec2 describe-route-tables \
+  --region $REGION \
+  --route-table-ids $RT_ID \
+  --output table
+```
+
+Show load balancers:
+
+```bash
+aws elbv2 describe-load-balancers \
+  --region $REGION \
+  --names $ALB_NAME \
+  --output table
+```
+
+Show instances:
+
+```bash
+aws ec2 describe-instances \
+  --region $REGION \
+  --filters "Name=tag:Name,Values=$INSTANCE_NAME" \
+  --output table
+```
+
+### Notes
+
+- public subnet usually means route to an Internet Gateway, not that every resource is automatically public
+- private subnet usually needs NAT Gateway if instances need outbound internet access
+- ALB is Layer 7 and commonly used for HTTP or HTTPS applications
+- NLB is Layer 4 and simpler for TCP or UDP workloads
+- in production, use at least two public subnets in different Availability Zones for an ALB
+
+## Appendix: Two-column service table
+
+| Service | What it does / when to use it |
+|---|---|
+| **VPC** | Core private network in AWS; use for isolating and organizing IP space |
+| **Subnet** | Divide a VPC into smaller segments; apply routing and security per segment |
+| **VPC Peering** | Connect VPCs privately over AWS backbone; use for low-latency VPC-to-VPC connectivity |
+| **Internet Gateway** | Enables internet connectivity for public subnets |
+| **Egress-only Internet Gateway** | Provides outbound-only IPv6 internet access |
+| **Elastic IP** | Gives a stable public IPv4 address to supported resources |
+| **Route Table** | Controls subnet routing; use when local routing is not enough |
+| **NAT Gateway** | Scalable outbound internet access for private subnets |
+| **Gateway Endpoint** | Private access to S3 or DynamoDB without internet traversal |
+| **Interface Endpoint** | Gives private IP-based access to supported AWS or partner services |
+| **PrivateLink** | Private connectivity framework for supported services |
+| **Endpoint Service** | Publish your own service privately to consumers |
+| **Site-to-Site VPN** | Encrypted connectivity over the internet between AWS and external networks |
+| **Customer Gateway** | Defines the external VPN device or gateway |
+| **Virtual Private Gateway** | AWS-side VPN gateway attached to a VPC |
+| **Direct Connect** | Private dedicated connectivity to AWS |
+| **Direct Connect Gateway** | Extends Direct Connect across multiple VPCs or transit domains |
+| **Transit Gateway** | Managed large-scale hub-and-spoke transit networking |
+| **Route 53 Public Hosted Zones** | Host public DNS domains |
+| **Route 53 Private Hosted Zones** | Private DNS for resources in VPCs |
+| **Route 53 Resolver** | Hybrid DNS forwarding and resolution |
+| **Gateway Load Balancer** | Insert and scale network appliances transparently |
+| **Bastion Host** | Controlled administrative entry point for instances |
+| **Session Manager** | Administrative access without inbound SSH exposure |
+| **Application Load Balancer** | Layer 7 load balancing for web apps; use for host/path routing and TLS termination |
+| **Network Load Balancer** | Layer 4 load balancing for TCP/UDP/TLS workloads |
+| **Route 53 Routing Policies** | DNS-based global endpoint selection and failover |
+| **CloudFront** | Cache content at edge; use for static and dynamic web acceleration |
+| **Global Accelerator** | Global anycast entry point for TCP/UDP applications |
+| **Security Group** | Stateful workload-level traffic filtering with allow rules |
+| **Network ACL** | Stateless subnet boundary filtering with ordered allow/deny rules |
+| **AWS Network Firewall** | Managed centralized firewall and inspection service |
+| **AWS WAF** | Web application firewall for Layer 7 protection |
+| **Shield** | DDoS protection for AWS workloads |
+| **VPC Flow Logs** | Record traffic metadata for analysis and troubleshooting |
+| **Reachability Analyzer** | Validate whether a network path should be reachable |
+| **Network Access Analyzer** | Detect unintended network exposure |
+| **Traffic Mirroring** | Copy packets to monitoring or inspection tools |
+
