@@ -91,6 +91,67 @@ flowchart LR
     X -->|returns payloads mapped into| M
 ```
 
+The same generated request configuration layer also carries Graph query options. In Graph, options such as `$filter`, `$select`, `$top`, and the pagination links returned as `@odata.nextLink` follow the [OData system query option model](https://learn.microsoft.com/odata/concepts/queryoptions-overview), with Graph-specific behavior documented in [Customize Microsoft Graph responses with query parameters](https://learn.microsoft.com/graph/query-parameters).
+
+#### Query parameters, OData options, and pagination
+
+The Python SDK does not build a separate query DSL for Graph filters. OData expressions are still written as Graph filter strings, while the SDK supplies typed request configuration and query parameter objects that place those values into the request URL.
+
+```python
+from msgraph.generated.users.users_request_builder import UsersRequestBuilder
+
+query = UsersRequestBuilder.UsersRequestBuilderGetQueryParameters(
+    filter="accountEnabled eq true",
+    select=["id", "displayName", "mail"],
+    top=25,
+)
+
+request_config = UsersRequestBuilder.UsersRequestBuilderGetRequestConfiguration(
+    query_parameters=query,
+)
+
+users = await client.users.get(request_configuration=request_config)
+```
+
+In that pattern:
+
+| Graph query option | SDK handling |
+|---|---|
+| `$filter` | passed as an OData filter string such as `"accountEnabled eq true"` |
+| `$select` | passed as a list of property names such as `["id", "displayName"]` |
+| `$top` | passed as an integer page-size hint |
+| `@odata.nextLink` | exposed on collection responses as `odata_next_link` when another page exists |
+
+`$select` changes the returned payload shape rather than the builder path. Only the selected properties are requested from Graph, so code that reads optional properties from the model needs to account for fields that were not selected.
+
+Pagination is response-driven. A collection call returns the current page in `.value`, and Graph includes `@odata.nextLink` when another page is available. The SDK surfaces that link as `odata_next_link`.
+
+```python
+from msgraph.generated.users.users_request_builder import UsersRequestBuilder
+
+query = UsersRequestBuilder.UsersRequestBuilderGetQueryParameters(
+    select=["id", "displayName"],
+    top=10,
+)
+
+request_config = UsersRequestBuilder.UsersRequestBuilderGetRequestConfiguration(
+    query_parameters=query,
+)
+
+page = await client.users.get(request_configuration=request_config)
+
+while page:
+    for user in page.value or []:
+        print(user.display_name)
+
+    if not page.odata_next_link:
+        break
+
+    page = await client.users.with_url(page.odata_next_link).get()
+```
+
+That paging loop follows the server-provided next link directly. When Graph uses a skip token or another continuation token internally, the token stays inside the next-link URL rather than being built manually in application code.
+
 ## Quick mental model
 
 The main Graph objects in this tutorial fit into a small authentication and resource model.
