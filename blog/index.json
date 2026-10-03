@@ -1,4 +1,5 @@
 [
+  {"path":"development/2026-12-01-Agentic-Software.md","title":"Elements of Agentic Software Design","date":"2026-12-01","tags":["agents","llm","rag"]},
   {"path":"cloud/2026-11-30-Azure-DevOps-Pipelines.md","title":"Azure DevOps Pipelines","date":"2026-11-30","tags":["azure","azure-devops"]},
   {"path":"cloud/2026-11-10-RAG-With-Azure-Search-Index.md","title":"RAG with Azure AI Search Index, Blob Storage, and Python","date":"2026-11-10","tags":["azure","python","rag","ai-search","fastapi"]},
   {"path":"cloud/2026-11-09-VMs-Azure-AWS.md","title":"VM creation in Azure and AWS","date":"2026-11-09","tags":["azure","aws","bicep","cloudformation","vm","networking"]},

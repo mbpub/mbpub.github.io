@@ -3,6 +3,10 @@
 
 ## 2026
 
+### December
+
+- 2026-12-01 - [Elements of Agentic Software Design](<development/2026-12-01-Agentic-Software.md>)
+
 ### November
 
 - 2026-11-30 - [Azure DevOps Pipelines](<cloud/2026-11-30-Azure-DevOps-Pipelines.md>)

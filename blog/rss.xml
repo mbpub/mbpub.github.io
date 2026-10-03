@@ -4,7 +4,13 @@
   <title>mbpub</title>
   <link>https://mbpub.github.io/</link>
   <description>mbpub latest posts</description>
-  <lastBuildDate>Fri, 11 Dec 2026 00:00:00 UTC</lastBuildDate>
+  <lastBuildDate>Mon, 14 Dec 2026 00:00:00 UTC</lastBuildDate>
+  <item>
+    <title>Elements of Agentic Software Design</title>
+    <link>https://mbpub.github.io/#blog/development/2026-12-01-Agentic-Software.md</link>
+    <guid>https://mbpub.github.io/#blog/development/2026-12-01-Agentic-Software.md</guid>
+    <pubDate>Tue, 01 Dec 2026 00:00:00 UTC</pubDate>
+  </item>
   <item>
     <title>Azure DevOps Pipelines</title>
     <link>https://mbpub.github.io/#blog/cloud/2026-11-30-Azure-DevOps-Pipelines.md</link>
@@ -28,12 +34,6 @@
     <link>https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md</link>
     <guid>https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md</guid>
     <pubDate>Sun, 08 Nov 2026 00:00:00 UTC</pubDate>
-  </item>
-  <item>
-    <title>AWS CloudFormation</title>
-    <link>https://mbpub.github.io/#blog/cloud/2026-11-07-AWS-CloudFormation.md</link>
-    <guid>https://mbpub.github.io/#blog/cloud/2026-11-07-AWS-CloudFormation.md</guid>
-    <pubDate>Sat, 07 Nov 2026 00:00:00 UTC</pubDate>
   </item>
 </channel>
 </rss>
