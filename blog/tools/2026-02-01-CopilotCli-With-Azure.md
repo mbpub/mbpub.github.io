@@ -598,7 +598,7 @@ option provider-auto-update false
 option attribution-trailer-style co-authored-by none
 option attribution-generated-with false
 
-permissions allow ls grep rg curl find
+permissions allow ls grep rg jq find
 
 if [[ -n "$MSYSTEM" ]]; then
     # Running with Git for Windows environment
