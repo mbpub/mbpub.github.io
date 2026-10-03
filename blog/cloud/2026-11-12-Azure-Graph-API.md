@@ -5,6 +5,8 @@ Microsoft Graph is the unified API surface for [Microsoft 365 and Entra ID data]
 
 For raw request inspection and endpoint exploration, [Microsoft Graph Explorer](https://developer.microsoft.com/graph/graph-explorer) provides an interactive Graph client in the browser. Its reference material is in [Use Graph Explorer to try Microsoft Graph APIs](https://learn.microsoft.com/graph/graph-explorer/graph-explorer-overview).
 
+The Python SDK source repositories are [`msgraph-sdk-python`](https://github.com/microsoftgraph/msgraph-sdk-python) and [`msgraph-sdk-python-core`](https://github.com/microsoftgraph/msgraph-sdk-python-core).
+
 This page covers the two main access models and one common file-access pattern:
 
 - delegated access for a signed-in Entra ID user
@@ -202,6 +204,8 @@ async def sync_users(delta_link: str | None = None) -> str:
 
 In that pattern, the SDK handles the delta endpoint through generated builders and response models, but it does not store the token between runs. The saved `odata_delta_link` is the tracking checkpoint. Graph encodes the state token and the original query shape into that URL, so later requests should reuse the returned URL directly instead of rebuilding the delta request manually. Graph delta behavior is documented in [Use delta query to track changes in Microsoft Graph data](https://learn.microsoft.com/graph/delta-query-overview).
 
+Delta merge logic is resource-specific. Some resources can return removed objects instead of only active objects, so the local-state merge step has to account for deletes and tombstones in addition to ordinary creates and updates.
+
 #### HTTP batch requests
 
 The Python SDK also supports Graph HTTP batching through the `/$batch` endpoint. In the current SDK layout, the batch helpers come from `msgraph-core`, while `GraphServiceClient` still provides the `.batch.post(...)` entry point that sends the combined request.
@@ -216,6 +220,8 @@ The main helper types are:
 | `BatchResponseContent` | parsed batch response container |
 
 Microsoft Graph JSON batching has a maximum of **20 requests per batch**. In the Python core package, `BatchRequestContent.MAX_REQUESTS` is `20`. When application code uses `BatchRequestContentCollection`, requests beyond that limit are split into additional batches before execution.
+
+The REST and SDK batch behavior is documented in [Combine multiple HTTP requests using JSON batching](https://learn.microsoft.com/graph/json-batching) and [Use the Microsoft Graph SDKs to batch requests](https://learn.microsoft.com/graph/sdks/batch-requests?tabs=Python).
 
 ```python
 from msgraph.generated.models.user import User
@@ -259,6 +265,7 @@ For throttling, Microsoft Graph returns **HTTP 429** and usually includes a `Ret
 
 ```python
 import asyncio
+import random
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -266,7 +273,7 @@ from kiota_abstractions.api_error import APIError
 
 
 async def get_users_with_429_handling() -> None:
-    while True:
+    for attempt in range(5):
         try:
             users = await client.users.get()
             for user in users.value or []:
@@ -286,12 +293,14 @@ async def get_users_with_429_handling() -> None:
                     int((retry_at - datetime.now(timezone.utc)).total_seconds()),
                 )
             else:
-                delay_seconds = 5
+                delay_seconds = min(60, (2 ** attempt) + random.uniform(0, 1))
 
             await asyncio.sleep(delay_seconds)
+
+    raise RuntimeError("Graph request remained throttled after repeated retries")
 ```
 
-In that pattern, the `Retry-After` value is treated as the server-provided wait time before the next attempt. A `429` response means the caller is sending requests faster than the service currently allows. The usual corrections are lower concurrency, fewer repeated polling calls, smaller request bursts, or a longer delay between page-fetch loops. Graph-specific throttling behavior is documented in [Microsoft Graph throttling guidance](https://learn.microsoft.com/graph/throttling).
+In that pattern, the `Retry-After` value is treated as the server-provided wait time before the next attempt. When that header is absent, the fallback delay uses exponential backoff with a small jitter term. A `429` response means the caller is sending requests faster than the service currently allows. The usual corrections are lower concurrency, fewer repeated polling calls, smaller request bursts, or a longer delay between page-fetch loops. Graph-specific throttling behavior is documented in [Microsoft Graph throttling guidance](https://learn.microsoft.com/graph/throttling) and the broader service error model is described in [Microsoft Graph errors](https://learn.microsoft.com/graph/errors).
 
 ## Quick mental model
 
