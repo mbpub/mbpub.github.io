@@ -107,12 +107,41 @@ An Entra ID web-app setup usually has these pieces:
 4. create a **client secret** if the app is treated as a confidential server-side web app
 5. use tenant-specific authority and issuer values in token validation
 
-For a web application that runs under a public DNS name in one environment and on localhost during local development, the same app registration can contain both redirect URIs:
+One app registration can contain both a production callback URL and a localhost callback URL for local testing. For example, under the **Web** platform entry, register:
 
-- `https://app.example.com/callback`
-- `http://localhost:8000/callback`
+| Environment | Redirect URI registered in Entra ID |
+|---|---|
+| deployed app | `https://app.example.com/callback` |
+| local testing | `http://localhost:8000/callback` |
 
-At sign-in time, the `redirect_uri` parameter in the authorization request must exactly match one of the registered values. The same exact value must also be sent in the token request that exchanges the authorization code.
+The same registration can be created with [Azure CLI](https://learn.microsoft.com/cli/azure/) by supplying both web redirect URIs when the app is created, then creating a service principal and client secret for the confidential web-app flow:
+
+```bash
+APP_NAME="oidc-web-app"
+APP_ID=$(az ad app create \
+  --display-name "$APP_NAME" \
+  --web-redirect-uris \
+    "https://app.example.com/callback" \
+    "http://localhost:8000/callback" \
+  --query appId -o tsv)
+
+az ad sp create --id "$APP_ID" >/dev/null
+CLIENT_SECRET=$(az ad app credential reset --id "$APP_ID" --query password -o tsv)
+TENANT_ID=$(az account show --query tenantId -o tsv)
+
+echo "TENANT_ID=$TENANT_ID"
+echo "CLIENT_ID=$APP_ID"
+echo "CLIENT_SECRET=$CLIENT_SECRET"
+```
+
+This creates the app registration, registers both callback URLs on the **Web** platform, creates the corresponding service principal in the tenant, and returns the values later used as tenant ID, client ID, and client secret in the OIDC configuration.
+
+The application then chooses the matching redirect URI at runtime:
+
+- when the app runs under the public DNS name, send `https://app.example.com/callback`
+- when the app runs locally, send `http://localhost:8000/callback`
+
+The `redirect_uri` value in the authorization request must exactly match one of the registered values. The token request that exchanges the authorization code must repeat that same exact value.
 
 The app registration makes the OIDC client identity concrete:
 
@@ -121,7 +150,7 @@ The app registration makes the OIDC client identity concrete:
 - **redirect URI**: exact callback URL selected from the registered Web platform entries
 - **client secret**: backend-held secret for confidential-client token requests
 
-For a server-side web app, a typical authorization request to Entra ID looks like:
+Production example:
 
 ```text
 GET https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize?
@@ -136,7 +165,7 @@ GET https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize?
   code_challenge_method=S256
 ```
 
-The matching token request goes to the tenant token endpoint:
+Matching token request:
 
 ```text
 POST https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
@@ -147,6 +176,33 @@ client_id=<application-client-id>&
 client_secret=<client-secret-if-used>&
 code=<authorization-code>&
 redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&
+code_verifier=<original-pkce-verifier>
+```
+
+Local testing example with the same app registration:
+
+```text
+GET https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize?
+  client_id=<application-client-id>&
+  response_type=code&
+  redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fcallback&
+  response_mode=query&
+  scope=openid%20profile%20email&
+  state=af0ifjsldkj&
+  nonce=n-0S6_WzA2Mj&
+  code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&
+  code_challenge_method=S256
+```
+
+```text
+POST https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&
+client_id=<application-client-id>&
+client_secret=<client-secret-if-used>&
+code=<authorization-code>&
+redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fcallback&
 code_verifier=<original-pkce-verifier>
 ```
 
