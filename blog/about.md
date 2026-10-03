@@ -14,7 +14,7 @@ This web site contains *personal* reference technical notes on software, cloud, 
 
 - [Using Engina-MD](./engina/2025-01-10-Using-Engina-MD.md)
 - [Markdown Sample](./engina/2025-01-11-Markdown-Sample.md)
-- [Third-Party Links](./other/Third-Party.md)
+- [Third-Party Libraries](./other/Third-Party.md)
 
 ## License
 
