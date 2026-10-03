@@ -1611,6 +1611,101 @@ A typical workflow is:
 
 Even when using autogeneration, always review the migration before trusting it.
 
+### Caching database reads
+
+Database-backed APIs often read the same rows repeatedly. A common pattern is to cache the read result using a key derived from request parameters such as `user_id`, tenant, language, or query string.
+
+The simplest version keeps cached data in process memory.
+
+```python
+import time
+from sqlalchemy.ext.asyncio import AsyncSession
+
+user_cache: dict[str, tuple[float, UserRead]] = {}
+CACHE_TTL_SECONDS = 30
+
+async def get_user_cached(user_id: int, db: AsyncSession) -> UserRead | None:
+    cache_key = f"user:{user_id}"
+    now = time.time()
+
+    # Reuse the cached value when it is still fresh.
+    cached = user_cache.get(cache_key)
+    if cached is not None:
+        expires_at, cached_value = cached
+        if expires_at > now:
+            return cached_value
+
+    # Cache miss: load from the database.
+    user = await db.get(User, user_id)
+    if user is None:
+        return None
+
+    dto = UserRead.model_validate(user)
+    user_cache[cache_key] = (now + CACHE_TTL_SECONDS, dto)
+    return dto
+
+async def invalidate_user_cache(user_id: int) -> None:
+    user_cache.pop(f"user:{user_id}", None)
+```
+
+Route example:
+
+```python
+@router.get("/users/{user_id}", response_model=UserRead)
+async def read_user(user_id: int, db: AsyncSession = Depends(get_db)):
+    user = await get_user_cached(user_id, db)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+```
+
+In that example, the cache key comes from the route parameter: `user:{user_id}`.
+
+This in-memory pattern is compact, but the cache exists only inside one FastAPI process. If the application runs with multiple worker processes or multiple hosts, each process keeps its own separate cache. Cache invalidation after writes also has to be handled explicitly.
+
+The next step is to move the cache into [Redis](https://redis.io/docs/latest/), so multiple FastAPI instances can reuse the same cached values.
+
+Example with `redis.asyncio`:
+
+```python
+import json
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+redis = Redis.from_url("redis://localhost:6379/0", decode_responses=True)
+
+async def get_user_cached_redis(user_id: int, db: AsyncSession) -> UserRead | None:
+    cache_key = f"user:{user_id}"
+
+    # Try the shared Redis cache first.
+    cached_json = await redis.get(cache_key)
+    if cached_json is not None:
+        return UserRead.model_validate_json(cached_json)
+
+    # Cache miss: load from the database.
+    user = await db.get(User, user_id)
+    if user is None:
+        return None
+
+    dto = UserRead.model_validate(user)
+    # Store the serialized DTO with a TTL.
+    await redis.set(cache_key, dto.model_dump_json(), ex=30)
+    return dto
+
+async def invalidate_user_cache_redis(user_id: int) -> None:
+    await redis.delete(f"user:{user_id}")
+```
+
+The Redis version keeps the same key design and invalidation idea, but the cached value is now shared across workers and hosts. The usual flow is:
+
+1. derive a stable cache key from the request parameters
+2. read from cache first
+3. load from the database on a cache miss
+4. write the result back with a TTL
+5. invalidate the key after updates or deletes
+
+For larger query surfaces, cache keys often include more than one dimension, for example `users:list:tenant=acme:page=2:sort=name`.
+
 ### Running PostgreSQL locally
 
 A quick [Docker](https://docs.docker.com/) example:
