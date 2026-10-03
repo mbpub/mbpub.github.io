@@ -1417,6 +1417,45 @@ Practical implications:
 - many HTTP clients also ignore SRV unless that behavior is implemented in the client code
 - SRV is more common with protocols and clients that define SRV-based discovery explicitly
 
+Example with a MongoDB replica set:
+
+```text
+_mongodb._tcp.rs0.db.example.com.  IN SRV 0 0 27017 mongo1.db.example.com.
+_mongodb._tcp.rs0.db.example.com.  IN SRV 0 0 27017 mongo2.db.example.com.
+_mongodb._tcp.rs0.db.example.com.  IN SRV 0 0 27017 mongo3.db.example.com.
+
+rs0.db.example.com.                IN TXT "replicaSet=rs0&authSource=admin"
+
+mongo1.db.example.com.             IN A   203.0.113.21
+mongo2.db.example.com.             IN A   203.0.113.22
+mongo3.db.example.com.             IN A   203.0.113.23
+```
+
+In that example, the SRV name `_mongodb._tcp.rs0.db.example.com` publishes three MongoDB hosts on port `27017`, and the TXT record publishes connection options such as the replica set name.
+
+`mongosh` can connect through the SRV-based URI form:
+
+```bash
+mongosh "mongodb+srv://dbuser@rs0.db.example.com/"
+```
+
+With TLS CA validation:
+
+```bash
+mongosh "mongodb+srv://dbuser@rs0.db.example.com/" \
+  --tls \
+  --tlsCAFile demo-ca.crt
+```
+
+When the deployment also requires a client certificate:
+
+```bash
+mongosh "mongodb+srv://dbuser@rs0.db.example.com/" \
+  --tls \
+  --tlsCAFile demo-ca.crt \
+  --tlsCertificateKeyFile mongo-client.pem
+```
+
 So SRV can publish **host + port**, but only clients that are written to resolve and honor SRV records use that information.
 
 ### Configuring Nginx for mTLS
