@@ -176,7 +176,7 @@ class UserRead(UserBase):
     model_config = ConfigDict(from_attributes=True)
 ```
 
-This avoids duplicating the shared fields while still keeping create, update, and read concerns separate.
+Shared fields are not duplicated, while create, update, and read concerns stay separate.
 
 ### Copying data between Pydantic and SQLAlchemy
 
@@ -273,7 +273,7 @@ async def create_user(payload: UserCreate, service: UserService = Depends(get_us
     return UserRead.model_validate(user)
 ```
 
-This makes testing easier because the route depends on a service abstraction rather than directly on persistence details.
+Testing is simpler because the route depends on a service abstraction rather than directly on persistence details.
 
 ### Asyncio and async database access
 
@@ -459,5 +459,5 @@ A common FastAPI setup for a PostgreSQL-backed service is:
 - dependency injection for sessions and services
 - small explicit mapping between DTOs and ORM models
 
-That produces a codebase that stays readable, testable, and easy to extend without forcing the API layer and database layer into the same types.
+The codebase stays readable, testable, and easy to extend without forcing the API layer and database layer into the same types.
 

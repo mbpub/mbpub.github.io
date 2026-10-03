@@ -33,7 +33,7 @@ gshow() {
 
 ### `EDITOR=vim`
 
-This makes `gopass edit` open entries in [`vim`](https://www.vim.org/).
+`gopass edit` opens entries in [`vim`](https://www.vim.org/).
 
 ### `GPG_TTY=$(tty)`
 
@@ -57,7 +57,7 @@ This helper unlocks GPG first and then runs `gopass show`:
 gshow path/to/secret
 ```
 
-That avoids a separate manual unlock step when reading a secret.
+Reading a secret does not require a separate manual unlock step.
 
 ## GPG configuration files
 

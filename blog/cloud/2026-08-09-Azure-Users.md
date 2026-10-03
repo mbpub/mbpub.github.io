@@ -5,7 +5,7 @@ Azure users, groups, roles, managed identities, and [Azure RBAC](https://learn.m
 
 ## Prereqs
 
-Before doing any identity or RBAC work, sign in with the [Azure CLI](https://learn.microsoft.com/cli/azure/) and select the correct subscription. This avoids running commands in the wrong tenant or subscription context.
+Before doing any identity or RBAC work, sign in with the [Azure CLI](https://learn.microsoft.com/cli/azure/) and select the correct subscription. Running commands in the wrong tenant or subscription context is thereby avoided.
 
 ```bash
 az login
@@ -20,7 +20,7 @@ az account show --output table
 
 ## 1. Get logged-in user ID
 
-One first step is identifying who is currently authenticated. This helps when checking permissions, troubleshooting access, or using the current object ID in later commands.
+One first step is identifying who is currently authenticated. That is useful when checking permissions, troubleshooting access, or using the current object ID in later commands.
 
 ### Object ID of signed-in user
 
@@ -351,7 +351,7 @@ az role assignment create \
 
 ## 8. Create an app registration
 
-The app registration can be created first and the service principal can be created separately. This gives separate control over the application object lifecycle.
+The app registration can be created first and the service principal can be created separately. Separate control over the application object lifecycle is therefore possible.
 
 ### Create app
 

@@ -132,7 +132,7 @@ Effective answers connect leadership behavior to outcomes such as delivery confi
 
 ### Evidence from experience
 
-The strongest answers include a concrete example or pattern from real work. This makes judgment more credible than abstract statements alone.
+The strongest answers include a concrete example or pattern from real work. Concrete examples make judgment more credible than abstract statements alone.
 
 ## Part 5: An answer structure
 

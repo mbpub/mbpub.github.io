@@ -170,7 +170,7 @@ Pattern:
 - keep platform resources in their own state
 - keep app services in separate states when needed
 
-That avoids risky giant applies and reduces the blast radius of mistakes.
+Risky giant applies are avoided and the blast radius of mistakes is reduced.
 
 ### Example state keys
 
@@ -289,7 +289,7 @@ Typical flow:
 - `services` read from `network` and sometimes `platform`
 - `services` do not create their own networking
 
-This keeps dependency flow one-way and avoids circular design.
+Dependency flow stays one-way and circular design is avoided.
 
 ## Part 10: AWS stack pattern
 
@@ -346,7 +346,7 @@ Inputs:
 - VPC and subnets from `network`
 - cluster and listeners from `platform`
 
-This keeps shared infrastructure separate from fast-changing application stacks.
+Shared infrastructure stays separate from fast-changing application stacks.
 
 ## Part 11: Example service stack wiring
 

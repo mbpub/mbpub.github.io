@@ -214,7 +214,7 @@ A common rule is:
 - deploy the same artifact everywhere
 - avoid rebuilding separately for each environment
 
-That reduces drift between Dev, Test, and Prod.
+Drift between Dev, Test, and Prod is reduced.
 
 ## Using templates from code
 
@@ -635,7 +635,7 @@ A common pattern is:
 - `test` may run checks or smoke tests
 - `prod` requires approval before the deployment job starts
 
-That keeps the pipeline YAML minimal while moving governance to the environment configuration.
+The pipeline YAML stays minimal while governance moves to the environment configuration.
 
 ## Azure App Service deployment notes
 
@@ -691,7 +691,7 @@ For example:
     prod.yml
 ```
 
-This keeps the entry pipeline readable while moving repeated details into templates.
+The entry pipeline stays readable while repeated details move into templates.
 
 ## Common mistakes
 
@@ -714,5 +714,5 @@ For Azure DevOps YAML pipelines, common habits are:
 - use pipeline resources when another pipeline should consume the build result
 - keep deployment logic explicit, especially for Azure App Service
 
-That produces a pipeline that is easier to review, easier to extend, and less likely to drift between environments.
+The result is a pipeline that is easier to review, easier to extend, and less likely to drift between environments.
 

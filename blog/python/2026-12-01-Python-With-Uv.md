@@ -469,5 +469,5 @@ A common `uv` workflow is:
 7. use Ruff and mypy for a lightweight quality baseline
 8. keep the project structure small and explicit
 
-That produces a Python project that is straightforward to set up, run, and keep consistent across machines.
+The result is a Python project that is straightforward to set up, run, and keep consistent across machines.
 

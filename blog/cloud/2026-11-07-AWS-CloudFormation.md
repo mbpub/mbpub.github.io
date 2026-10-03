@@ -80,7 +80,7 @@ A cleaner split is:
 - `traffic.yaml`: Route 53, CloudFront, routing layer
 - `secrets.yaml`: shared secrets or configuration references
 
-This keeps stack boundaries aligned with responsibility and lifecycle.
+Stack boundaries stay aligned with responsibility and lifecycle.
 
 ## Template design
 
@@ -242,7 +242,7 @@ A typical flow is:
 6. app stack returns outputs such as `AlbDnsName`
 7. traffic stack maps DNS or edge routing to the app output
 
-This keeps the deployment path understandable from pipeline input to final endpoint.
+The deployment path stays understandable from pipeline input to final endpoint.
 
 The AWS equivalent of “separate Key Vault module” is a separate stack for:
 
@@ -310,7 +310,7 @@ Typical separate stacks:
 - `secrets.yaml`
 - `dns.yaml`
 
-That keeps ownership cleaner and reduces blast radius.
+Ownership stays cleaner and blast radius is reduced.
 
 ### Conditions
 

@@ -1,7 +1,7 @@
 <!-- tags: sql, duckdb, time-series -->
 # Multi-Temporal Time Series in SQL
 
-A time-series stores values that change over time. In this model, each data point is not defined only by the business time of the value. It is also defined by when that value entered the source system and when it became visible in the analytics database. That makes the series multi-temporal.
+A time-series stores values that change over time. In this model, each data point is not defined only by the business time of the value. It is also defined by when that value entered the source system and when it became visible in the analytics database. The series is therefore multi-temporal.
 
 This post describes a SQL model for multi-temporal time-series in [DuckDB](https://duckdb.org/). The structure is append-only, supports recomputation of past values, and allows queries such as: what did the system know about January and February when the viewport was March, and what changed when the viewport moved to April.
 

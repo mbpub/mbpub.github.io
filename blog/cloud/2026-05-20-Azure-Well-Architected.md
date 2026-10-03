@@ -44,7 +44,7 @@ Security is reflected in segmentation, private access patterns, identity-based a
 
 ### Cost optimization
 
-Cost optimization is supported by separating shared services from workload-specific services and by sizing data, compute, and network components according to actual demand. This makes it easier to identify which costs belong to the platform baseline and which belong to individual applications.
+Cost optimization is supported by separating shared services from workload-specific services and by sizing data, compute, and network components according to actual demand. The separation makes it easier to identify which costs belong to the platform baseline and which belong to individual applications.
 
 ### Operational excellence
 

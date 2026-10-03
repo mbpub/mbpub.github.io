@@ -139,7 +139,7 @@ An endpoint service is used when you want to publish your own service privately 
 
 #### Interface Endpoint
 
-The interface endpoint is what the consumer sees in their own VPC: one or more private IP addresses mapped to the target service. This makes service consumption private from a networking perspective.
+The interface endpoint is what the consumer sees in their own VPC: one or more private IP addresses mapped to the target service. Service consumption is private from a networking perspective.
 
 #### Integration with DNS
 
@@ -404,7 +404,7 @@ AWS Network Firewall is a managed network security service for centralized inspe
 
 #### Stateless and stateful rule groups
 
-AWS Network Firewall supports both stateless and stateful rule groups. This allows different inspection strategies depending on performance and security requirements.
+AWS Network Firewall supports both stateless and stateful rule groups. Different inspection strategies are therefore possible depending on performance and security requirements.
 
 #### Domain filtering
 

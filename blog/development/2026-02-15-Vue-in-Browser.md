@@ -97,7 +97,7 @@ In this pattern, `utils.js` is more than a helper file. It acts as a shared inte
 - it can be installed as a plugin so components can access shared behavior consistently
 - it provides common formatting, clipboard, date, and template-loading helpers
 
-That keeps page modules smaller because they do not need to wire those dependencies repeatedly.
+Page modules stay smaller because they do not need to wire those dependencies repeatedly.
 
 ### Using `utils.js` as a shared plugin and helper layer
 
@@ -554,4 +554,4 @@ A browser-only Vue SPA can stay modular without a Node.js toolchain when it uses
 - runtime-loaded HTML templates for page markup
 - a central API client and a small in-memory cache
 
-This keeps deployment simple because the application can be served as static files, while still supporting route-based navigation, authenticated API calls, lazy-loaded pages, and shared session behavior across tabs.
+Deployment stays simple because the application can be served as static files, while still supporting route-based navigation, authenticated API calls, lazy-loaded pages, and shared session behavior across tabs.

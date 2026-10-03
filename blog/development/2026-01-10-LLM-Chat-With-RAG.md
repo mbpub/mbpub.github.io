@@ -1,7 +1,7 @@
 <!-- tags: csharp, dotnet, llm, rag, microsoft-extensions-ai, csharp -->
 # Multi-model chat and local RAG with Microsoft.Extensions.AI
 
-[Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) provides common abstractions for chat and embeddings in .NET. The main interfaces are [IChatClient](https://learn.microsoft.com/dotnet/ai/ichatclient) and [IEmbeddingGenerator](https://learn.microsoft.com/dotnet/ai/iembeddinggenerator). That makes it possible to switch between providers and models without rewriting the application flow.
+[Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) provides common abstractions for chat and embeddings in .NET. The main interfaces are [IChatClient](https://learn.microsoft.com/dotnet/ai/ichatclient) and [IEmbeddingGenerator](https://learn.microsoft.com/dotnet/ai/iembeddinggenerator). Providers and models can therefore be switched without rewriting the application flow.
 
 This post shows a self-contained console design that does five things:
 
@@ -152,7 +152,7 @@ public static class ChatClientFactory
 }
 ```
 
-This keeps the console loop independent from the selected provider.
+The console loop stays independent from the selected provider.
 
 ### Multi-model console chat loop
 
@@ -322,7 +322,7 @@ public sealed class RagChunkRecord
 }
 ```
 
-This keeps the index local to the `documents/` folder while aligning the sample with the ingestion pipeline model.
+The index stays local to the `documents/` folder while the sample stays aligned with the ingestion pipeline model.
 
 ### Chunking with Microsoft.Extensions.DataIngestion
 
@@ -488,7 +488,7 @@ if (input.StartsWith("/ask ", StringComparison.OrdinalIgnoreCase))
 }
 ```
 
-This keeps the retrieval layer separate from the chat provider.
+The retrieval layer stays separate from the chat provider.
 
 ### Indexing image files through text descriptions
 
@@ -574,7 +574,7 @@ public static async Task AddImageToIndexAsync(
 }
 ```
 
-This makes screenshots, diagrams, and scanned images searchable through the same retrieval path as text files, while keeping them in the same local vector database as the text chunks.
+Screenshots, diagrams, and scanned images become searchable through the same retrieval path as text files, while staying in the same local vector database as the text chunks.
 
 ## Tools and MCP integration
 
@@ -596,7 +596,7 @@ public interface IToolDispatcher
 public sealed record ToolDispatchResult(string JsonResult, IReadOnlyList<AIContent>? ExtraContents = null);
 ```
 
-That keeps the chat loop independent from the concrete tool implementations. A model configuration can also declare whether tool calling is enabled.
+The chat loop stays independent from the concrete tool implementations. A model configuration can also declare whether tool calling is enabled.
 
 ```csharp
 public sealed record ModelDefinition(
@@ -612,7 +612,7 @@ When `SupportsTools` is true, the app can pass the available tools with the chat
 
 ### MCP servers in the same tool flow
 
-A useful extension is MCP support. An application can connect to one or more MCP servers and surface their tools alongside local tools. That makes it possible to combine local file or RAG tools with external capabilities exposed through the [Model Context Protocol](https://modelcontextprotocol.io/).
+A useful extension is MCP support. An application can connect to one or more MCP servers and surface their tools alongside local tools. Local file or RAG tools can then be combined with external capabilities exposed through the [Model Context Protocol](https://modelcontextprotocol.io/).
 
 A console application can use this pattern in two directions:
 
@@ -740,7 +740,7 @@ A small command set is enough:
 - `/image <path>` describe one image and add it to the index
 - `/exit` stop the app
 
-This keeps chat, indexing, and retrieval in one console without coupling the rest of the code to a single provider.
+Chat, indexing, and retrieval stay in one console without coupling the rest of the code to a single provider.
 
 ### Notes on current APIs
 

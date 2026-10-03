@@ -432,7 +432,7 @@ The hot path is short:
 3. run work in the background
 4. update one task document
 
-That keeps latency low on the start endpoint.
+Latency stays low on the start endpoint.
 
 ### Heartbeats and stale task cleanup
 
@@ -463,7 +463,7 @@ public async Task<long> DeleteExpiredAsync(int keepMinutes, CancellationToken ca
 }
 ```
 
-This gives the runtime two operational properties:
+The runtime has two operational properties:
 
 - active tasks can be detected by recent heartbeat timestamps
 - old completed or abandoned tasks can be removed by age
@@ -563,7 +563,7 @@ A durable-style runtime can be implemented in ASP.NET Core with MongoDB by treat
 - the queue entry
 - the orchestration state record
 
-That gives the same practical behavior as a storage-backed durable HTTP workflow:
+The result is the same practical behavior as a storage-backed durable HTTP workflow:
 
 - start work with `202 Accepted`
 - return a poll URL

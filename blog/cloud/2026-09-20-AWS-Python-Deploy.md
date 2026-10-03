@@ -16,7 +16,7 @@ Some AWS deployment flows still work more smoothly with a traditional `requireme
 uv export --format requirements-txt --no-dev -o requirements.txt
 ```
 
-That keeps:
+The result is:
 
 - `pyproject.toml` as the dependency definition
 - `uv.lock` as the locked dependency set

@@ -344,7 +344,7 @@ def list_reports(
     }
 ```
 
-This keeps authentication and authorization separate:
+Authentication and authorization are handled separately:
 
 - `verify_access_token` checks whether the token is valid
 - `require_scope('api.demo/read')` checks whether the caller may use that endpoint

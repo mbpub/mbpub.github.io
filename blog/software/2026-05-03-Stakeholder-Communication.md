@@ -67,7 +67,7 @@ Stakeholder communication is structured, direct, and adapted to the audience wit
 
 ### Start from shared outcomes
 
-Communication is more effective when it starts from the shared goal rather than from departmental positions. This reduces defensive behavior and makes tradeoffs easier to discuss.
+Communication is more effective when it starts from the shared goal rather than from departmental positions. Starting from the shared goal reduces defensive behavior and makes tradeoffs easier to discuss.
 
 ### Translate, do not simplify away reality
 

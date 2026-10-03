@@ -110,7 +110,7 @@ Service endpoints extend a subnet’s identity to supported Azure PaaS services 
 
 #### Private endpoints
 
-Private endpoints assign a service a private IP inside the VNet. This makes the service appear as a private resource from the consumer side and is a key building block for private access to Azure PaaS offerings.
+Private endpoints assign a service a private IP inside the VNet. The service appears as a private resource from the consumer side and is a key building block for private access to Azure PaaS offerings.
 
 ```mermaid
 flowchart LR
@@ -248,7 +248,7 @@ Private Link Service is used when you want to publish your own service privately
 
 #### Private Endpoint (Subnet IP)
 
-The Private Endpoint is what the consumer sees in their own VNet: a private IP mapped to the target service. This makes service consumption feel local from a networking perspective.
+The Private Endpoint is what the consumer sees in their own VNet: a private IP mapped to the target service. Service consumption therefore feels local from a networking perspective.
 
 #### Integration with DNS
 
@@ -323,7 +323,7 @@ TLS/SSL termination offloads certificate handling from backend applications. Thi
 
 #### Key Vault certificates
 
-Application Gateway can use certificates stored in Azure Key Vault. This helps centralize certificate lifecycle management and reduces manual handling of secrets.
+Application Gateway can use certificates stored in Azure Key Vault. Certificate lifecycle management is centralized and manual handling of secrets is reduced.
 
 #### WAF
 
@@ -354,7 +354,7 @@ Azure Front Door is a global Layer 7 web entry point. It acts as a reverse proxy
 
 #### SSL offload
 
-SSL offload allows Front Door to handle encrypted client connections at the edge. This reduces complexity on backend services and supports centralized certificate management.
+SSL offload allows Front Door to handle encrypted client connections at the edge. Complexity on backend services is reduced and centralized certificate management is supported.
 
 #### Path-based routing
 
@@ -366,7 +366,7 @@ Caching improves performance by serving content closer to users. It can also red
 
 #### WAF
 
-Front Door includes WAF capabilities for protecting global web applications. This makes it a strong option when both acceleration and security are needed at the edge.
+Front Door includes WAF capabilities for protecting global web applications. It is suitable when both acceleration and security are needed at the edge.
 
 ```mermaid
 flowchart LR
@@ -444,15 +444,15 @@ A Network Security Group is a Layer 3/4 ACL-style filtering mechanism in Azure. 
 
 #### Service tags
 
-Service tags simplify NSG rule management by representing groups of Azure service IP ranges. This reduces the need to manually maintain large address lists.
+Service tags simplify NSG rule management by representing groups of Azure service IP ranges. The need to manually maintain large address lists is reduced.
 
 #### Subnet or NIC (VM)
 
-NSGs can be applied to a subnet or directly to a NIC on a VM. This gives flexibility in deciding whether filtering should be broad for a segment or specific to an individual workload.
+NSGs can be applied to a subnet or directly to a NIC on a VM. Filtering can therefore be broad for a segment or specific to an individual workload.
 
 #### Application Security Groups (ASGs)
 
-Application Security Groups allow logical grouping of NICs or VMs and reference those groups in NSG rules. This makes rules easier to read and maintain than relying only on raw IP addresses.
+Application Security Groups allow logical grouping of NICs or VMs and reference those groups in NSG rules. Rules are easier to read and maintain than when relying only on raw IP addresses.
 
 ### Azure Monitor / Networking -- Network Monitor
 

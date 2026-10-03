@@ -488,7 +488,7 @@ def get_valid_access_token(token_endpoint: str) -> str:
     return session["access_token"]
 ```
 
-This keeps the refresh logic small:
+The refresh logic stays small:
 
 - reuse the current access token while it is still valid
 - refresh only when needed

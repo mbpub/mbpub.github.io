@@ -552,7 +552,7 @@ Collection data is only one part of a full transfer. Index definitions can be ha
 - `dump-collection-index`
 - `restore-collection-index`
 
-That keeps the binary document stream focused on document payload only, while index metadata is transferred through a separate request and recreated after the data load.
+The binary document stream contains document payload only, while index metadata is transferred through a separate request and recreated after the data load.
 
 ## Summary
 

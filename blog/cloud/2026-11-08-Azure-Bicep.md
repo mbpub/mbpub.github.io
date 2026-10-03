@@ -79,7 +79,7 @@ A cleaner split is:
 - `trafficManager.bicep`: public routing and endpoints
 - optional `auth.bicep` or `monitoring.bicep` for separate lifecycle concerns
 
-This keeps modules aligned with responsibility and change cadence.
+The module split aligns boundaries with responsibility and change cadence.
 
 ## Template design
 
@@ -344,7 +344,7 @@ A typical deployment flow is:
 6. app module consumes subnet and vault outputs
 7. traffic module points public routing to the app outputs
 
-This keeps the path from entry file to deployed endpoint easy to follow.
+The path from entry file to deployed endpoint stays easy to follow.
 
 ### Key Vault pattern
 
@@ -603,5 +603,5 @@ For larger Bicep projects:
 - keep outputs explicit
 - split deployments by ownership and cadence
 
-This keeps a VNet + public/private subnets + App Service + Traffic Manager + certificate + separate Key Vault setup understandable.
+With that structure, a VNet + public/private subnets + App Service + Traffic Manager + certificate + separate Key Vault setup remains understandable.
 

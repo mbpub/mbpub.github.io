@@ -20,7 +20,7 @@ Assume an application split into:
 - `backend`: private Python HTTP API, image stored in ACR
 - `worker`: background processor, image stored in ACR
 
-In [Azure Container Apps environments](https://learn.microsoft.com/azure/container-apps/environment), these are usually deployed as separate container apps. That gives each app its own ingress, scaling rules, revision history, secrets, and identity.
+In [Azure Container Apps environments](https://learn.microsoft.com/azure/container-apps/environment), these are usually deployed as separate container apps. Separate apps have their own ingress, scaling rules, revision history, secrets, and identity.
 
 ### One app with more than one container
 
@@ -83,7 +83,7 @@ flowchart LR
     Worker[worker-app] --> Backend
 ```
 
-This keeps the frontend public while the backend stays reachable only inside the environment or connected network.
+The frontend stays public while the backend stays reachable only inside the environment or connected network.
 
 ## Platform integration
 
