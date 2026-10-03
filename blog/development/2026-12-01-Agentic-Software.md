@@ -207,6 +207,10 @@ SQL is compatible with LLM-driven retrieval when the exposure is constrained:
 
 API-based access works in the same way, but tool design needs attention because the number of tools per model call is limited. Large API surfaces therefore need grouping, routing, or a smaller set of search-oriented tools instead of exposing every endpoint directly.
 
+The tool surface itself can be exposed in two different ways. One design gives the agent a deterministic tool set up front for the current workflow, step, or policy context. Another design gives the agent an indirection tool that is always present and is used to query, select, or activate a narrower set of tools for the next step.
+
+The indirection pattern keeps the full operational surface out of the model context. The model first interacts with a deterministic routing layer that maps the current task, namespace, permission scope, or tenant context to an approved subset of capabilities. This is relevant when the underlying API surface is too large to expose in one call or when tool visibility depends on policy evaluated outside the model.
+
 Large binary payloads such as images, archives, or generated reports should remain outside normal chat history. The agent can first retrieve references or metadata, then request the large object through a separate tool when needed.
 
 Structured tool interfaces usually exchange JSON. That makes validation, schema checking, and post-processing deterministic. Tool calls and tool arguments can be validated before execution, and tool results can be normalized before the agent sees them.
