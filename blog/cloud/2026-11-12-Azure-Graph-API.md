@@ -255,6 +255,29 @@ while page:
 
 That paging loop follows the server-provided next link directly. When Graph uses a skip token or another continuation token internally, the token stays inside the next-link URL rather than being built manually in application code.
 
+#### Advanced directory queries and special headers
+
+Some Graph directory queries need more than ordinary OData parameters. For advanced query capabilities such as certain `$filter` operators, `$search`, or reliable directory-object counting, Graph requires the `ConsistencyLevel: eventual` header and, for many cases, `$count=true`.
+
+```python
+from kiota_abstractions.base_request_configuration import RequestConfiguration
+from msgraph.generated.users.users_request_builder import UsersRequestBuilder
+
+query = UsersRequestBuilder.UsersRequestBuilderGetQueryParameters(
+    filter="accountEnabled ne true",
+    count=True,
+    select=["id", "displayName"],
+)
+
+request_config = RequestConfiguration(query_parameters=query)
+request_config.headers.add("ConsistencyLevel", "eventual")
+
+users = await client.users.get(request_configuration=request_config)
+print(users.odata_count)
+```
+
+In that pattern, the SDK still carries query parameters through the generated query-parameter class, but the advanced-query requirement is expressed through a request header on the generic `RequestConfiguration`. The Graph rules for this behavior are documented in [Advanced query capabilities on Microsoft Entra ID objects](https://learn.microsoft.com/graph/aad-advanced-queries?tabs=http) and [Use the `$search` query parameter in Microsoft Graph APIs](https://learn.microsoft.com/graph/search-query-parameter).
+
 #### Delta tracking and change tokens
 
 For resources that support Graph delta query, the Python SDK exposes generated `.delta` builders and delta response types. The tracking state is still Graph's delta token rather than an SDK-managed local cache. The application is responsible for persisting the final `odata_delta_link` and for merging returned changes into its own local state.
@@ -317,6 +340,17 @@ for user in page.value or []:
 ```
 
 Delta results can also be eventually consistent. A just-written change might not appear immediately in the next delta page because of replication delays. In that case, the next-link or delta-link URL is retried later rather than replaced with a new query shape.
+
+#### Change notifications versus delta query
+
+Delta query and change notifications solve related but different synchronization problems:
+
+| Pattern | What it provides | Typical follow-up |
+|---|---|---|
+| delta query | pull-based changed state since the previous checkpoint | merge the returned objects into local state |
+| change notifications | push-style alert that something changed | fetch the changed object or start a delta round |
+
+Change notifications are event-driven and subscription-based, while delta query is state-tracking and checkpoint-based. A common pattern is to use notifications as the trigger and delta query as the state-reconciliation step. The service overview is in [Change notifications in Microsoft Graph](https://learn.microsoft.com/graph/change-notifications-overview).
 
 #### HTTP batch requests
 
@@ -538,6 +572,24 @@ In the **App registrations -> API permissions** page, values such as `User.Read`
 
 In delegated flows, values such as `User.Read` are also the scope strings sent to Entra ID during token acquisition. In app-only flows, the code usually does not send individual application permission names as scopes. It sends `.default`, and Entra ID issues a token containing the already granted Graph application permissions.
 
+The code shape is different even when both calls ultimately target Microsoft Graph:
+
+```python
+delegated_scopes = ["User.Read", "Files.Read"]
+delegated_client = GraphServiceClient(
+    credentials=delegated_credential,
+    scopes=delegated_scopes,
+)
+
+app_only_scopes = ["https://graph.microsoft.com/.default"]
+app_only_client = GraphServiceClient(
+    credentials=app_only_credential,
+    scopes=app_only_scopes,
+)
+```
+
+In that example, the delegated client asks for concrete scopes, while the app-only client asks for the Graph resource's `.default` application-permission set.
+
 ### Permission selection guide
 
 Permission selection becomes simpler when it starts from the operation being implemented.
@@ -563,6 +615,27 @@ Graph permissions and target-resource authorization are related but separate che
 | workload authorization | can this user or app actually access this SharePoint file, mailbox, or site? |
 
 That distinction matters most in workloads that already have their own authorization model, such as SharePoint, OneDrive, and Exchange. A valid token with a Graph permission can still receive access denied if the underlying site, document library, file, or mailbox is not available to that principal.
+
+```python
+from kiota_abstractions.api_error import APIError
+
+try:
+    item = await (
+        client.drives
+        .by_drive_id(DRIVE_ID)
+        .items
+        .by_drive_item_id(ITEM_ID)
+        .get()
+    )
+    print(item.name)
+except APIError as e:
+    if e.response_status_code == 403:
+        print("Token is valid, but the target workload denied access to this item")
+    else:
+        raise
+```
+
+In that pattern, the Graph client can be authenticated and scoped correctly while the target SharePoint or OneDrive object still rejects access at the workload-authorization layer.
 
 ## Python SDK setup
 
@@ -1043,6 +1116,28 @@ For SharePoint and OneDrive files, the most reliable authorization check is ofte
 - list the site or folder
 - read the item metadata
 - download the file content
+
+The SDK can demonstrate both inspection patterns directly:
+
+```python
+member_of = await client.me.member_of.get()
+for obj in member_of.value or []:
+    print(obj.id, obj.odata_type)
+
+permissions = await (
+    client.drives
+    .by_drive_id(DRIVE_ID)
+    .items
+    .by_drive_item_id(ITEM_ID)
+    .permissions
+    .get()
+)
+
+for permission in permissions.value or []:
+    print(permission.id, permission.roles)
+```
+
+In that example, `member_of` shows the signed-in user's direct directory memberships, while `permissions` shows permission entries attached to a specific file or folder. Neither call is a universal effective-permission answer for all Graph workloads.
 
 If the delegated token has the scope and the user has access, the operation succeeds. If either condition is missing, Graph returns an authorization failure.
 
@@ -1909,6 +2004,56 @@ The Graph objects involved in that flow are:
 | upload content | `PUT` requests to the returned upload URL |
 | send the prepared draft | `POST /me/messages/{id}/send` or `POST /users/{id}/messages/{id}/send` |
 
+The same flow can be expressed through the SDK as a draft-message call, an attachment upload session, and a final send:
+
+```python
+from pathlib import Path
+
+from msgraph.generated.models.attachment_item import AttachmentItem
+from msgraph.generated.models.attachment_type import AttachmentType
+from msgraph.generated.models.message import Message
+from msgraph_core.tasks.large_file_upload import LargeFileUploadTask
+from msgraph.generated.users.item.messages.item.attachments.create_upload_session.create_upload_session_post_request_body import (
+    CreateUploadSessionPostRequestBody,
+)
+
+ATTACHMENT_PATH = Path("large-attachment.zip")
+
+draft_message = Message(
+    subject="Quarterly package",
+)
+
+draft = await client.me.messages.post(draft_message)
+
+upload_body = CreateUploadSessionPostRequestBody()
+upload_body.attachment_item = AttachmentItem(
+    attachment_type=AttachmentType.File,
+    name=ATTACHMENT_PATH.name,
+    size=ATTACHMENT_PATH.stat().st_size,
+)
+
+upload_session = await (
+    client.me
+    .messages
+    .by_message_id(draft.id)
+    .attachments
+    .create_upload_session
+    .post(upload_body)
+)
+
+with ATTACHMENT_PATH.open("rb") as file_stream:
+    task = LargeFileUploadTask(
+        upload_session=upload_session,
+        request_adapter=client.request_adapter,
+        stream=file_stream,
+    )
+    await task.upload()
+
+await client.me.messages.by_message_id(draft.id).send.post()
+```
+
+That example focuses on the upload-session sequence itself. The message body, recipients, and HTML or text body content are still part of the normal draft `Message` object created at the first step.
+
 ### Permission mapping for mail sending
 
 The permission shape changes with the sender context.
@@ -1955,6 +2100,29 @@ The resource path depends on which drive is being accessed.
 | specific user's OneDrive | `GET /users/{user-id-or-upn}/drive/...` | access another user's drive when permissions allow it |
 
 The `/me/drive/...` path is only valid for delegated access with a signed-in user. App-only access uses a concrete user path such as `/users/alex@contoso.com/drive/root/children`.
+
+### Path-based drive access
+
+Drive item IDs are stable identifiers for follow-up operations, while path-based access is often the simpler first lookup shape when the application already knows the folder or file path. Graph path syntax such as `root:/Documents/report.txt:/content` is still available from the SDK by continuing with a raw URL through `with_url(...)`.
+
+```python
+content = await (
+    client.drives
+    .by_drive_id(DRIVE_ID)
+    .root
+    .content
+    .with_url(
+        f"https://graph.microsoft.com/v1.0/drives/{DRIVE_ID}"
+        "/root:/Documents/report.txt:/content"
+    )
+    .get()
+)
+
+with open("report.txt", "wb") as handle:
+    handle.write(content)
+```
+
+In that pattern, the SDK builder still executes the request, but the raw path-based URL is supplied directly. That is useful for Graph path syntaxes that are more naturally expressed as URLs than as nested generated builder segments.
 
 ### Listing folders and files in Python
 
@@ -2120,6 +2288,21 @@ uploaded_item = result.item_response
 
 That pattern is used when the file should be transferred in resumable chunks rather than in one request. The REST and SDK guidance is in [driveItem createUploadSession](https://learn.microsoft.com/graph/api/driveitem-createuploadsession?view=graph-rest-1.0) and [Upload large files using the Microsoft Graph SDKs](https://learn.microsoft.com/graph/sdks/large-file-upload?tabs=Python).
 
+If an upload is interrupted after the session has already been created, the same task object can continue from the service-reported next byte range:
+
+```python
+task = LargeFileUploadTask(
+    upload_session=upload_session,
+    request_adapter=client.request_adapter,
+    stream=file_stream,
+    parsable_factory=DriveItem,
+)
+
+resumed_result = await task.resume()
+```
+
+That resume path uses the `nextExpectedRanges` information returned by the upload session. The upload session remains the checkpoint object for the transfer until it expires or is canceled.
+
 ### Permission mapping for OneDrive access
 
 The required permissions depend on whether the code reads only the signed-in user's drive or a different user's drive in application context.
@@ -2153,6 +2336,29 @@ These failures are usually diagnosed by checking four things in order:
 4. target-object access rights, especially for SharePoint content
 
 Read-after-write behavior can also be affected by replication timing. A create or update operation can succeed and still not appear immediately in the next list, search, or delta response. That pattern is usually handled with a short retry delay and by reusing the same continuation or delta URL when the workload supports one.
+
+The diagnostic branch in Python is usually a small `APIError` check around the Graph call:
+
+```python
+from kiota_abstractions.api_error import APIError
+
+try:
+    me = await client.me.get()
+    print(me.display_name)
+except APIError as e:
+    if e.response_status_code == 401:
+        print("Authentication or token acquisition issue")
+    elif e.response_status_code == 403:
+        print("Permission grant or target-resource authorization issue")
+    elif e.response_status_code == 404:
+        print("Object ID, path, or endpoint shape issue")
+    elif e.response_status_code == 429:
+        print("Throttling; retry after backoff")
+    else:
+        raise
+```
+
+That branch does not replace the detailed service error payload, but it helps separate authentication, authorization, lookup, and throttling failures before inspecting workload-specific details.
 
 ## Flow selection summary
 
