@@ -89,6 +89,8 @@ A dimension table stores the time-varying values. The `Value` column is JSON so 
 
 ### Main relation diagram
 
+We show here one dimension `EntityName`. There could be more such dimension tables.
+
 ```mermaid
 erDiagram
     EntityTypes ||--o{ EntityTypes : parent_of
@@ -124,6 +126,8 @@ erDiagram
         json Value
     }
 ```
+
+The `EntityName` dimension table:
 
 ```sql
 CREATE TABLE EntityName (
