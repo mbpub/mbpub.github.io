@@ -2204,6 +2204,128 @@ A typical workflow is:
 
 Even when using autogeneration, always review the migration before trusting it.
 
+### Handling idempotent DB updates
+
+Network timeouts and connection drops can leave the caller unsure whether a write transaction committed. If the client retries blindly, the same logical operation can be applied twice. An idempotent write path attaches a stable operation identifier to the write, then lets the database decide whether that operation was already applied.
+
+The general form is to store idempotency keys in a separate table and insert that key in the same transaction as the business write. The key represents the logical operation rather than the current state of one row, so retries can be recognized even when later updates changed the row again.
+
+```python
+from datetime import datetime, timedelta, UTC
+from sqlalchemy import String
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
+
+class IdempotencyKey(Base):
+    __tablename__ = "idempotency_keys"
+    key: Mapped[str] = mapped_column(String(36), primary_key=True)
+    operation: Mapped[str] = mapped_column(String(100))
+    resource_type: Mapped[str] = mapped_column(String(50))
+    resource_id: Mapped[int | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+async def create_user_with_idempotency_key(
+    payload: UserCreate,
+    db: AsyncSession,
+    key: str,
+) -> UserRead:
+    async with db.begin():
+        existing_key = await db.get(IdempotencyKey, key)
+        if existing_key is not None:
+            user = await db.get(User, existing_key.resource_id)
+            return UserRead.model_validate(user)
+
+        user = User(**payload.model_dump())
+        db.add(user)
+        await db.flush()
+
+        db.add(
+            IdempotencyKey(
+                key=key,
+                operation="create_user",
+                resource_type="user",
+                resource_id=user.id,
+                created_at=datetime.now(UTC),
+                expires_at=datetime.now(UTC) + timedelta(days=2),
+            )
+        )
+
+    await db.refresh(user)
+    return UserRead.model_validate(user)
+
+async def update_user_with_idempotency_key(
+    user_id: int,
+    payload: UserUpdate,
+    db: AsyncSession,
+    key: str,
+) -> UserRead | None:
+    async with db.begin():
+        existing_key = await db.get(IdempotencyKey, key)
+        if existing_key is not None:
+            user = await db.get(User, existing_key.resource_id)
+            return UserRead.model_validate(user) if user is not None else None
+
+        user = await db.get(User, user_id)
+        if user is None:
+            return None
+
+        patch = payload.model_dump(exclude_unset=True)
+        for field_name, value in patch.items():
+            setattr(user, field_name, value)
+
+        db.add(
+            IdempotencyKey(
+                key=key,
+                operation="update_user",
+                resource_type="user",
+                resource_id=user.id,
+                created_at=datetime.now(UTC),
+                expires_at=datetime.now(UTC) + timedelta(days=2),
+            )
+        )
+
+    await db.refresh(user)
+    return UserRead.model_validate(user)
+
+async def delete_user_with_idempotency_key(
+    user_id: int,
+    db: AsyncSession,
+    key: str,
+) -> None:
+    async with db.begin():
+        existing_key = await db.get(IdempotencyKey, key)
+        if existing_key is not None:
+            return
+
+        user = await db.get(User, user_id)
+        if user is not None:
+            await db.delete(user)
+
+        db.add(
+            IdempotencyKey(
+                key=key,
+                operation="delete_user",
+                resource_type="user",
+                resource_id=user_id,
+                created_at=datetime.now(UTC),
+                expires_at=datetime.now(UTC) + timedelta(days=2),
+            )
+        )
+```
+
+This split keeps retry identity separate from row state. It also works when one logical operation touches more than one table, because the idempotency record can cover the whole transaction instead of one column on one row.
+
+The table usually does not need to keep keys forever. A common pattern is to keep only the recent retry window, for example one to three days, by storing `created_at` and `expires_at` and deleting expired rows later in a scheduled cleanup job. That keeps the request path focused on recording keys, while retention is handled separately.
+
+For create operations, a business-level unique key such as `email`, external event ID, or payment provider request ID can also participate in the same design. In those cases the idempotency check often combines:
+
+1. a unique constraint on the business key
+2. a caller-supplied idempotency key for retry detection
+3. a transaction that records either the inserted row or the fact that the operation was already applied
+
+Delete operations are often retried as plain deletes because `DELETE` is naturally repeatable when the target row is already absent. The separate key table still matters when the application needs to record that a particular delete request was already processed, especially if delete and recreate operations can overlap on the same identifier.
+
 ### Caching database reads
 
 Database-backed APIs often read the same rows repeatedly. A common pattern is to cache the read result using a key derived from request parameters such as `user_id`, tenant, language, or query string.
