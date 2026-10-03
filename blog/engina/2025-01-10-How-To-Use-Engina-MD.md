@@ -1,9 +1,9 @@
 <!-- tags: engina -->
 # Using Engina-MD
 
-This is a short getting-started guide for **Engina-MD**.
+This is a short getting-started guide for **Engina-MD**, the software that is used to render this web site.
 
-Engina-MD is a lightweight static Markdown blog. Posts are written as `.md` files inside the `blog/` folder, the index is regenerated, and the site is opened in a browser.
+> Engina-MD is a lightweight static Markdown blog. Posts are written as `.md` files inside the `blog/` folder, the index is regenerated, and the site is opened in a browser.
 
 ## 1. Create a post
 
@@ -154,7 +154,4 @@ After the first post works, the next steps can include:
 - create an `about.md` page for standalone About content
 - create a `cover.md` page for a custom Home page
 - customize `config.json` with your blog name and description
-
-This covers the basic Engina-MD workflow.
-
 

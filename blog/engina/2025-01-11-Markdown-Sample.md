@@ -200,6 +200,3 @@ If Markdown syntax needs to be shown literally, it can be escaped with `\` chara
 This content is written as HTML inside the Markdown file.
 </details>
 
-## Final notes
-
-Markdown is used for long-form writing, technical notes, tutorials, and lightweight documentation. This sample page shows many rendering features in one place.
