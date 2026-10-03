@@ -33,6 +33,7 @@
 
 ### May
 
+- 2026-05-22 - [Using Packer to build VM images on AWS and Azure](<cloud/2026-05-22-Using-Packer.md>)
 - 2026-05-20 - [Reading an Azure architecture through the Well-Architected Framework](<cloud/2026-05-20-Azure-Well-Architected.md>)
 - 2026-05-10 - [Azure and AWS service mapping](<cloud/2026-05-10-Azure-AWS.md>)
 - 2026-05-04 - [Engineering leadership in practice](<software/2026-05-04-Engineering-Leadership-Topics.md>)
