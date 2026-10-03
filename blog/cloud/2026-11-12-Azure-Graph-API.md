@@ -191,6 +191,58 @@ status_codes = response.get_response_status_codes()
 
 The request builders still produce ordinary `RequestInformation` objects first. Those request objects are then packed into a batch payload and sent as one HTTP call to Graph. Each subrequest keeps its own response ID and status code inside the batch result, so individual failures are inspected per request rather than only at the outer HTTP response level. When more than 20 requests need to be grouped, `BatchRequestContentCollection` is the helper that splits them into multiple concrete `BatchRequestContent` payloads before posting them.
 
+#### Error handling and HTTP 429 rate limits
+
+The Python SDK raises `APIError` for failed Graph calls. In the generated Graph models, many service-side failures are represented as `ODataError`, which means the exception can carry both the parsed Graph error payload and the HTTP metadata such as status code and response headers.
+
+```python
+from kiota_abstractions.api_error import APIError
+
+try:
+    me = await client.me.get()
+except APIError as e:
+    print(f"status={e.response_status_code}")
+    print(f"message={e}")
+```
+
+For throttling, Microsoft Graph returns **HTTP 429** and usually includes a `Retry-After` header. The current async Graph client uses Kiota's default middleware pipeline, which already includes a retry handler for `429`, `503`, and `504`. If those automatic retries are exhausted, the application still receives an `APIError`, so explicit handling is still needed at the call site.
+
+```python
+import asyncio
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+
+from kiota_abstractions.api_error import APIError
+
+
+async def get_users_with_429_handling() -> None:
+    while True:
+        try:
+            users = await client.users.get()
+            for user in users.value or []:
+                print(user.display_name)
+            return
+        except APIError as e:
+            if e.response_status_code != 429:
+                raise
+
+            retry_after = (e.response_headers or {}).get("Retry-After")
+            if retry_after and retry_after.isdigit():
+                delay_seconds = int(retry_after)
+            elif retry_after:
+                retry_at = parsedate_to_datetime(retry_after)
+                delay_seconds = max(
+                    1,
+                    int((retry_at - datetime.now(timezone.utc)).total_seconds()),
+                )
+            else:
+                delay_seconds = 5
+
+            await asyncio.sleep(delay_seconds)
+```
+
+In that pattern, the `Retry-After` value is treated as the server-provided wait time before the next attempt. A `429` response means the caller is sending requests faster than the service currently allows. The usual corrections are lower concurrency, fewer repeated polling calls, smaller request bursts, or a longer delay between page-fetch loops. Graph-specific throttling behavior is documented in [Microsoft Graph throttling guidance](https://learn.microsoft.com/graph/throttling).
+
 ## Quick mental model
 
 The main Graph objects in this tutorial fit into a small authentication and resource model.
