@@ -32,25 +32,29 @@ This model matters for agentic systems because LLM calls, tool calls, vector sto
 The same layered decomposition can be shown as a stack of layers, with each layer split into separate horizontal components:
 
 ```mermaid
-flowchart TD
+flowchart LR
     subgraph L1[Layer 1: User-facing]
+        direction TB
         UI[UI]
         API[API]
     end
 
     subgraph L2[Layer 2: Orchestration]
+        direction TB
         ROUTER[Router]
         WORKFLOW[Workflow]
         AGENTRT[Agent runtime]
     end
 
     subgraph L3[Layer 3: Domain services]
+        direction TB
         SERVICEA[Service A]
         SERVICEB[Service B]
         POLICY[Policy / validation]
     end
 
     subgraph L4[Layer 4: Data and external systems]
+        direction TB
         DB[(DB)]
         SEARCH[(Search index)]
         EXT[External APIs]

@@ -154,6 +154,120 @@ function mermaidThemeVariables() {
   };
 }
 
+function mermaidThemeCss() {
+  const background = themeColor("--mermaid-background", themeColor("--surface", "#fff"));
+  const text = themeColor("--mermaid-text", themeColor("--text", "#202020"));
+  const primaryText = themeColor("--mermaid-primary-text", text);
+  const secondaryText = themeColor("--mermaid-secondary-text", text);
+  const tertiaryText = themeColor("--mermaid-tertiary-text", text);
+  const noteText = themeColor("--mermaid-text", text);
+  const line = themeColor("--mermaid-line", themeColor("--border", "#d7d7d7"));
+  const labelBackground = themeColor("--mermaid-label-background", themeColor("--page", "#f6f6f6"));
+  const noteBackground = themeColor("--mermaid-note", themeColor("--mermaid-secondary", "#eef3fb"));
+  const noteBorder = themeColor("--mermaid-note-border", themeColor("--mermaid-secondary-border", themeColor("--border", "#d7d7d7")));
+  return `
+    svg {
+      background: ${background};
+      color: ${text};
+    }
+
+    .node rect,
+    .node polygon,
+    .node circle,
+    .node ellipse,
+    .node path {
+      stroke-width: 2px;
+    }
+
+    .edgePath path,
+    .flowchart-link,
+    .relationshipLine,
+    .messageLine0,
+    .messageLine1,
+    .loopLine,
+    .activation0,
+    .activation1,
+    .sequenceNumber {
+    }
+
+    .nodeLabel,
+    .label text,
+    .cluster-label text,
+    .edgeLabel text,
+    .flowchart-label text,
+    .actor,
+    .messageText,
+    .loopText,
+    .noteText,
+    .sectionTitle,
+    .taskText,
+    .taskTextOutsideRight,
+    .taskTextOutsideLeft {
+      fill: ${text} !important;
+      color: ${text} !important;
+    }
+
+    .labelBkg,
+    .edgeLabel rect {
+      fill: ${labelBackground} !important;
+    }
+
+    .cluster-label span,
+    .nodeLabel span,
+    .edgeLabel span,
+    foreignObject div,
+    foreignObject span,
+    foreignObject p {
+      color: ${text} !important;
+      background: transparent !important;
+    }
+
+    .node.default > * {
+      color: ${primaryText} !important;
+    }
+
+    .node.note rect,
+    .note {
+      fill: ${noteBackground} !important;
+      stroke: ${noteBorder} !important;
+    }
+
+    .noteText {
+      fill: ${noteText} !important;
+      color: ${noteText} !important;
+    }
+
+    .section0,
+    .section2 {
+      fill: ${background} !important;
+    }
+
+    .section1,
+    .section3 {
+      fill: ${labelBackground} !important;
+    }
+
+    .grid .tick line,
+    .grid path,
+    .grid line {
+      stroke: ${line} !important;
+    }
+
+    .taskTextOutsideRight,
+    .taskTextOutsideLeft,
+    .sectionTitle {
+      fill: ${secondaryText} !important;
+      color: ${secondaryText} !important;
+    }
+
+    .cluster-label text,
+    .edgeLabel text {
+      fill: ${tertiaryText} !important;
+      color: ${tertiaryText} !important;
+    }
+  `;
+}
+
 function validBlogPath(path) {
   return (
     typeof path === "string" &&
@@ -983,15 +1097,7 @@ async function renderMermaidBlocks(blocks) {
     securityLevel: "strict",
     theme: "base",
     themeVariables: mermaidThemeVariables(),
-    themeCSS: `
-      .node rect,
-      .node polygon,
-      .node circle,
-      .node ellipse,
-      .node path {
-        stroke-width: 2px;
-      }
-    `
+    themeCSS: mermaidThemeCss()
   });
 
   for (const [index, block] of blocks.entries()) {
