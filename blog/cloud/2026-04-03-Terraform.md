@@ -3,6 +3,34 @@
 
 [Terraform](https://developer.hashicorp.com/terraform/docs) structure, [AWS provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs) usage, modules, and state boundaries.
 
+## Quick mental model
+
+| Concept | Meaning | Practical rule |
+|---|---|---|
+| root module | directory where `terraform plan` and `terraform apply` run | this is the main apply boundary |
+| reusable module | called unit of Terraform code below a root module | use it to package one clear infrastructure concern |
+| provider | plugin that talks to an external API such as AWS | configure credentials and region at the root, then pass aliases explicitly when needed |
+| backend | where Terraform stores state | backend choice affects collaboration, locking, and recovery |
+| state | Terraform's record of managed objects | state defines what Terraform believes it owns |
+| variable | input into a root module or reusable module | use for environment-specific values, not for copying discovered IDs by hand |
+| output | published value from a stack or module | expose only what another stack or caller actually needs |
+| data source | read-only lookup of existing infrastructure | use for external/shared infrastructure or provider-native discovery |
+
+## Terraform flow in one view
+
+The normal flow is:
+
+```text
+[root module + variables + provider + backend] -> [terraform init] -> [terraform plan] -> [state comparison] -> [terraform apply] -> [AWS resources + updated state]
+```
+
+Practical rule:
+
+- the **provider** talks to AWS
+- the **backend** stores state
+- the **root module** defines the apply boundary
+- **modules** organize the configuration inside that boundary
+
 ## Part 1: Terraform basics
 
 [Terraform](https://developer.hashicorp.com/terraform/docs) is an infrastructure-as-code tool that describes infrastructure in declarative configuration files. Instead of manually creating cloud resources, you define the desired state and Terraform plans and applies the changes needed to reach it.
@@ -41,6 +69,15 @@ Outputs expose selected values from a stack or module. They are especially impor
 
 A module is a reusable unit of Terraform code. Modules are the main way to keep larger AWS configurations structured and maintainable, as described in the [Terraform modules documentation](https://developer.hashicorp.com/terraform/language/modules).
 
+### Backend
+
+A backend tells Terraform where state is stored. The backend is not the AWS provider. It is the state-storage mechanism Terraform uses before and after planning and applying.
+
+That distinction matters because:
+
+- the **provider** manages resources
+- the **backend** stores state for those resources
+
 ## Part 3: AWS provider basics
 
 The [AWS provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs) defines which region and credentials context Terraform uses.
@@ -63,6 +100,22 @@ provider "aws" {
 ```
 
 Provider configuration is often kept minimal, while environment-specific values come from variables, backend configuration, or CI/CD runtime settings.
+
+### Provider vs backend vs variables
+
+These are easy to mix together:
+
+- **provider**: how Terraform talks to AWS
+- **backend**: where Terraform keeps state
+- **variables**: values passed into the configuration logic
+
+Example:
+
+- `region = var.aws_region` belongs to provider configuration
+- S3 state location belongs to backend configuration
+- instance size, CIDR, or environment name belong in variables
+
+Those layers serve different purposes even when they all appear in the same root module directory.
 
 ## Part 4: Effective Terraform code structure
 
@@ -151,6 +204,20 @@ Module boundaries follow infrastructure responsibilities. Common module examples
 
 A module that tries to do everything becomes hard to reason about and hard to reuse. Several focused modules are easier to manage than one oversized abstraction.
 
+### Module contract in one view
+
+A module should have a small contract:
+
+- **inputs** through variables
+- **owned resources** inside the module
+- **outputs** that callers actually need
+
+That is the same design idea as a stack contract:
+
+- caller passes values in
+- module creates or reads what it owns
+- module returns only the values the caller must use later
+
 ## Part 6: State and apply boundaries
 
 Terraform state is the record of what Terraform manages. State design matters because it defines the scope of plans, applies, and failures.
@@ -182,6 +249,22 @@ dev/services/app2/terraform.tfstate
 ```
 
 The same pattern can be repeated for `staging` and `prod`.
+
+### Backend configuration example
+
+One common AWS pattern is an S3 backend per environment and stack key:
+
+```hcl
+terraform {
+  backend "s3" {
+    bucket = "my-tf-state"
+    key    = "dev/network/terraform.tfstate"
+    region = "us-east-1"
+  }
+}
+```
+
+That backend location is part of the state boundary. Changing the key usually means changing which state file that root module reads and writes.
 
 ## Part 7: Reusing values between stacks
 
@@ -230,6 +313,18 @@ module "app1" {
 
 This is cleaner than manually copying IDs into variables.
 
+### Outputs vs tfvars
+
+Keep these two roles separate:
+
+- **outputs** publish values produced by Terraform
+- **tfvars** provide input values chosen by the operator or pipeline
+
+Practical rule:
+
+- do not copy a VPC ID from one stack output into another stack's `terraform.tfvars`
+- publish the VPC ID as an output and read it through `terraform_remote_state` or a provider data source
+
 ### Common lower-layer outputs
 
 Only output values that other stacks actually need, such as:
@@ -271,6 +366,17 @@ data "aws_vpc" "main" {
 ```
 
 In Terraform-only environments, remote state is a cleaner dependency model.
+
+### `terraform_remote_state` vs provider data source
+
+Use them for different dependency types:
+
+| Pattern | Best fit |
+|---|---|
+| `terraform_remote_state` | another Terraform-managed stack intentionally publishes outputs |
+| provider data source | existing or external infrastructure should be discovered from the provider API |
+
+That boundary helps avoid fragile conventions when a direct stack contract already exists.
 
 ## Part 9: Dependency order
 
@@ -451,6 +557,10 @@ module "shared_dns" {
 
 This is important because otherwise the module may use the default provider unexpectedly.
 
+### Provider ownership rule
+
+Keep provider configuration in root modules. Reusable modules should describe resources, inputs, and outputs, while callers decide which provider instance the module should use.
+
 ### Mixed providers in one root module
 
 Terraform can also combine different provider types in one root module.
@@ -529,6 +639,14 @@ Too many tiny states can also become hard to manage. For smaller setups, two or 
 - `platform`
 - `services`
 
+### Treating backend and state as an afterthought
+
+If state layout is unclear, apply boundaries are unclear too. Decide early:
+
+- which directory is one root module
+- which backend key belongs to that root module
+- which stacks may read its outputs
+
 ## Part 14: Working with Terraform state in practice
 
 State is one of the most important operational parts of Terraform. It tells Terraform what it already manages and is the basis for planning changes safely.
@@ -560,6 +678,16 @@ Common remote state goals, as described in the [backend overview](https://develo
 - locking to avoid concurrent apply operations
 - versioning and recovery
 - separation by environment and stack
+
+### State vs infrastructure
+
+State is not the infrastructure itself. It is Terraform's record of infrastructure.
+
+That is why these cases differ:
+
+- deleting a resource in AWS changes infrastructure first and state becomes stale
+- removing a resource from state changes Terraform's record but does not delete the real resource
+- changing backend location changes where Terraform reads that record from
 
 ### State handling rules
 
@@ -737,7 +865,33 @@ This is not a full command reference, but these are the commands that appear mos
 
 These commands cover initialization, formatting, validation, planning, applying, and basic state inspection.
 
-## Part 17: Final structure summary
+## Part 17: Minimal end-to-end stack flow
+
+The shortest practical Terraform path is:
+
+1. choose one root module directory such as `envs/dev/network`
+2. configure its backend so it has one clear state location
+3. configure the AWS provider for the intended account and region
+4. pass environment-specific inputs through variables or `terraform.tfvars`
+5. run `terraform init`, `terraform plan`, and then `terraform apply`
+6. expose only required outputs for later stacks
+7. let downstream stacks read those outputs through `terraform_remote_state` or provider data sources
+
+That path keeps creation, ownership, and cross-stack dependency flow explicit.
+
+## Part 18: Common reading path
+
+When reading an unfamiliar Terraform setup:
+
+1. identify the root module directory where plan/apply runs
+2. identify the backend and state key for that root module
+3. identify which provider instances and aliases the root module configures
+4. identify which modules the root calls and what each one owns
+5. identify which inputs come from variables, remote state, or provider data sources
+6. identify which outputs form contracts to other stacks
+7. identify the actual apply boundary and blast radius of a change
+
+## Part 19: Final structure summary
 
 For AWS environments such as `dev`, `staging`, and `prod`, use both dimensions:
 

@@ -15,6 +15,34 @@ The same architecture can therefore be viewed through six decision areas:
 - connectivity and edge
 - legacy or external integration
 
+## Quick mental model
+
+| Decision lens | Main question | Typical Azure concern |
+| --- | --- | --- |
+| shared platform foundation | what rules and shared services apply before workloads are deployed | identity, policy, RBAC, secrets, baseline monitoring, landing zone network shape |
+| workload runtime | where does application code run and how does it scale or release | App Service, AKS, Container Apps, Functions, VMs |
+| data and messaging | where does state live and how do workloads communicate asynchronously | SQL, PostgreSQL, MySQL, Storage, Redis, Service Bus, Event Hubs, Cosmos DB |
+| security and operations | how is the environment observed, protected, patched, and recovered | Defender for Cloud, Sentinel, Monitor, Backup, Site Recovery, Update Manager |
+| connectivity and edge | how does traffic enter and how are trust boundaries enforced | Front Door, Application Gateway, Load Balancer, DDoS Protection, VPN, ExpressRoute, Private Link |
+| legacy and external integration | which systems remain partially outside the target model | on-premises estates, older VM workloads, constrained external systems |
+
+## How to use the Well-Architected view
+
+This page is most useful when the framework is treated as a **decision filter**, not as a scoring checklist.
+
+Practical rules:
+
+- read each box in the diagram as an **ownership boundary**
+- check which pillar pressures each decision area the most
+- expect tradeoffs, because a design that improves one pillar can complicate another
+- use the framework to ask what must be true for the design to keep working in production
+
+Example:
+
+- moving more services behind **Private Link** can improve security, but it changes DNS, routing, and operational troubleshooting
+- choosing **AKS** over **App Service** can improve runtime flexibility, but it increases platform operational ownership
+- centralizing more controls in the landing zone can improve governance consistency, but it can also slow workload-specific change paths
+
 ## How to read the diagram
 
 The diagram becomes easier to understand when each area is read in terms of responsibility.
@@ -22,6 +50,20 @@ The diagram becomes easier to understand when each area is read in terms of resp
 The shared platform foundation defines identity, governance, policy, secrets, and baseline observability for multiple subscriptions and workloads. The workload layer contains the application runtimes that serve users or process events. The data layer holds the stateful services that those runtimes depend on. The connectivity layer controls how traffic enters, leaves, and crosses network boundaries. Security and operations apply across all of those layers. Legacy integration marks the systems that still participate in the end-to-end flow without being fully inside the target landing-zone model.
 
 This view matters because Azure architecture diagrams are usually about dependency boundaries as much as they are about individual services.
+
+## Pillars in one view
+
+The Well-Architected pillars become clearer when translated into design questions:
+
+| Pillar | Design question |
+| --- | --- |
+| Reliability | what happens when a dependency, zone, region, or operator action fails |
+| Security | who can reach, change, or extract data from each layer |
+| Cost optimization | which shared and workload-specific services are justified by actual usage |
+| Operational excellence | how changes, incidents, telemetry, and recovery are handled repeatedly |
+| Performance efficiency | whether the runtime, network path, and data design fit the load pattern |
+
+That framing keeps the pillars attached to runtime and operational behavior instead of reading them as abstract labels.
 
 ## A simple interaction view
 
@@ -148,6 +190,32 @@ The same diagram also maps cleanly to the main Azure Well-Architected pillars.
 | Cost optimization | separation of shared services from workload-specific services, fit-for-purpose runtime choice | [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview), [App Service](https://learn.microsoft.com/azure/app-service/overview), [Azure Container Apps](https://learn.microsoft.com/azure/container-apps/overview), [Storage accounts](https://learn.microsoft.com/azure/storage/common/storage-account-overview) |
 | Operational excellence | central telemetry, governance, patching, recovery, incident visibility | [Log Analytics](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), [Azure Automation](https://learn.microsoft.com/azure/automation/overview), [Update Manager](https://learn.microsoft.com/azure/update-manager/overview) |
 | Performance efficiency | edge routing, workload scaling, cache and messaging choices, data-service fit | [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/front-door-overview), [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview), [AKS](https://learn.microsoft.com/azure/aks/what-is-aks), [Azure Cache for Redis](https://learn.microsoft.com/azure/azure-cache-for-redis/cache-overview), [Event Hubs](https://learn.microsoft.com/azure/event-hubs/event-hubs-about) |
+
+## Tradeoffs that the framework makes visible
+
+A useful architecture reading should also expose the tensions between pillars.
+
+Common examples in this diagram shape:
+
+- **more isolation** improves security and reliability boundaries, but often increases cost and operational complexity
+- **more shared platform services** improve consistency and governance, but can create central dependencies and change coordination overhead
+- **more private connectivity** reduces public exposure, but makes DNS and network troubleshooting more complex
+- **more flexible runtime platforms** can improve performance fit, but usually increase operational ownership
+- **more messaging and asynchronous flow** improves decoupling, but adds observability and failure-handling complexity
+
+That is often the practical value of the framework: it makes the cost of each architectural gain easier to see.
+
+## Common review path
+
+When reading a landing zone or workload diagram through the Well-Architected lens:
+
+1. identify the shared governance and identity boundaries first
+2. identify the runtime boundary for each workload and who owns it operationally
+3. identify the stateful dependencies and the recovery expectations for each one
+4. identify how traffic enters, where it is inspected, and where private access begins
+5. identify which services provide telemetry, alerting, patching, and recovery orchestration
+6. identify the systems that still sit partly outside the target platform model
+7. identify the main tradeoffs rather than assuming every pillar can be optimized independently
 
 ## Network zones implied by the diagram
 

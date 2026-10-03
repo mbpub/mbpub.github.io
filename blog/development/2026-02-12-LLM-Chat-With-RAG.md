@@ -13,6 +13,13 @@ This post shows a self-contained console design that does five things:
 
 The examples use current `Microsoft.Extensions.AI` patterns and keep provider-specific code behind small factory methods.
 
+The code examples below follow one consistent local RAG contract:
+
+- markdown chunks and image descriptions are both stored as `RagChunkRecord`
+- the local SQLite vector store file is `documents\vectors.db`
+- the collection name is `rag_chunks`
+- the chat loop, retrieval flow, and image indexing flow all use the same embedding generator abstraction
+
 ## Setup and configuration
 
 Base setup of the solution.
@@ -50,31 +57,41 @@ The console app can keep model definitions in `appsettings.json`.
       "Provider": "AzureOpenAI",
       "Endpoint": "https://example.openai.azure.com/",
       "Model": "gpt-4o-mini",
-      "ApiKey": ""
+      "ApiKey": "",
+      "SupportsTools": true
     },
     {
       "Id": "openai-gpt",
       "Provider": "OpenAI",
       "Model": "gpt-4o-mini",
-      "ApiKey": ""
+      "ApiKey": "",
+      "SupportsTools": true
     },
     {
       "Id": "local-compatible",
       "Provider": "OpenAICompatible",
       "Endpoint": "http://localhost:11434/v1",
       "Model": "llama3.1",
-      "ApiKey": "local"
+      "ApiKey": "local",
+      "SupportsTools": false
     }
   ],
   "Embeddings": {
     "Provider": "OpenAI",
     "Model": "text-embedding-3-small",
     "ApiKey": ""
+  },
+  "Rag": {
+    "DocumentsPath": "documents",
+    "VectorStoreFile": "vectors.db",
+    "CollectionName": "rag_chunks"
   }
 }
 ```
 
 The provider names are application-level values. The app maps them to concrete SDK clients.
+
+The RAG settings above match the constants and file names used in the code samples below: `documents`, `vectors.db`, and `rag_chunks`.
 
 ## Chat and embeddings
 
@@ -96,7 +113,8 @@ public sealed record ModelDefinition(
     string Provider,
     string Model,
     string? Endpoint,
-    string? ApiKey);
+    string? ApiKey,
+    bool SupportsTools = false);
 
 public static class ChatClientFactory
 {
@@ -299,12 +317,15 @@ Handling **Retrieval-Augmented Generation (RAG)** for document files.
 
 ### Local RAG storage model
 
-The current [data ingestion guidance](https://learn.microsoft.com/en-us/dotnet/ai/conceptual/data-ingestion) is built around `IngestionDocument`, chunkers, processors, and writers. Instead of writing a custom JSON file, the local RAG database can be a SQLite vector store file such as `documents\vectors.db`.
+The current [data ingestion guidance](https://learn.microsoft.com/en-us/dotnet/ai/conceptual/data-ingestion) is built around `IngestionDocument`, chunkers, processors, and writers. For this console sample, keep the final storage contract explicit: write both markdown chunks and image descriptions into the same SQLite vector store file, `documents\vectors.db`, under the same collection name, `rag_chunks`.
 
 A local record can keep the chunk text, source path, and embedding vector.
 
 ```csharp
 using Microsoft.Extensions.VectorData;
+
+public const string RagCollectionName = "rag_chunks";
+public const int RagEmbeddingDimensions = 1536;
 
 public sealed class RagChunkRecord
 {
@@ -323,7 +344,7 @@ public sealed class RagChunkRecord
     [VectorStoreData]
     public string? Title { get; init; }
 
-    [VectorStoreVector(1536)]
+    [VectorStoreVector(RagEmbeddingDimensions)]
     public ReadOnlyMemory<float> Vector { get; init; }
 }
 ```
@@ -350,23 +371,27 @@ IngestionChunker<string> chunker = new HeaderChunker(chunkerOptions);
 
 Other chunkers can be used when the source material is page-oriented or needs different boundaries.
 
+For a small console sample, it is helpful to keep the final chunk shape explicit so the same record type is used by:
+
+- markdown ingestion
+- image-description ingestion
+- query-time retrieval
+- prompt assembly for chat
+
+The indexing example below therefore upserts `RagChunkRecord` instances directly into the same collection that the search example reads later.
+
 ### Building the local index with an ingestion pipeline
 
-The ingestion pipeline can read files from `documents/`, chunk them, generate embeddings, and write them into a local SQLite vector database.
+The indexing path can read files from `documents/`, split them into retrieval-sized chunks, generate embeddings, and upsert them into the local SQLite vector database. The important point is that indexing and querying both use the same `RagChunkRecord` contract and the same collection name.
 
 ```csharp
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.DataIngestion;
-using Microsoft.Extensions.DataIngestion.Markdig;
-using Microsoft.Extensions.VectorData;
 using Microsoft.Extensions.VectorData.Sqlite;
-using OpenAI;
-using System.ClientModel;
+using System.Text.RegularExpressions;
 
 public static async Task BuildIndexAsync(
     string documentsPath,
-    IEmbeddingGenerator<string, Embedding<float>> embeddings,
-    ILoggerFactory loggerFactory,
+    IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     CancellationToken cancellationToken = default)
 {
     var databasePath = Path.Combine(documentsPath, "vectors.db");
@@ -375,37 +400,54 @@ public static async Task BuildIndexAsync(
         $"Data Source={databasePath};Pooling=false",
         new SqliteVectorStoreOptions
         {
-            EmbeddingGenerator = embeddings
+            EmbeddingGenerator = embeddingGenerator
         });
 
-    using VectorStoreWriter<string> writer = new(vectorStore, dimensionCount: 1536);
-    using IngestionDocumentReader reader = new MarkdigReader();
+    var collection = vectorStore.GetCollection<string, RagChunkRecord>(RagCollectionName);
 
-    Tokenizer tokenizer = TiktokenTokenizer.CreateForModel("gpt-4o-mini");
-    IngestionChunkerOptions chunkerOptions = new(tokenizer)
+    foreach (var filePath in Directory.EnumerateFiles(documentsPath, "*.md", SearchOption.AllDirectories))
     {
-        MaxTokensPerChunk = 800,
-        OverlapTokens = 100
-    };
+        var markdown = await File.ReadAllTextAsync(filePath, cancellationToken);
+        var relativePath = Path.GetRelativePath(documentsPath, filePath);
+        var chunks = SplitMarkdownIntoChunks(markdown);
 
-    IngestionChunker<string> chunker = new HeaderChunker(chunkerOptions);
+        foreach (var (chunk, chunkIndex) in chunks.Select((content, index) => (content, index)))
+        {
+            var vector = await embeddingGenerator.GenerateVectorAsync(chunk, cancellationToken: cancellationToken);
 
-    using IngestionPipeline<string> pipeline = new(reader, chunker, writer, loggerFactory: loggerFactory);
+            await collection.UpsertAsync(new RagChunkRecord
+            {
+                Id = $"{relativePath}#{chunkIndex}",
+                SourcePath = relativePath,
+                Content = chunk,
+                Vector = vector,
+                Kind = "markdown",
+                Title = Path.GetFileName(filePath)
+            }, cancellationToken: cancellationToken);
+        }
 
-    await foreach (var result in pipeline.ProcessAsync(new DirectoryInfo(documentsPath), searchPattern: "*.md", cancellationToken: cancellationToken))
-    {
-        Console.WriteLine($"Processed '{result.DocumentId}', succeeded: {result.Succeeded}");
+        Console.WriteLine($"Indexed '{relativePath}' with {chunks.Count} chunks.");
     }
+}
+
+private static IReadOnlyList<string> SplitMarkdownIntoChunks(string markdown)
+{
+    var chunks = Regex.Split(markdown, @"(?m)(?=^#{1,6}\s)")
+        .Select(section => section.Trim())
+        .Where(section => section.Length > 0)
+        .ToList();
+
+    return chunks.Count > 0 ? chunks : [markdown.Trim()];
 }
 ```
 
-This follows the current extract-transform-load structure directly:
+This keeps the same extract-transform-load idea explicit:
 
-- reader: loads files into `IngestionDocument`
-- chunker: splits content into retrieval-sized chunks
-- writer: stores chunks and embeddings in the local vector database file
+- extract: read markdown files from `documents/`
+- transform: split each file into retrieval-sized chunks
+- load: upsert `RagChunkRecord` instances into `rag_chunks`
 
-The same pattern can be repeated for `*.txt`, `*.json`, or other supported inputs.
+The same storage contract can then be reused for `*.txt`, `*.json`, or image-description records.
 
 ### Searching the local vector database
 
@@ -418,7 +460,7 @@ using Microsoft.Extensions.VectorData.Sqlite;
 public static async Task<IReadOnlyList<RagChunkRecord>> SearchAsync(
     string documentsPath,
     string question,
-    IEmbeddingGenerator<string, Embedding<float>> embeddings,
+    IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     CancellationToken cancellationToken = default)
 {
     var databasePath = Path.Combine(documentsPath, "vectors.db");
@@ -427,11 +469,11 @@ public static async Task<IReadOnlyList<RagChunkRecord>> SearchAsync(
         $"Data Source={databasePath};Pooling=false",
         new SqliteVectorStoreOptions
         {
-            EmbeddingGenerator = embeddings
+            EmbeddingGenerator = embeddingGenerator
         });
 
-    var collection = vectorStore.GetCollection<string, RagChunkRecord>("RagChunkRecord");
-    var queryVector = await embeddings.GenerateVectorAsync(question, cancellationToken: cancellationToken);
+    var collection = vectorStore.GetCollection<string, RagChunkRecord>(RagCollectionName);
+    var queryVector = await embeddingGenerator.GenerateVectorAsync(question, cancellationToken: cancellationToken);
 
     var results = new List<RagChunkRecord>();
     await foreach (var item in collection.VectorizedSearchAsync(queryVector, top: 5, cancellationToken: cancellationToken))
@@ -453,12 +495,21 @@ Once the top chunks are found, add them to the prompt as context.
 ```csharp
 public static ChatMessage BuildRagContextMessage(IReadOnlyList<RagChunkRecord> matches)
 {
+    if (matches.Count == 0)
+    {
+        return new ChatMessage(ChatRole.System, """
+No local context matched this question.
+Answer only from general model knowledge and say that no indexed local source was retrieved.
+""");
+    }
+
     var context = string.Join(
         "\n\n---\n\n",
-        matches.Select(match => $"Source: {match.SourcePath}\n{match.Content}"));
+        matches.Select(match => $"Source: {match.SourcePath}\nKind: {match.Kind ?? "text"}\n{match.Content}"));
 
     return new ChatMessage(ChatRole.System, $"""
 Use the following retrieved context when it is relevant.
+When you use it, cite the source file path.
 If the answer is not supported by the context, say so.
 
 {context}
@@ -468,6 +519,12 @@ If the answer is not supported by the context, say so.
 
 A console command can then combine retrieval and chat:
 
+Assume the app created one shared embedding generator at startup:
+
+```csharp
+var embeddingGenerator = EmbeddingFactory.Create(embeddingConfig);
+```
+
 ```csharp
 if (input.StartsWith("/ask ", StringComparison.OrdinalIgnoreCase))
 {
@@ -475,7 +532,7 @@ if (input.StartsWith("/ask ", StringComparison.OrdinalIgnoreCase))
     var matches = await SearchAsync(
         documentsPath: "documents",
         question: question,
-        embeddings: embeddingClient);
+        embeddingGenerator: embeddingGenerator);
 
     var ragHistory = new List<ChatMessage>
     {
@@ -494,7 +551,7 @@ if (input.StartsWith("/ask ", StringComparison.OrdinalIgnoreCase))
 }
 ```
 
-The retrieval layer stays separate from the chat provider.
+The retrieval layer stays separate from the chat provider, but the same `embeddingGenerator`, `RagChunkRecord`, and `rag_chunks` collection are used all the way through indexing and query time.
 
 ### Indexing image files through text descriptions
 
@@ -552,25 +609,25 @@ public static async Task AddImageToIndexAsync(
     string documentsPath,
     string imagePath,
     IChatClient visionClient,
-    IEmbeddingGenerator<string, Embedding<float>> embeddings,
+    IEmbeddingGenerator<string, Embedding<float>> embeddingGenerator,
     CancellationToken cancellationToken = default)
 {
     var description = await DescribeImageAsync(visionClient, imagePath, cancellationToken);
-    var vector = await embeddings.GenerateVectorAsync(description, cancellationToken: cancellationToken);
+    var vector = await embeddingGenerator.GenerateVectorAsync(description, cancellationToken: cancellationToken);
     var databasePath = Path.Combine(documentsPath, "vectors.db");
 
     using SqliteVectorStore vectorStore = new(
         $"Data Source={databasePath};Pooling=false",
         new SqliteVectorStoreOptions
         {
-            EmbeddingGenerator = embeddings
+            EmbeddingGenerator = embeddingGenerator
         });
 
-    var collection = vectorStore.GetCollection<string, RagChunkRecord>("RagChunkRecord");
+    var collection = vectorStore.GetCollection<string, RagChunkRecord>(RagCollectionName);
 
     await collection.UpsertAsync(new RagChunkRecord
     {
-        Id = Guid.NewGuid().ToString("n"),
+        Id = $"{Path.GetRelativePath(documentsPath, imagePath)}#image",
         SourcePath = Path.GetRelativePath(documentsPath, imagePath),
         Content = description,
         Vector = vector,
@@ -606,17 +663,7 @@ public interface IToolDispatcher
 public sealed record ToolDispatchResult(string JsonResult, IReadOnlyList<AIContent>? ExtraContents = null);
 ```
 
-The chat loop stays independent from the concrete tool implementations. A model configuration can also declare whether tool calling is enabled.
-
-```csharp
-public sealed record ModelDefinition(
-    string Id,
-    string Provider,
-    string Model,
-    string? Endpoint,
-    string? ApiKey,
-    bool SupportsTools);
-```
+The chat loop stays independent from the concrete tool implementations. The earlier `ModelDefinition` already includes `SupportsTools`, so tool support can stay as model metadata instead of creating a second model record type.
 
 When `SupportsTools` is true, the app can pass the available tools with the chat request and then execute any requested tool calls through the dispatcher before continuing the response loop.
 

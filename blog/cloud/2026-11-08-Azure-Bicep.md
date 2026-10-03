@@ -1,7 +1,7 @@
 <!-- tags: azure, bicep, devops, iac -->
 # Azure Bicep
 
-[Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview) structure for medium and large Azure deployments, with module boundaries, parameter files, loops, and deployment flow.
+[Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview) structure for medium and large Azure deployments, with [module boundaries](https://learn.microsoft.com/azure/azure-resource-manager/bicep/modules), [parameter files](https://learn.microsoft.com/azure/azure-resource-manager/bicep/parameter-files), [loops](https://learn.microsoft.com/azure/azure-resource-manager/bicep/loops), and deployment flow.
 
 ```mermaid
 graph TD
@@ -29,6 +29,19 @@ graph TD
 - Treat modules as contracts: clear inputs, minimal outputs.
 - Model repeated things as data, then loop over them.
 - Separate long-lived shared resources from app-specific resources.
+
+### Quick mental model
+
+| Concept | Meaning | Typical rule |
+|---|---|---|
+| `param` | input chosen by the caller | use when the caller or environment must decide the value |
+| `var` | value derived inside the file | use when the value is computed from other values in the same file |
+| `resource` | Azure resource declared in this file | use for resources created in the current scope |
+| `module` | another Bicep file invoked from this file | use to isolate one responsibility behind a contract |
+| `output` | value returned from a file or module | use for values the caller or another module must consume |
+| `existing` | resource referenced but not created here | use when the deployment depends on an already existing resource |
+| `.bicepparam` | environment-specific input set | use to choose values for one entry template without changing template logic |
+| `targetScope` | deployment scope of the current file | set it to the scope where this file deploys resources |
 
 ### Project split
 
@@ -107,11 +120,93 @@ var commonTags = union({
 output resourcePrefix string = prefix
 ```
 
-If the caller chooses it, make it a parameter. If it is computed, keep it as a variable.
+If the caller chooses it, make it a [parameter](https://learn.microsoft.com/azure/azure-resource-manager/bicep/parameters). If it is computed, keep it as a [variable](https://learn.microsoft.com/azure/azure-resource-manager/bicep/variables).
+
+### Minimal end-to-end example
+
+This example shows the smallest complete path:
+
+- one entry file
+- one module
+- one `.bicepparam` file
+- one deployment command
+
+Entry file:
+
+```bicep
+targetScope = 'resourceGroup'
+
+param location string = resourceGroup().location
+param environment string
+param tags object = {}
+
+module storage './modules/storage.bicep' = {
+  name: 'storage-${environment}'
+  params: {
+    location: location
+    storageAccountName: 'st${uniqueString(resourceGroup().id, environment)}'
+    tags: tags
+  }
+}
+
+output storageAccountId string = storage.outputs.storageAccountId
+```
+
+Module:
+
+```bicep
+// modules/storage.bicep
+param location string
+param storageAccountName string
+param tags object = {}
+
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: storageAccountName
+  location: location
+  tags: tags
+  sku: {
+    name: 'Standard_LRS'
+  }
+  kind: 'StorageV2'
+}
+
+output storageAccountId string = storage.id
+```
+
+Parameter file:
+
+```bicep
+using './main.bicep'
+
+param location = 'westeurope'
+param environment = 'dev'
+param tags = {
+  env: 'dev'
+  owner: 'platform-team'
+}
+```
+
+Deployment command:
+
+```bash
+az deployment group create \
+  --resource-group rg-acme-dev \
+  --template-file .\infra\main.bicep \
+  --parameters .\infra\main.dev.bicepparam
+```
+
+Flow:
+
+1. the command selects `main.bicep`
+2. the `.bicepparam` file supplies `location`, `environment`, and `tags`
+3. `main.bicep` passes values into `storage.bicep`
+4. `storage.bicep` creates the storage account
+5. `storage.bicep` returns `storageAccountId`
+6. `main.bicep` exposes that output to the deployment result
 
 ### Thin `main.bicep`
 
-The entry file mostly wires modules together.
+The entry file mostly wires [modules](https://learn.microsoft.com/azure/azure-resource-manager/bicep/modules) together.
 
 ```bicep
 targetScope = 'resourceGroup'
@@ -191,6 +286,15 @@ module traffic './modules/trafficManager.bicep' = {
 
 If `main.bicep` contains every detail, it is oversized.
 
+### Template structure and deployment flow
+
+Two separate concerns exist:
+
+- **template structure**: files, parameters, variables, modules, resources, outputs
+- **deployment flow**: the Azure CLI command, selected scope, selected `.bicepparam` file, validation, preview, apply
+
+Template structure answers how the files are organized and how values move between them. Deployment flow answers which scope and which input set Azure uses when the template runs.
+
 ### Module boundaries
 
 - `network.bicep`: VNet, subnets, maybe NSGs
@@ -200,13 +304,118 @@ If `main.bicep` contains every detail, it is oversized.
 
 One module should own one infrastructure responsibility.
 
+### Module design rules
+
+- create a module when a resource group of changes has one ownership or lifecycle boundary
+- keep the module input contract explicit with `param`
+- return only values that another file must consume
+- keep derived names and helper expressions inside the module or caller as `var`
+- do not expose internal resource details unless another file depends on them
+- do not make environment selection a chain of booleans inside the module
+
+### Calling a module, passing parameters, and reading outputs
+
+The [module](https://learn.microsoft.com/azure/azure-resource-manager/bicep/modules) contract has three parts:
+
+- the caller declares the module and passes `params`
+- the module file declares matching `param` inputs
+- the caller reads `moduleName.outputs.outputName`
+
+Relevant excerpt from the caller:
+
+```bicep
+param location string = resourceGroup().location
+param environment string
+param appName string
+param tags object = {}
+
+module keyVault './modules/keyVault.bicep' = {
+  name: 'kv-${environment}'
+  params: {
+    location: location
+    keyVaultName: 'acme${environment}kv'
+    tags: tags
+  }
+}
+
+module app './modules/appService.bicep' = {
+  name: 'app-${environment}'
+  params: {
+    location: location
+    siteName: 'acme-${environment}-${appName}-web'
+    keyVaultUri: keyVault.outputs.vaultUri
+    tags: tags
+  }
+}
+```
+
+Module that returns the output:
+
+```bicep
+// modules/keyVault.bicep
+param location string
+param keyVaultName string
+param tags object = {}
+
+resource kv 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: keyVaultName
+  location: location
+  tags: tags
+  properties: {
+    tenantId: subscription().tenantId
+    sku: {
+      family: 'A'
+      name: 'standard'
+    }
+  }
+}
+
+output vaultUri string = kv.properties.vaultUri
+```
+
+Relevant excerpt from the receiving module:
+
+```bicep
+// modules/appService.bicep
+param location string
+param siteName string
+param keyVaultUri string
+param tags object = {}
+
+resource site 'Microsoft.Web/sites@2024-04-01' = {
+  name: siteName
+  location: location
+  tags: tags
+  properties: {
+    siteConfig: {
+      appSettings: [
+        {
+          name: 'KEY_VAULT_URI'
+          value: keyVaultUri
+        }
+      ]
+    }
+  }
+}
+```
+
+Read the flow as:
+
+1. `main.bicep` passes values into `keyVault.bicep`
+2. `keyVault.bicep` creates the resource
+3. `keyVault.bicep` exposes `vaultUri` as an output
+4. `main.bicep` reads `keyVault.outputs.vaultUri`
+5. `main.bicep` passes that output into the next module
+
+That is the standard module pattern in Bicep: input [parameters](https://learn.microsoft.com/azure/azure-resource-manager/bicep/parameters) in, resources declared inside, [outputs](https://learn.microsoft.com/azure/azure-resource-manager/bicep/outputs) returned back to the caller.
+
 ## Module composition
 
 This section shows how the main file passes data between modules and how repeated infrastructure is modeled as structured input.
 
 ### VNet and subnet modeling
 
-For public/private subnet layouts, define subnet intent as data and loop over it.
+For public/private subnet layouts, define subnet intent as data and [loop](https://learn.microsoft.com/azure/azure-resource-manager/bicep/loops) over it.
 
 ```bicep
 var subnetConfig = [
@@ -338,6 +547,18 @@ output principalId string = site.identity.principalId
 
 Certificate detail can vary, but the boundary stays stable: the app module consumes a secret reference and Key Vault stays separate.
 
+### Dependency flow
+
+Pass dependencies through explicit [module outputs](https://learn.microsoft.com/azure/azure-resource-manager/bicep/outputs) where one module consumes values produced by another module.
+
+Preferred pattern:
+
+- `network.outputs.subnetIds['private-app']`
+- `keyVault.outputs.vaultUri`
+- `app.outputs.siteId`
+
+That keeps dependencies visible in `main.bicep`. It avoids rebuilding resource identifiers from naming rules in multiple places and keeps module contracts inspectable from the file interface.
+
 A typical deployment flow is:
 
 1. validate or build `main.bicep`
@@ -394,17 +615,17 @@ Loop cases:
 Example:
 
 ```bicep
+param keyVaultName string
 param principalIds array
 param roleDefinitionId string
-param scopeResourceId string
 
-resource scopeResource 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
-  name: last(split(scopeResourceId, '/'))
+resource kv 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
+  name: keyVaultName
 }
 
 resource roleAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for principalId in principalIds: {
-  name: guid(scopeResourceId, principalId, roleDefinitionId)
-  scope: scopeResource
+  name: guid(kv.id, principalId, roleDefinitionId)
+  scope: kv
   properties: {
     principalId: principalId
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleDefinitionId)
@@ -415,9 +636,11 @@ resource roleAssignments 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
 
 If every loop item needs special branching, the data model is likely incorrect.
 
+That version keeps the example local to a known existing resource and avoids reconstructing scope from a raw resource ID string.
+
 ### Existing and external resources
 
-Use `existing` when the resource is not created here.
+Use [`existing`](https://learn.microsoft.com/azure/azure-resource-manager/bicep/existing-resource) when the resource is not created here.
 
 ```bicep
 param existingVnetName string
@@ -443,9 +666,26 @@ Keep those explicit as parameters. Do not hide environment-specific values deep 
 
 Parameter files carry much of the maintainability.
 
+A [`.bicepparam` file](https://learn.microsoft.com/azure/azure-resource-manager/bicep/parameter-files) is not an independent template. It points at one Bicep entry file with `using`, then assigns values to that file's parameters.
+
+- `main.bicep` defines the parameter contract
+- `main.dev.bicepparam` or `main.prod.bicepparam` supplies one environment's values
+- the deployment command loads that parameter file, resolves the referenced template, and passes the resulting values into `main.bicep`
+- `main.bicep` then passes selected values into modules through each module's `params` block
+
+That means modules normally do not have their own deployed parameter files. The selected top-level `.bicepparam` file feeds the entry file, and the entry file distributes values to modules.
+
+Boundary conditions:
+
+- a `.bicepparam` file selects values, not resources
+- a `.bicepparam` file does not replace template logic
+- a value in a `.bicepparam` file is visible only to the file referenced by `using`
+- child modules see that value only when the caller forwards it in the module `params` block
+
 ```bicep
 using './main.bicep'
 
+param location = 'westeurope'
 param environment = 'prod'
 param appName = 'portal'
 param certificateSecretName = 'portal-tls-cert'
@@ -455,6 +695,100 @@ param tags = {
   owner: 'web-team'
 }
 ```
+
+The mapping is name-based:
+
+- `param environment = 'prod'` in `main.prod.bicepparam` sets `param environment string` in `main.bicep`
+- `param tags = { ... }` sets `param tags object = {}` in `main.bicep`
+- if `main.bicep` has a defaulted parameter and the `.bicepparam` file omits it, the default stays in effect
+
+For example, with the relevant part of an entry file:
+
+```bicep
+param location string = resourceGroup().location
+param environment string
+param appName string
+param certificateSecretName string
+param tags object = {}
+
+module app './modules/appService.bicep' = {
+  name: 'app-${environment}'
+  params: {
+    location: location
+    siteName: 'acme-${environment}-${appName}-web'
+    certificateSecretName: certificateSecretName
+    tags: tags
+  }
+}
+```
+
+and this parameter file:
+
+```bicep
+using './main.bicep'
+
+param location = 'westeurope'
+param environment = 'prod'
+param appName = 'portal'
+param certificateSecretName = 'portal-tls-cert'
+param tags = {
+  env: 'prod'
+  owner: 'web-team'
+}
+```
+
+the deployment path is:
+
+1. Azure CLI reads `main.prod.bicepparam`
+2. `using './main.bicep'` selects the template to deploy
+3. the parameter values are bound to `main.bicep`
+4. `main.bicep` passes `location`, `certificateSecretName`, and `tags` to `appService.bicep`
+5. the module receives only the values explicitly forwarded to it
+
+This forwarding step is the important boundary. A value in a `.bicepparam` file is not automatically visible in every module. It becomes visible to a module only if `main.bicep` passes it there.
+
+For environment splits, a common layout is:
+
+```text
+infra/
+  main.bicep
+  main.dev.bicepparam
+  main.test.bicepparam
+  main.prod.bicepparam
+```
+
+Example:
+
+```bicep
+// main.dev.bicepparam
+using './main.bicep'
+
+param location = 'westeurope'
+param environment = 'dev'
+param appName = 'portal'
+param certificateSecretName = 'portal-dev-tls-cert'
+param tags = {
+  env: 'dev'
+  owner: 'web-team'
+}
+```
+
+```bicep
+// main.prod.bicepparam
+using './main.bicep'
+
+param location = 'westeurope'
+param environment = 'prod'
+param appName = 'portal'
+param certificateSecretName = 'portal-prod-tls-cert'
+param tags = {
+  env: 'prod'
+  owner: 'web-team'
+  costCenter: 'shared-platform'
+}
+```
+
+With that structure, template logic stays in `main.bicep` and modules, while environment selection stays in the command that chooses the `.bicepparam` file.
 
 Parameter files should answer:
 
@@ -469,6 +803,38 @@ Parameter files should answer:
 
 This section covers file roles, parameter usage, and the command flow used to validate and deploy the template set.
 
+### Scope model
+
+The entry file's [`targetScope`](https://learn.microsoft.com/azure/azure-resource-manager/bicep/deploy-to-resource-group#deployment-scopes) and the deployment command must align.
+
+Resource-group scope:
+
+```bicep
+targetScope = 'resourceGroup'
+```
+
+```bash
+az deployment group create \
+  --resource-group rg-acme-prod \
+  --template-file .\infra\main.bicep \
+  --parameters .\infra\main.prod.bicepparam
+```
+
+Subscription scope:
+
+```bicep
+targetScope = 'subscription'
+```
+
+```bash
+az deployment sub create \
+  --location westeurope \
+  --template-file .\infra\main.bicep \
+  --parameters .\infra\main.prod.bicepparam
+```
+
+The file scope controls which resource types and scope functions are valid inside that file.
+
 ### File responsibilities
 
 | File | Owns |
@@ -482,7 +848,7 @@ This section covers file roles, parameter usage, and the command flow used to va
 
 ### Azure CLI commands
 
-Transpile Bicep to ARM JSON:
+Transpile Bicep to ARM JSON with [`az bicep build`](https://learn.microsoft.com/azure/azure-resource-manager/bicep/bicep-cli#build):
 
 ```bash
 az bicep build \
@@ -490,14 +856,15 @@ az bicep build \
   --outfile .\infra\main.json
 ```
 
-Compile a `.bicepparam` file to JSON parameters:
+Compile a `.bicepparam` file to JSON parameters with [`az bicep build-params`](https://learn.microsoft.com/azure/azure-resource-manager/bicep/bicep-cli#build-params):
 
 ```bash
-bicep build-params .\infra\main.prod.bicepparam \
+az bicep build-params \
+  --file .\infra\main.prod.bicepparam \
   --outfile .\infra\main.prod.parameters.json
 ```
 
-Decompile ARM JSON back to Bicep:
+Decompile ARM JSON back to Bicep with [`az bicep decompile`](https://learn.microsoft.com/azure/azure-resource-manager/bicep/bicep-cli#decompile):
 
 ```bash
 az bicep decompile \
@@ -506,7 +873,7 @@ az bicep decompile \
 
 These commands inspect the generated ARM template without changing the source file layout.
 
-Validate or preview before deploying:
+Validate or preview before deploying with [`what-if`](https://learn.microsoft.com/azure/azure-resource-manager/templates/deploy-what-if):
 
 ```bash
 az bicep build --file .\infra\main.bicep
@@ -522,6 +889,13 @@ A common deployment rhythm is:
 2. run `what-if`
 3. inspect whether resources are created, updated, or replaced
 4. deploy only after the preview looks correct
+
+In that flow, the selected `.bicepparam` file is the environment switch. Changing
+
+- `.\infra\main.dev.bicepparam`
+- `.\infra\main.prod.bicepparam`
+
+changes the input set for the same `main.bicep` template without changing module code.
 
 This is especially useful when the deployment includes networking, identities, private endpoints, or shared platform resources.
 
@@ -567,6 +941,17 @@ Complete mode requires a tightly controlled deployment scope.
 
 This section groups the operational checks that keep the template set consistent during review and later changes.
 
+### Common reading path
+
+When reading an unfamiliar Bicep deployment:
+
+1. start at `main.bicep`
+2. identify top-level `param` inputs
+3. identify called modules and the values passed into each `params` block
+4. inspect module `output` values that feed later modules
+5. inspect the selected `.bicepparam` file for environment-specific inputs
+6. inspect the deployment command to confirm scope and chosen parameter file
+
 ### Naming and conventions
 
 Centralize these early:
@@ -579,6 +964,8 @@ Centralize these early:
 
 The goal is predictability.
 
+Examples in this file rely on Azure naming constraints. The Key Vault example uses `take(replace('${prefix}-kv', '-', ''), 24)` because Key Vault names have a restricted character set and length limit.
+
 ### Frequent failure modes
 
 - giant `main.bicep`
@@ -587,6 +974,16 @@ The goal is predictability.
 - outputs exposing too much internal detail
 - hidden dependencies on naming conventions instead of outputs
 - shared security resources mixed into app modules
+
+### Anti-patterns and cleaner forms
+
+| Anti-pattern | Cleaner form |
+|---|---|
+| one large entry file owns every resource | keep `main.bicep` on composition and move responsibilities into modules |
+| module outputs expose many internal details | expose only values another file consumes |
+| environment selection happens through booleans inside modules | keep environment input in `.bicepparam` files and pass explicit values |
+| downstream modules rebuild resource IDs from names | pass outputs from the producing module |
+| raw resource ID strings are split and reconstructed repeatedly | use `existing` resources or explicit outputs |
 
 ### Quick review checklist
 

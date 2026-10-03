@@ -3,6 +3,23 @@
 
 [FastAPI](https://fastapi.tiangolo.com/) is a Python framework for building HTTP APIs with modern typing, async support, automatic validation, and OpenAPI documentation without extensive framework ceremony. It is commonly used for small and medium services that need clear request and response models, dependency injection, and a direct path to database access.
 
+## Quick mental model
+
+| Layer | Main responsibility | Typical file |
+| --- | --- | --- |
+| FastAPI route | HTTP path, status, request and response shape | `app/routes/users.py` |
+| Pydantic schema | validated input and output DTOs | `app/schemas.py` |
+| dependency | shared runtime objects such as DB session or service | `app/deps.py` |
+| service | application logic beyond trivial CRUD | `app/services.py` or route-local class |
+| SQLAlchemy model | database table mapping | `app/models.py` |
+| DB setup | engine, sessionmaker, and settings wiring | `app/db.py` |
+
+The normal request path is:
+
+```text
+HTTP request -> route -> DTO validation -> dependency/service -> ORM model -> database
+```
+
 This page shows a minimal but realistic setup using:
 
 - **FastAPI** for the web API
@@ -35,7 +52,9 @@ A minimal layout might be:
 
 ```text
 fastapi-sample/
+├─ .venv/
 ├─ pyproject.toml
+├─ uv.lock
 ├─ app/
 │  ├─ main.py
 │  ├─ db.py
@@ -110,6 +129,12 @@ settings = Settings()
 ```
 
 Then use `settings.database_url` when creating the engine.
+
+One consistent split is:
+
+- `app/db.py` owns `Settings`, `engine`, and `SessionLocal`
+- `app/deps.py` owns `get_db()`
+- routes and services depend on those exported helpers instead of recreating engine configuration
 
 ## Data modeling and mapping
 
@@ -279,7 +304,6 @@ Example database dependency:
 
 ```python
 from collections.abc import AsyncIterator
-from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 async def get_db() -> AsyncIterator[AsyncSession]:
@@ -369,18 +393,23 @@ This section combines the earlier pieces into one small runnable example.
 
 ### Minimal complete example
 
-The example below keeps the application in one file to show the full request flow in a compact form.
+The example below keeps the application in one file to show the full request flow in a compact form. Save it as `app/main.py`, so the later `uvicorn app.main:app` command matches the file layout.
 
 ```python
 from collections.abc import AsyncIterator
 from fastapi import Depends, FastAPI, APIRouter
 from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import String, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-DATABASE_URL = "postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb"
-engine = create_async_engine(DATABASE_URL, echo=False)
+class Settings(BaseSettings):
+    database_url: str = "postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb"
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+settings = Settings()
+engine = create_async_engine(settings.database_url, echo=False)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
 class Base(DeclarativeBase):
@@ -622,7 +651,7 @@ def get_user(user_id: int, session: Session = Depends(get_session)) -> User:
     return user
 ```
 
-Run it with:
+Save that example as `app/main.py`, then run it with:
 
 ```bash
 uv run uvicorn app.main:app --reload

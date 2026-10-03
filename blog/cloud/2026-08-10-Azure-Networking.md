@@ -7,6 +7,35 @@ Azure networking building blocks and connectivity patterns across services such 
 
 At the center of [Azure networking](https://learn.microsoft.com/azure/networking/fundamentals/networking-overview) is the [Virtual Network (VNet)](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview), or VNet. It acts as the private network boundary for Azure resources and provides control over addressing, segmentation, routing, and connectivity.
 
+### Quick mental model
+
+| Concept | Meaning | Typical rule |
+|---|---|---|
+| VNet | private network boundary in Azure | start with one address plan and split traffic by subnet and route table |
+| subnet | address segment inside a VNet | use separate subnets for workloads, ingress, private endpoints, and shared infrastructure roles |
+| route table | next-hop decision for subnet traffic | check the route table first when a path is unclear |
+| NAT Gateway | outbound-only internet path for subnet resources | use when private workloads need scalable outbound internet access |
+| service endpoint | secure backbone path to supported PaaS while the service stays public | use when the service does not need a private IP in the VNet |
+| private endpoint | private IP for a service inside your VNet | use when the service must be reached through private addressing |
+| VNet gateway | hybrid or gateway-based transit boundary | use for VPN, ExpressRoute, and some VNet-to-VNet patterns |
+| Route Server | dynamic BGP exchange with NVAs | use when manual UDR maintenance becomes heavy |
+| NSG | subnet or NIC-level L3/L4 filter | use as the default traffic control closest to the workload |
+| Azure Firewall | centralized managed inspection and egress/inbound control | use when routing and filtering must be centralized |
+
+### Packet path in one view
+
+For most troubleshooting, read the path in this order:
+
+1. source NIC and source subnet
+2. source NSG or NIC-level filtering
+3. source subnet route table
+4. next hop such as local route, internet, virtual appliance, VNet gateway, or private endpoint path
+5. destination subnet and return path
+6. destination NSG or service-side filtering
+7. DNS name resolution when hostnames are involved
+
+That order keeps routing, filtering, and name resolution as separate checks.
+
 ### Azure Virtual Network (VNET)
 
 [Azure Virtual Network](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview) is the foundational private network in Azure. It allows definition of an address space and organization of workloads into isolated segments while still enabling controlled communication between resources.
@@ -18,6 +47,12 @@ At the center of [Azure networking](https://learn.microsoft.com/azure/networking
 #### CIDR and subnets
 
 CIDR-based address planning in [Azure Virtual Network](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview) defines the IP range of the VNet. That address space is then divided into [subnets](https://learn.microsoft.com/azure/virtual-network/virtual-network-manage-subnet), which help separate workloads, apply policies, and attach networking features such as NSGs, route tables, or NAT Gateway.
+
+Practical rule:
+
+- keep workload subnets separate from ingress or gateway subnets
+- keep private endpoints in clearly planned address space
+- keep delegated subnets reserved for the Azure service that requires them
 
 #### VNet peering
 
@@ -78,7 +113,7 @@ A [User Defined Route](https://learn.microsoft.com/azure/virtual-network/virtual
 
 [Forced tunneling](https://learn.microsoft.com/azure/virtual-network/virtual-networks-udr-overview) sends outbound traffic to a specific next hop, such as on-premises or a security appliance, instead of allowing direct internet egress. It is used for centralized inspection or compliance-driven traffic control.
 
-### Azure NAT Gateway NAT Gateway (Virtual NAT) -- Virtual Network NAT
+### Azure NAT Gateway
 
 [Azure NAT Gateway](https://learn.microsoft.com/azure/nat-gateway/nat-overview) provides scalable outbound internet connectivity for resources in a subnet. It is associated with a subnet and is focused on outbound traffic rather than inbound publishing.
 
@@ -90,6 +125,20 @@ flowchart LR
     Subnet[Private subnet workloads] --> Nat[Azure NAT Gateway]
     Nat --> Internet[Internet]
 ```
+
+### NAT Gateway vs service endpoints vs private endpoints
+
+These are different tools:
+
+- **NAT Gateway**: private subnet to public internet for outbound access
+- **service endpoint**: secure backbone access to supported Azure PaaS services while those services still use public endpoints
+- **private endpoint**: private IP-based access to a service from inside the VNet
+
+Practical reading rule:
+
+- if the destination is a supported Azure PaaS service and private IPs are not required, check service endpoints
+- if the destination must resolve and connect privately inside the VNet, check private endpoints
+- if the destination is the public internet, NAT Gateway is the usual outbound answer
 
 ### Connectivity to PaaS services
 
@@ -118,6 +167,22 @@ flowchart LR
     Dns --> Pe[Private Endpoint IP]
     Pe --> Paas[Azure PaaS service]
 ```
+
+### Service endpoints vs private endpoints vs delegation
+
+These patterns solve different problems:
+
+| Pattern | Practical fit |
+|---|---|
+| service endpoint | secure access to supported Azure PaaS services over Azure backbone while the service still keeps its public endpoint |
+| private endpoint | private IP-based access to a specific service instance from the consumer VNet |
+| subnet delegation | allow an Azure service to manage resources inside a subnet |
+
+Practical rule:
+
+- use **service endpoints** when network restriction to selected VNets/subnets is enough
+- use **private endpoints** when the service must appear on a private IP path
+- use **delegation** only when the Azure service requires control over the subnet itself
 
 ### Azure Route Server (ARS)
 
@@ -204,6 +269,16 @@ A [Local Network Gateway](https://learn.microsoft.com/azure/vpn-gateway/tutorial
 
 For [Private Endpoint DNS integration](https://learn.microsoft.com/azure/private-link/private-endpoint-dns), DNS design is especially important because the service should resolve to the private IP rather than the public endpoint. Without correct DNS design, traffic may still try to reach the public address and bypass the intended private path.
 
+### Practical DNS boundary
+
+Keep these DNS roles separate:
+
+- **Azure Public DNS**: internet-facing names
+- **Azure Private DNS Zones**: internal names inside linked VNets
+- **Private Endpoint DNS**: mapping a service name to the endpoint's private IP
+
+When routing looks correct but the hostname still fails, DNS is often the missing layer rather than the network path itself.
+
 ### Network Virtual Appliance (NVA)
 
 A [Network Virtual Appliance](https://learn.microsoft.com/azure/architecture/reference-architectures/hybrid-networking/hub-spoke#network-virtual-appliances) is a vendor virtual appliance running in an Azure VM. It is used for firewalling, routing, inspection, or proxy scenarios where built-in Azure services are not the only requirement.
@@ -211,7 +286,7 @@ A [Network Virtual Appliance](https://learn.microsoft.com/azure/architecture/ref
 - Usually a vendor virtual appliance running in an Azure VM
 - Common uses: firewall, routing, inspection, proxy
 
-### Azure Virual WAN (Hub)
+### Azure Virtual WAN (Hub)
 
 [Azure Virtual WAN](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-about) is an Azure-managed WAN architecture designed for large-scale connectivity. It brings together branch, user, and VNet connectivity into a managed hub-based model.
 
@@ -228,6 +303,22 @@ The [Virtual Hub](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-abou
 #### Hub-to-hub routing
 
 [Hub-to-hub routing](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-about) allows geographically distributed environments to communicate through Azure-managed transit. This supports connectivity across regions.
+
+### Peering vs gateway transit vs Virtual WAN
+
+These patterns solve different connectivity problems:
+
+| Pattern | Practical fit |
+|---|---|
+| VNet peering | a small number of direct VNet-to-VNet connections |
+| gateway transit | spokes using a hub VPN or ExpressRoute gateway |
+| Virtual WAN | many branches, VNets, users, and large-scale managed transit |
+
+Practical rule:
+
+- use **peering** for a few direct VNet relationships
+- use **gateway transit** when spokes should share the hub gateway
+- use **Virtual WAN** when the topology becomes a larger managed transit network
 
 ### Azure Bastion
 
@@ -288,6 +379,25 @@ Different Azure platform services such as [App Service](https://learn.microsoft.
 
 Azure offers several [traffic distribution services](https://learn.microsoft.com/azure/architecture/guide/technology-choices/load-balancing-overview). Selection depends on protocol layer, scope, and feature set. Some services work at Layer 4, some at Layer 7, and some operate globally through DNS.
 
+### Practical entry-service choice
+
+Use the services in this part for different reasons:
+
+| Need | Common choice |
+|---|---|
+| TCP or UDP load balancing inside a region | Azure Load Balancer |
+| HTTP or HTTPS app routing with WAF and TLS termination | Application Gateway |
+| DNS-based global endpoint selection and failover | Traffic Manager |
+| global Layer 7 reverse proxy with acceleration and WAF | Front Door |
+| static or cacheable content acceleration | CDN |
+
+Practical rule:
+
+- start with **Application Gateway** for regional web apps that need Layer 7 routing
+- start with **Load Balancer** for Layer 4 transport scenarios
+- add **Traffic Manager** when DNS-based multi-region distribution is enough
+- add **Front Door** when the app needs a global web entry point and edge acceleration
+
 ### Azure Load Balancer (LB)
 
 [Azure Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview) is a Layer 4 service for TCP and UDP traffic. It does not understand HTTP or HTTPS content, but it is efficient and widely used for distributing traffic across backend instances.
@@ -308,7 +418,7 @@ An [Internal Load Balancer](https://learn.microsoft.com/azure/load-balancer/load
 
 [Load balancing rules](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview) define how frontend traffic is mapped to backend pools and ports. They are the core configuration element that determines how traffic is distributed.
 
-### Azure Application Gatway
+### Azure Application Gateway
 
 [Azure Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) is a Layer 7 load balancer for web traffic. It understands HTTP and HTTPS and adds application-aware features such as TLS termination and web application firewall capabilities.
 
@@ -433,7 +543,7 @@ The [public IP on Azure Firewall](https://learn.microsoft.com/azure/firewall/ove
 
 The [private IP on Azure Firewall](https://learn.microsoft.com/azure/firewall/overview) is used for outbound traffic from internal workloads. This supports centralized egress control inside the Azure network.
 
-### NSG - Network Secury Group
+### NSG - Network Security Group
 
 A [Network Security Group](https://learn.microsoft.com/azure/virtual-network/network-security-groups-overview) is a Layer 3/4 ACL-style filtering mechanism in Azure. It is a control for restricting traffic at subnet or NIC level.
 
@@ -453,6 +563,25 @@ A [Network Security Group](https://learn.microsoft.com/azure/virtual-network/net
 #### Application Security Groups (ASGs)
 
 [Application Security Groups](https://learn.microsoft.com/azure/virtual-network/application-security-groups) allow logical grouping of NICs or VMs and reference those groups in NSG rules. Rules are easier to read and maintain than when relying only on raw IP addresses.
+
+### Security boundary in one view
+
+These controls operate at different layers:
+
+| Control | Main layer |
+|---|---|
+| NSG | subnet or NIC boundary |
+| ASG | logical grouping used by NSG rules |
+| Azure Firewall | centralized network and application filtering boundary |
+| Application Gateway WAF | Layer 7 HTTP/HTTPS boundary |
+| Bastion | administrative access boundary |
+
+Practical rule:
+
+- start with **NSGs** for workload access control
+- use **Azure Firewall** when routing and filtering must be centralized
+- use **WAF** for HTTP/HTTPS application protection
+- use **Bastion** for management access without public RDP or SSH on VMs
 
 ### Azure Monitor / Networking -- Network Monitor
 
@@ -478,6 +607,18 @@ Monitoring and diagnostics are part of network operations. [Azure Network Watche
 #### NSG Flow logs
 
 [NSG Flow logs](https://learn.microsoft.com/azure/network-watcher/network-watcher-nsg-flow-logging-overview) record traffic decisions related to NSG processing. They are used for troubleshooting, auditing, and understanding how traffic is flowing through secured subnets.
+
+### Common troubleshooting path
+
+When a network path fails, a practical sequence is:
+
+1. resolve the hostname and confirm the expected IP
+2. check source subnet and route table
+3. check destination subnet and return path
+4. check NSGs on the subnet and NIC
+5. check whether the path expects NAT, peering, gateway transit, service endpoint, or private endpoint behavior
+6. check DNS zone links and private endpoint DNS records
+7. check Network Watcher, Connection Monitor, and NSG flow logs
 
 ## Appendix: AZ-700 Cheat Sheet
 
@@ -596,10 +737,10 @@ This [Azure CLI](https://learn.microsoft.com/cli/azure/) example creates:
 
 - one resource group
 - one VNet
-- one public subnet
+- one Application Gateway subnet
 - one private subnet
 - one public IP
-- one application gateway in the public subnet
+- one Application Gateway in the dedicated gateway subnet
 - one Linux VM in the private subnet
 
 This is a minimal sample. Additional components can include NSGs, route tables, Bastion, and more detailed address planning.
@@ -610,7 +751,7 @@ This is a minimal sample. Additional components can include NSGs, route tables, 
 RG=rg-net-demo
 LOCATION=westeurope
 VNET=vnet-demo
-PUB_SUBNET=subnet-public
+APPGW_SUBNET=subnet-appgw
 PRIV_SUBNET=subnet-private
 APPGW_PIP=pip-appgw-demo
 APPGW=appgw-demo
@@ -626,7 +767,7 @@ az group create \
   --location $LOCATION
 ```
 
-### Create VNet with one public and one private subnet
+### Create VNet with one application-gateway subnet and one private subnet
 
 ```bash
 az network vnet create \
@@ -634,7 +775,7 @@ az network vnet create \
   --name $VNET \
   --location $LOCATION \
   --address-prefix 10.10.0.0/16 \
-  --subnet-name $PUB_SUBNET \
+  --subnet-name $APPGW_SUBNET \
   --subnet-prefix 10.10.1.0/24
 ```
 
@@ -658,9 +799,9 @@ az network public-ip create \
   --allocation-method Static
 ```
 
-### Create an Application Gateway in the public subnet
+### Create an Application Gateway in the dedicated gateway subnet
 
-Application Gateway must be placed in its own dedicated subnet. For a minimal sample here, the public subnet is used for that gateway role.
+Application Gateway should be placed in its own dedicated subnet. This sample uses a dedicated gateway subnet for that role.
 
 ```bash
 az network application-gateway create \
@@ -668,7 +809,7 @@ az network application-gateway create \
   --name $APPGW \
   --location $LOCATION \
   --vnet-name $VNET \
-  --subnet $PUB_SUBNET \
+  --subnet $APPGW_SUBNET \
   --public-ip-address $APPGW_PIP \
   --sku Standard_v2 \
   --capacity 1
@@ -740,7 +881,8 @@ Typical direction:
 - Application Gateway is Layer 7 and is used for HTTP or HTTPS apps
 - Azure Load Balancer is Layer 4 for TCP or UDP workloads
 - Private VMs need a controlled access path such as Bastion, VPN, or a jump host
-- Gateway subnets and workload subnets are kept separate
+- gateway subnets and workload subnets are kept separate
+- service endpoints, private endpoints, and subnet delegation solve different PaaS connectivity problems
 
 ## Appendix: Two-column service table
 

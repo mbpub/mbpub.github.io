@@ -9,6 +9,30 @@ YAML represents three main data categories:
 - sequences = lists
 - scalars = strings, numbers, booleans, null
 
+## Quick mental model
+
+| Concept | Meaning | Practical rule |
+|---|---|---|
+| mapping | key/value structure | read it like an object or dictionary |
+| sequence | ordered list of items | each `-` starts one item at that indentation level |
+| scalar | single value | may be parsed as string, number, boolean, or null |
+| indentation | structure marker | same indentation means same parent level |
+| block style | multi-line indented form | use for most hand-written YAML |
+| flow style | inline `{}` or `[]` form | use only for short values |
+| block scalar | multi-line string with `|` or `>` | use for scripts, text blocks, or wrapped prose |
+| document separator | `---` between YAML documents | common when one file contains multiple resources |
+
+## Reading YAML structure in one view
+
+When reading YAML, ask these questions in order:
+
+1. is this line starting a mapping key, a list item, or a scalar value
+2. which lines are at the same indentation level
+3. which lines are nested under the current key or list item
+4. whether the current value is plain text, quoted text, or a block scalar
+
+That is the main reason YAML errors often come from indentation or from values that look like one type but are parsed as another.
+
 ## 1. Key-value pairs
 
 The most basic YAML structure is a mapping of keys to values. This is equivalent to an object in [JSON](https://www.json.org/json-en.html).
@@ -41,6 +65,23 @@ user:
 
 Use spaces, not tabs.
 
+### Same level vs nested level
+
+These two structures are different only because of indentation:
+
+```yaml
+user:
+ name: Alice
+ age: 30
+```
+
+```yaml
+user: Alice
+age: 30
+```
+
+In the first form, `name` and `age` belong to `user`. In the second form, `user` and `age` are separate top-level keys.
+
 ## 3. Lists
 
 Sequences are written with `-` items at the same indentation level.
@@ -61,6 +102,23 @@ users:
  - name: Bob
    age: 25
 ```
+
+### List item boundary
+
+Everything indented under one `-` belongs to that list item.
+
+```yaml
+users:
+ - name: Alice
+   age: 30
+   skills:
+    - yaml
+    - kubernetes
+ - name: Bob
+   age: 25
+```
+
+That means `skills` belongs only to the first list item above, not to the whole `users` list.
 
 ## 4. Nested structures
 
@@ -100,6 +158,18 @@ Quoted strings help when values contain:
 - leading/trailing spaces
 - special characters
 - words that might be interpreted as booleans/null
+
+### Single quotes vs double quotes
+
+Both forms create strings, but they behave differently:
+
+- **single quotes** keep most characters more literally
+- **double quotes** allow escape sequences such as `\n`
+
+```yaml
+single: 'C:\temp\file.txt'
+double: "line one\nline two"
+```
 
 ## 6. Numbers, booleans, null
 
@@ -195,6 +265,22 @@ Short mappings and sequences can be written in flow style. This is valid YAML. B
 user: { name: Alice, age: 30 }
 colors: [red, green, blue]
 ```
+
+### Block style vs flow style
+
+These forms represent the same data:
+
+```yaml
+user:
+ name: Alice
+ age: 30
+```
+
+```yaml
+user: { name: Alice, age: 30 }
+```
+
+Block style is usually easier to review and extend. Flow style is mainly useful when the value is short and self-contained.
 
 ## 10. Multiple documents
 
@@ -395,6 +481,32 @@ May be parsed unexpectedly. Safer:
 status: "on"
 ```
 
+### Misaligned list indentation
+Bad:
+```yaml
+items:
+ - one
+  - two
+```
+
+Valid:
+```yaml
+items:
+ - one
+ - two
+```
+
+### Treating a block string as nested YAML
+This is a string:
+
+```yaml
+script: |
+ echo hello
+ echo world
+```
+
+The lines under `script` are string content, not nested keys.
+
 ## 14. Example config
 
 This example combines mappings, nested mappings, and sequences in a typical application configuration layout.
@@ -446,6 +558,17 @@ These rules reduce parsing errors and improve maintainability in configuration f
 - keep nesting shallow when possible
 - use `|` for scripts/certificates
 - validate YAML with a linter if it matters, for example with [yamllint](https://yamllint.readthedocs.io/)
+
+## Common reading path
+
+When reading an unfamiliar YAML file:
+
+1. identify whether the top level is a mapping, a sequence, or multiple documents
+2. identify the current indentation level and parent key
+3. identify where each list item starts and ends
+4. identify which values are plain scalars, quoted strings, or block scalars
+5. identify any values that should stay strings even if they look numeric or boolean
+6. identify whether a tool such as Kubernetes, Kustomize, or CI config gives special meaning to particular keys
 
 ## Appendix: YAML cheat sheet
 

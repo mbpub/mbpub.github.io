@@ -5,6 +5,18 @@ A [MongoDB](https://www.mongodb.com/docs/) collection can be exported and import
 
 This pattern keeps the transfer format close to the database wire format and avoids the extra CPU and payload size of JSON serialization.
 
+The examples in this post describe a **custom HTTP BSON transfer format** for one application, not the archive format used by `mongodump` and `mongorestore`. The flow is:
+
+- server exports one collection as a stream of concatenated BSON documents
+- client saves or forwards that stream
+- server restores by reading the same concatenated BSON document stream back
+
+The code examples below use one consistent sample path:
+
+- `scopeId = "sample-scope"`
+- `collectionName = "SampleCollection"`
+- response file name `SampleCollection-page-2.bson`
+
 ## Binary BSON and JSON
 
 MongoDB stores documents as [BSON](https://bsonspec.org/). A dump endpoint that reads `RawBsonDocument` values and writes their raw BSON bytes to the response avoids these extra steps:
@@ -25,6 +37,16 @@ A controller can expose four endpoints. The HTTP API shape follows normal [ASP.N
 - `POST /api/data/restore-collection-index` for index metadata import
 
 The data path below focuses only on the binary BSON dump and restore flow.
+
+## Transfer contract in one view
+
+The dump and restore examples rely on one simple binary contract:
+
+```text
+[ bson document 1 ][ bson document 2 ][ bson document 3 ] ...
+```
+
+Each BSON document already contains its own 4-byte length prefix, so the restore side can read one document at a time from the continuous stream without an extra envelope format.
 
 ## Dump
 
@@ -116,6 +138,8 @@ The export service reads `RawBsonDocument` values from MongoDB and writes each d
 ```csharp
 using MongoDB.Bson;
 using MongoDB.Driver;
+
+public const string CollectionFileContentType = "application/octet-stream";
 
 public sealed class MongoCollectionTransferService : IDataExportService
 {
@@ -219,6 +243,8 @@ $$
 
 Each BSON document begins with a 32-bit little-endian length field, as defined by the [BSON specification](https://bsonspec.org/spec.html). That header makes the stream self-delimiting. The restore side can read 4 bytes, determine the document length, then read exactly the remaining bytes for that document.
 
+The important contract is that the dump side and restore side both work with the same raw concatenated BSON stream. There is no JSON document envelope and no MongoDB CLI archive header.
+
 ## Restore
 
 Restoring MongoDB data fast with minimal memory.
@@ -267,6 +293,8 @@ public sealed class DataRestoreController : ControllerBase
     }
 }
 ```
+
+That means the restore endpoint expects exactly the same binary body shape that the dump endpoint emits.
 
 ### Reading BSON documents from the request stream
 
@@ -484,9 +512,9 @@ await stream.CopyToAsync(file);
 If the client wants to read documents instead of saving the stream, it can deserialize BSON documents one after another until the stream ends.
 
 ```csharp
+using System.Buffers.Binary;
 using System.Text;
 using MongoDB.Bson;
-using MongoDB.Bson.Serialization;
 
 using var client = new HttpClient();
 client.DefaultRequestHeaders.Add("x-api-key", "token:...");
@@ -509,12 +537,24 @@ using var response = await client.PostAsync("https://example-host/api/data/dump-
 response.EnsureSuccessStatusCode();
 
 using var stream = await response.Content.ReadAsStreamAsync();
+var lengthBuffer = new byte[4];
 
 try
 {
     while (true)
     {
-        var document = BsonSerializer.Deserialize<BsonDocument>(stream);
+        await stream.ReadExactlyAsync(lengthBuffer, 0, 4);
+        var length = BinaryPrimitives.ReadInt32LittleEndian(lengthBuffer);
+        if (length < 5)
+        {
+            throw new InvalidDataException($"Invalid BSON document length: {length}.");
+        }
+
+        var documentBytes = new byte[length];
+        Array.Copy(lengthBuffer, 0, documentBytes, 0, 4);
+        await stream.ReadExactlyAsync(documentBytes, 4, length - 4);
+
+        var document = new RawBsonDocument(documentBytes);
         Console.WriteLine(document.ToJson());
     }
 }
@@ -540,7 +580,7 @@ client.DefaultRequestHeaders.Add("x-batch-size", "1000");
 
 await using var file = File.OpenRead("SampleCollection-page-2.bson");
 using var content = new StreamContent(file);
-content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+content.Headers.ContentType = new MediaTypeHeaderValue(CollectionFileContentType);
 
 using var response = await client.PostAsync("https://example-host/api/data/restore-collection", content);
 response.EnsureSuccessStatusCode();
@@ -557,6 +597,17 @@ Collection data is only one part of a full transfer. Index definitions can be ha
 - `restore-collection-index`
 
 The binary document stream contains document payload only, while index metadata is transferred through a separate request and recreated after the data load.
+
+## Common reading path
+
+When reading this design:
+
+1. identify the dump request contract: scope, collection, and optional filter
+2. identify the binary response contract: concatenated BSON documents only
+3. identify the restore request contract: same binary stream plus control headers
+4. identify the per-document read loop based on the BSON length prefix
+5. identify the batch insert boundary and why cloned bytes are needed before `InsertManyAsync`
+6. identify that index metadata is transferred separately from document payload
 
 ## Summary
 

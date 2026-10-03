@@ -8,6 +8,13 @@
 
 This pattern is useful when the runtime is hosted as a regular ASP.NET Core application and MongoDB is available as the durable store.
 
+The code examples below follow one consistent sample flow:
+
+- `POST /api/runtime/tasks/run-calculation` starts one calculation task
+- the input body is stored as raw JSON in MongoDB
+- the background executor deserializes that JSON into one typed request object
+- the final result is written back as JSON into the same task document
+
 ## Runtime contract and state
 
 Modeling durable functions as a HTTP server runtime.
@@ -30,6 +37,8 @@ A minimal state model looks like this:
 ```csharp
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+
+public const string RuntimeTasksCollectionName = "runtimeTasks";
 
 public enum TaskRunStatus
 {
@@ -70,6 +79,8 @@ This document contains the durable state needed for polling:
 - final output
 - timestamps
 - worker instance ownership
+
+The input and output are stored as JSON strings so the runtime contract stays generic, while individual task handlers can still deserialize typed payloads when they execute.
 
 ### Start and poll endpoints
 
@@ -156,7 +167,7 @@ public sealed class MongoTaskQueue : ITaskQueue
         IBackgroundTaskRunner runner,
         IWorkerInstanceIdProvider workerInstanceIdProvider)
     {
-        this.collection = database.GetCollection<RuntimeTaskDocument>("runtimeTasks");
+        this.collection = database.GetCollection<RuntimeTaskDocument>(RuntimeTasksCollectionName);
         this.runner = runner;
         this.workerInstanceId = workerInstanceIdProvider.Current;
     }
@@ -210,7 +221,11 @@ public sealed class MongoTaskQueue : ITaskQueue
 
     public async Task<RuntimeTaskDocument?> GetAsync(string id, CancellationToken cancellationToken = default)
     {
-        var objectId = ObjectId.Parse(id);
+        if (!ObjectId.TryParse(id, out var objectId))
+        {
+            return null;
+        }
+
         return await this.collection.Find(x => x.Id == objectId).FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -220,7 +235,11 @@ public sealed class MongoTaskQueue : ITaskQueue
         string output,
         CancellationToken cancellationToken = default)
     {
-        var objectId = ObjectId.Parse(id);
+        if (!ObjectId.TryParse(id, out var objectId))
+        {
+            return false;
+        }
+
         var update = Builders<RuntimeTaskDocument>.Update
             .Set(x => x.Status, status)
             .Set(x => x.Output, output)
@@ -240,6 +259,13 @@ public sealed record EnqueueResult
     public string Id { get; init; } = string.Empty;
 }
 ```
+
+The important contract is:
+
+- MongoDB stores one generic runtime document
+- `TaskName` decides which handler runs
+- `Input` and `Output` stay as JSON strings at the runtime boundary
+- task-specific code owns typed deserialization inside the executor
 
 ### Durable state in this pattern
 
@@ -417,6 +443,58 @@ public sealed record TaskExecutionContext
 }
 ```
 
+### One coherent task contract
+
+The runtime becomes easier to follow when one concrete task shape stays consistent across the start request, executor, MongoDB state, and final poll response.
+
+For example, `run-calculation` can use one typed request and one typed result:
+
+```csharp
+public sealed record RunCalculationRequest(
+    string StudyId,
+    string InputPath);
+
+public sealed record RunCalculationResult(
+    string StudyId,
+    string OutputPath,
+    int ProcessedItems,
+    string Status);
+```
+
+The runtime still stores raw JSON, but the executor can deserialize to the typed contract for that one task name.
+
+```csharp
+using System.Text.Json;
+
+public sealed class TaskExecutor : ITaskExecutor
+{
+    public Task<string> ExecuteAsync(string taskName, string input, string? taskCategory)
+    {
+        return taskName switch
+        {
+            "run-calculation" => this.ExecuteCalculationAsync(input, taskCategory),
+            _ => throw new InvalidOperationException($"Unknown task '{taskName}'.")
+        };
+    }
+
+    private Task<string> ExecuteCalculationAsync(string input, string? taskCategory)
+    {
+        var request = JsonSerializer.Deserialize<RunCalculationRequest>(input)
+            ?? throw new InvalidOperationException("Input payload is missing or invalid.");
+
+        var result = new RunCalculationResult(
+            StudyId: request.StudyId,
+            OutputPath: $"output/{request.StudyId}.json",
+            ProcessedItems: 42,
+            Status: $"Completed in category '{taskCategory ?? "default"}'");
+
+        return Task.FromResult(JsonSerializer.Serialize(result));
+    }
+}
+```
+
+That keeps the runtime generic without making every task payload untyped all the way through the implementation.
+
 ## Operations and performance
 
 The durable function runtime must be performant to handle function execution state look up, in any machine node, in the case of horizontal scaling of the runtime.
@@ -557,6 +635,17 @@ These indexes support:
 - heartbeat updates by worker instance and status
 - cleanup by last update time
 - operational inspection by task name and creation time
+
+## Common reading path
+
+When reading this runtime design:
+
+1. identify the durable HTTP contract: start endpoint and poll endpoint
+2. identify the MongoDB task document that stores both queue state and durable state
+3. identify the handoff point where `InsertOneAsync` succeeds before background execution starts
+4. identify the typed task contract used by one concrete executor path such as `run-calculation`
+5. identify the final status update that writes `Success` or `Failure` plus JSON output back into the same document
+6. identify the operational helpers: heartbeat, cleanup, and indexes
 
 ### Notes on payload handling
 

@@ -4,6 +4,17 @@
 
 [`uv`](https://docs.astral.sh/uv/) is a fast Python package and environment manager that can cover several jobs that used to be split across `pip`, `venv`, `pip-tools`, and sometimes even Python installation helpers. For small and medium projects it provides a compact workflow for installing Python, creating isolated environments, managing dependencies, and running project commands.
 
+## Quick mental model
+
+| `uv` command area | Main purpose | Typical use |
+| --- | --- | --- |
+| `uv python ...` | manage Python interpreters | install or pin Python 3.12 for the project |
+| `uv init` | create the project metadata | start a new `pyproject.toml`-based project |
+| `uv add ...` | declare dependencies | add FastAPI, Ruff, mypy, or pytest |
+| `uv sync` | materialize the environment from project files | create or update `.venv` to match `pyproject.toml` and `uv.lock` |
+| `uv run ...` | run commands inside the project environment | start Uvicorn, run Ruff, or run tests |
+| `uv venv` | create a virtual environment explicitly | useful when the environment should exist before later steps |
+
 This page shows a `uv` setup for a small Python web project, including:
 
 - installing `uv`
@@ -84,7 +95,8 @@ uv init
 uv python install 3.12
 uv python pin 3.12
 uv venv
-uv add fastapi uvicorn gunicorn ruff mypy
+uv add fastapi pydantic-settings uvicorn
+uv add --dev ruff mypy pytest
 ```
 
 That creates:
@@ -93,6 +105,12 @@ That creates:
 - a local virtual environment in `.venv`
 - dependencies managed by `uv`
 - a pinned Python version for the folder
+
+If the project should run under [Gunicorn](https://gunicorn.org/) in Linux deployments, add it explicitly:
+
+```bash
+uv add gunicorn
+```
 
 Run commands inside the environment with:
 
@@ -116,13 +134,14 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115.0",
+  "pydantic-settings>=2.6.0",
   "uvicorn>=0.32.0",
 ]
 
 [dependency-groups]
 dev = [
-  "gunicorn>=23.0.0",
   "mypy>=1.13.0",
+  "pytest>=8.3.0",
   "ruff>=0.7.0",
 ]
 
@@ -144,6 +163,14 @@ Important parts:
 - `dependencies` are installed for normal runtime use
 - `[dependency-groups]` can separate development tools from runtime packages
 - `[tool.*]` sections configure linters, formatters, and type checkers
+
+After dependency changes, `uv` also maintains a lock file:
+
+```bash
+uv lock
+```
+
+That produces `uv.lock`, which makes later environment recreation and container builds more reproducible.
 
 Add a runtime dependency:
 
@@ -196,6 +223,7 @@ hello-uv/
 ├─ .python-version
 ├─ .venv/
 ├─ pyproject.toml
+├─ uv.lock
 ├─ Dockerfile
 ├─ .vscode/
 │  ├─ settings.json
@@ -213,8 +241,11 @@ Example `app/main.py`:
 
 ```python
 from fastapi import FastAPI
+
 from app.api import router
-app = FastAPI(title="hello-uv")
+from app.settings import settings
+
+app = FastAPI(title=settings.app_name)
 app.include_router(router)
 ```
 
@@ -234,9 +265,12 @@ Example `app/settings.py`:
 ```python
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     app_name: str = "hello-uv"
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+
 settings = Settings()
 ```
 
@@ -283,15 +317,15 @@ A small [Docker](https://www.docker.com/) file for a Python project managed with
 ```dockerfile
 FROM python:3.12-slim
 WORKDIR /app
-COPY pyproject.toml ./
-RUN pip install --no-cache-dir uv && uv sync --no-dev
+COPY pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir uv && uv sync --frozen --no-dev --no-install-project
 COPY app ./app
 CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
 This is intentionally minimal.
 
-If the container should run [Gunicorn](https://gunicorn.org/) with Uvicorn workers instead, the command can look like this:
+If the container should run [Gunicorn](https://gunicorn.org/) with Uvicorn workers instead, ensure `gunicorn` is installed in the synced environment first, then the command can look like this:
 
 ```dockerfile
 CMD ["uv", "run", "gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-w", "2", "-b", "0.0.0.0:8000"]
@@ -301,7 +335,7 @@ That pattern is common when the container itself is responsible for running mult
 
 For larger projects, common additions are:
 
-- copy a lock file too
+- copy more source files in cache-friendly layers
 - use Docker layer caching more carefully
 - possibly use a multi-stage build
 - run as a non-root user
@@ -429,8 +463,9 @@ uv python install 3.12
 uv python pin 3.12
 uv venv
 uv add fastapi pydantic-settings uvicorn
-uv add --dev gunicorn mypy ruff pytest
+uv add --dev mypy ruff pytest
 mkdir -p app tests
+uv lock
 ```
 
 Create `app/main.py`:

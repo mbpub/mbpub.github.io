@@ -18,6 +18,24 @@ Typical tokens involved:
 - **Access token**: used to call APIs
 - **Refresh token**: optionally used to get new access tokens without forcing the user to sign in again
 
+### Client types in one view
+
+| Client type | Typical OAuth/OIDC pattern | Secret handling |
+|---|---|---|
+| server-side web app | authorization code flow, often with PKCE | client secret can stay on the backend |
+| browser SPA | authorization code flow with PKCE | no backend client secret in browser code |
+| backend API | token validation, not interactive login redirects | validates access tokens instead of starting login |
+
+This page focuses on a **server-side web app** that redirects the browser, handles the callback on the backend, and creates its own local session after login.
+
+### Token roles in one view
+
+| Token | Main role | Typical web-app treatment |
+|---|---|---|
+| ID token | identity claims for the signed-in user | validate it and use claims to build the login session |
+| access token | authorization to call a downstream API | keep it only if the app needs to call another API |
+| refresh token | obtain new tokens without interactive login | store server-side and use only when needed |
+
 ### Authorization code flow for web apps
 
 A simplified sequence looks like this:
@@ -97,6 +115,12 @@ Rules:
 - with `S256`, the `code_challenge` is the Base64URL-encoded SHA-256 hash of the verifier
 - the original verifier is sent later to the token endpoint
 
+PKCE does not replace `state` or `nonce`.
+
+- `state` binds the callback to the login request
+- `nonce` binds the ID token to the login request
+- PKCE binds the authorization code to the client that started the flow
+
 Example values often used in documentation:
 
 - `code_verifier`:
@@ -126,6 +150,8 @@ client_id=web-client&
 code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
 ```
 
+Some providers and client types also require client authentication at the token endpoint, for example with a client secret. That depends on whether the application is treated as a confidential client or a public client.
+
 ## Python implementation
 
 ### Python example
@@ -142,6 +168,7 @@ import base64
 import hashlib
 import json
 import secrets
+import time
 from urllib.parse import urlencode
 
 import requests
@@ -239,19 +266,28 @@ def callback():
     if id_token_claims.get("nonce") != session.get("nonce"):
         return {"error": "invalid_nonce"}, 400
 
+    session["user"] = {
+        "sub": id_token_claims.get("sub"),
+        "iss": id_token_claims.get("iss"),
+        "aud": id_token_claims.get("aud"),
+        "email": id_token_claims.get("email"),
+        "name": id_token_claims.get("name"),
+    }
+    session["access_token"] = tokens.get("access_token")
+    session["access_token_expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
+    if "refresh_token" in tokens:
+        session["refresh_token"] = tokens["refresh_token"]
+
     return {
-        "access_token": tokens.get("access_token"),
-        "id_token_claims": {
-            "sub": id_token_claims.get("sub"),
-            "iss": id_token_claims.get("iss"),
-            "aud": id_token_claims.get("aud"),
-            "email": id_token_claims.get("email"),
-            "name": id_token_claims.get("name"),
-        },
+        "user": session["user"],
+        "has_access_token": bool(tokens.get("access_token")),
+        "has_refresh_token": bool(tokens.get("refresh_token")),
     }
 ```
 
 In production, the app should also validate the ID token signature, issuer, audience, and expiration instead of only decoding the payload.
+
+The example keeps tokens in the server session instead of returning the raw access token in the response body. That matches the server-side web-app pattern more closely.
 
 ### Token validation with JWKS in Python
 
@@ -296,6 +332,15 @@ This validation step typically checks:
 - `nonce` against the original login request when used
 
 In a real application, the JWKS URL is usually read from `jwks_uri` in the discovery document instead of being hardcoded.
+
+### When access tokens matter in a web app
+
+In a server-side web app, the ID token and access token have different jobs:
+
+- use the **ID token** to establish who the user is
+- use the **access token** only when the app must call another protected API
+
+If the application only needs sign-in and a local session, the access token may not be used again after login. If the application calls a downstream API such as Graph or a custom backend, the access token is the relevant token for that API call.
 
 ## Tokens and session lifecycle
 
@@ -511,6 +556,7 @@ For a web app using OIDC, common checks include:
 - validate issuer `iss`
 - validate audience `aud`
 - validate token expiration `exp`
+- keep token roles separate: ID token for sign-in state, access token for downstream APIs
 - use HTTPS for all redirects and token exchanges
 
 ## Summary

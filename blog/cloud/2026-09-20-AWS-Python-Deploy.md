@@ -6,6 +6,34 @@ A Python web application can be deployed to AWS in several ways depending on how
 
 This post uses a FastAPI example that is managed with `uv`, packaged with Docker, and prepared for AWS deployment. The focus here is the deployment shape rather than the application code.
 
+## Quick mental model
+
+| Concept | Meaning | Typical rule |
+|---|---|---|
+| source deployment | application source uploaded to the platform | use when the service builds and runs the app directly from source |
+| image deployment | container image deployed from a registry | use when the same packaged runtime should move across services |
+| ECR | image registry for Docker artifacts | use as the common image source for App Runner and ECS |
+| runtime service | AWS service that actually runs the app | choose based on how much control over scaling, networking, and infrastructure is needed |
+| platform role | IAM role the platform uses for image pull or infrastructure actions | keep separate from the application's own AWS permissions |
+| application role | IAM role the running app uses for AWS API access | grant only the runtime permissions the app code needs |
+
+### Deployment path in one view
+
+The common container-first path is:
+
+1. build the Docker image locally or in CI
+2. push the image to ECR
+3. point App Runner or ECS at that image
+4. inject configuration and secrets at deploy time
+5. let the running service use its own IAM role for AWS access
+
+That separates:
+
+- **artifact**: the Docker image
+- **registry**: ECR
+- **runtime**: App Runner or ECS
+- **application permissions**: the role used by the running service
+
 ## Using `uv` and generating `requirements.txt`
 
 A `uv` project keeps dependencies in `pyproject.toml` and locks exact versions in `uv.lock`. That is a good source of truth for local development, CI, and container builds.
@@ -44,7 +72,7 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 ENV PATH="/root/.local/bin:${PATH}"
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY app ./app
 COPY alembic ./alembic
@@ -54,6 +82,8 @@ EXPOSE 8000
 
 CMD ["uv", "run", "gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]
 ```
+
+`--no-install-project` keeps the dependency layer valid before the application source is copied. That makes the example work more reliably for `uv` projects where the local package itself is installed only after the code exists in the image.
 
 Build the image:
 
@@ -68,6 +98,23 @@ docker run --env-file .env -p 8000:8000 fastapi-example
 ```
 
 This pattern is useful because the same image can later be pushed to [Amazon ECR](https://docs.aws.amazon.com/ecr/) and reused by App Runner or ECS.
+
+## Configuration and IAM boundaries
+
+Keep these concerns separate:
+
+- **application configuration**: environment variables, database URLs, feature flags
+- **secrets**: values from Secrets Manager or another secret store
+- **platform image access**: permission for App Runner or ECS to pull from ECR
+- **runtime AWS access**: permission for the application code to call S3, SQS, RDS-related services, or Secrets Manager
+
+Typical split:
+
+- Elastic Beanstalk instance profile or environment config handles runtime access for the app
+- App Runner uses an access role for ECR image pull and an instance role for app AWS API calls
+- ECS uses an execution role for image pull and logs, and a task role for app AWS API calls
+
+That separation avoids mixing deployment plumbing with application permissions.
 
 ## Deploying to Elastic Beanstalk
 
@@ -108,6 +155,8 @@ Useful follow-up commands:
 eb open
 eb logs
 ```
+
+Elastic Beanstalk is the most source-oriented option in this post. It can also run Docker, but the platform model still feels closest to a managed application platform rather than a registry-first container service.
 
 ### Elastic Beanstalk fit
 
@@ -164,6 +213,8 @@ aws apprunner create-service \
   --source-configuration ImageRepository="{ImageIdentifier=123456789012.dkr.ecr.us-east-1.amazonaws.com/fastapi-example:latest,ImageRepositoryType=ECR,ImageConfiguration={Port=8000}}"
 ```
 
+For AWS API access from the running code, App Runner uses an instance role. Keep that separate from the ECR access path used to fetch the image.
+
 ### App Runner fit
 
 App Runner fits well for public-facing APIs and web services where the goal is to avoid managing clusters, EC2 instances, or load balancer details. It is more focused than Elastic Beanstalk and usually simpler than ECS for a single HTTP service.
@@ -186,6 +237,7 @@ A minimal task definition can look like this:
   "cpu": "256",
   "memory": "512",
   "executionRoleArn": "arn:aws:iam::123456789012:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::123456789012:role/fastapi-example-task-role",
   "containerDefinitions": [
     {
       "name": "fastapi-example",
@@ -259,9 +311,18 @@ aws ecs create-service \
   --network-configuration "awsvpcConfiguration={subnets=[subnet-aaa111,subnet-bbb222],securityGroups=[sg-aaa111],assignPublicIp=ENABLED}"
 ```
 
+`executionRoleArn` and `taskRoleArn` have different jobs:
+
+- **execution role**: pull image from ECR, send logs, read platform-managed secrets at startup
+- **task role**: AWS permissions used by the running application code
+
+That distinction is one of the main ECS boundaries to keep clear.
+
 ### ECS fit
 
 ECS fits well when the deployment already uses Docker and needs explicit control over runtime resources, networking, [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/), and service topology. It requires more setup than App Runner or Elastic Beanstalk, but it gives a cleaner path for multi-container and production-oriented container operations.
+
+The minimal example here uses a public IP for direct reachability. Production ECS services often place tasks in private subnets and expose them through an Application Load Balancer.
 
 ## Comparing the options
 
@@ -276,6 +337,17 @@ App Runner is focused on HTTP services. It is suitable when the application is a
 ### ECS
 
 ECS is the most container-oriented option in this group. It is suitable when the application should run as a managed container service with explicit control over task definitions, networking, and scaling.
+
+## Common reading path
+
+When reading an AWS deployment definition for a Python app:
+
+1. identify the deployment artifact: source bundle or Docker image
+2. identify whether the runtime service is Elastic Beanstalk, App Runner, or ECS
+3. identify where configuration and secrets are injected
+4. identify which IAM role the platform uses and which IAM role the app code uses
+5. identify whether the service is directly public or fronted by a load balancer or platform URL
+6. identify how new versions are published and deployed
 
 ## Practical summary
 

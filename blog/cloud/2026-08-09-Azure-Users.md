@@ -3,6 +3,49 @@
 
 Azure users, groups, roles, managed identities, and [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) with the [Azure CLI](https://learn.microsoft.com/cli/azure/).
 
+## Quick mental model
+
+| Concept | Meaning | Typical rule |
+|---|---|---|
+| tenant | Microsoft Entra directory boundary | users, groups, app registrations, service principals, and managed identities live here as identity objects |
+| subscription | Azure resource and billing boundary | Azure RBAC is commonly assigned here or below it |
+| scope | place where Azure RBAC applies | use management group, subscription, resource group, or resource scope as narrowly as possible |
+| user | human identity in Entra ID | use for people, not application runtime access |
+| group | Entra membership container | assign RBAC to groups when many users need the same access |
+| service principal | application identity in the tenant | use for automation or app access when managed identity is not available |
+| managed identity | Azure-managed service principal for an Azure resource | use when the workload runs on a supported Azure service |
+| Azure RBAC role | permission definition on Azure resources | use to grant control-plane or data-plane permissions at the required scope |
+
+## Authentication vs authorization
+
+Keep these two steps separate:
+
+- **authentication** answers which user, app, or managed identity signed in or got a token
+- **authorization** answers what that identity may do at the selected Azure scope
+
+Examples:
+
+- `az login` is authentication into a tenant context
+- `az role assignment create` is authorization configuration
+- a token from `ClientSecretCredential` is authentication material
+- a `Storage Blob Data Contributor` assignment is authorization
+
+That distinction helps when a command succeeds in logging in but still fails with insufficient permissions.
+
+## Tenant objects vs Azure resource permissions
+
+Two different systems are involved in this page:
+
+- **Microsoft Entra ID** stores identity objects such as users, groups, app registrations, service principals, and managed identities
+- **Azure RBAC** grants permissions on Azure resource scopes such as subscriptions, resource groups, and resources
+
+Practical rule:
+
+- `az ad user`, `az ad group`, `az ad sp`, `az ad app` work with tenant identity objects
+- `az role assignment`, `az role definition` work with Azure resource authorization
+
+That is why creating a user or service principal does not automatically grant access to Azure resources.
+
 ## Prereqs
 
 Before doing any identity or RBAC work, sign in with the [Azure CLI](https://learn.microsoft.com/cli/azure/) and select the correct subscription. Running commands in the wrong tenant or subscription context is thereby avoided.
@@ -17,6 +60,15 @@ Get current subscription info:
 ```bash
 az account show --output table
 ```
+
+### Subscription context vs tenant context
+
+Azure CLI commands often use both contexts:
+
+- **tenant context** decides which Entra directory the identity lookup runs against
+- **subscription context** decides which Azure resource scope later RBAC commands default to
+
+When the wrong object appears or a role assignment is created in the wrong place, the current tenant and subscription are usually the first checks.
 
 ## 1. Get logged-in user ID
 
@@ -135,6 +187,17 @@ az ad group member list --group "$GROUP_ID" --output table
 
 [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) roles define what actions a principal can perform on Azure resources. Before assigning a role, inspect the available built-in definitions.
 
+### Scope model in one view
+
+Azure RBAC is evaluated at a scope:
+
+- management group
+- subscription
+- resource group
+- individual resource
+
+Inheritance flows downward. A role assigned at subscription scope usually applies to child resource groups and resources unless another boundary or service-specific model changes the result.
+
 ### Azure RBAC built-in roles
 
 This lists [built-in Azure RBAC roles](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles) in table format. It gives a broad overview of the roles available in the current environment.
@@ -160,6 +223,21 @@ These are some of the most frequently used built-in roles:
 - User Access Administrator
 - Storage Blob Data Reader
 - Storage Blob Data Contributor
+
+### Control plane vs data plane
+
+This distinction matters for many Azure services:
+
+- **control plane**: managing the Azure resource itself
+- **data plane**: reading or modifying the data inside that service
+
+Examples:
+
+- `Reader` on a storage account is control-plane visibility
+- `Storage Blob Data Reader` is data-plane blob access
+- `Reader` on a PostgreSQL server is not the same as database login rights
+
+That is why many data-access examples in this page use data-plane roles instead of only generic resource roles.
 
 ## 5. Assign a role
 
@@ -215,6 +293,12 @@ az role assignment create \
  --scope "/subscriptions/$SUB_ID/resourceGroups/$RG"
 ```
 
+Practical rule:
+
+- start as narrow as possible
+- use subscription scope only when the identity really needs broad access
+- prefer group assignments for people and managed identity or service principal assignments for workloads
+
 ### List role assignments for a principal
 
 This lists the [RBAC assignments](https://learn.microsoft.com/cli/azure/role/assignment?view=azure-cli-latest) for a given principal. It can be used for auditing or checking whether a role assignment already exists.
@@ -226,6 +310,21 @@ az role assignment list --assignee "$USER_ID" --output table
 ## 6. Create a User Assigned Managed Identity (UAMI)
 
 A [User Assigned Managed Identity](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview) is an Azure-managed identity resource that can be attached to workloads. Azure manages the identity lifecycle.
+
+### Service principal vs managed identity
+
+These are related but different patterns:
+
+| Identity type | Practical fit |
+|---|---|
+| service principal | application or automation identity that may run outside Azure or where explicit secret/certificate auth is acceptable |
+| system-assigned managed identity | identity tied to one Azure resource lifecycle |
+| user-assigned managed identity | reusable managed identity that can be attached to multiple supported Azure resources |
+
+Practical rule:
+
+- use **managed identity** for workloads running on supported Azure services
+- use a **service principal** when the workload runs outside Azure or needs a more general application identity model
 
 ### Create UAMI
 
@@ -305,6 +404,8 @@ az ad sp create-for-rbac \
  --role "Contributor" \
  --scopes "/subscriptions/$SUB_ID"
 ```
+
+This is practical for quick experiments, but broad subscription-scope Contributor access is usually wider than a production application needs.
 
 This returns:
 - `appId`
@@ -590,6 +691,19 @@ Azure identity work mixes [Entra](https://learn.microsoft.com/entra/fundamentals
 - `az ad user/group/sp/app ...` works against **Microsoft Entra ID**.
 - Creating users/apps/SPs may require admin privileges.
 - Managed identities remove the need to store service principal secrets for supported Azure workloads.
+- Azure resource roles and service data roles are often separate.
+- The current tenant and current subscription can both be wrong independently.
+
+## Common reading path
+
+When reading an unfamiliar Azure identity setup:
+
+1. identify the tenant and current subscription
+2. identify whether the principal is a user, group, service principal, or managed identity
+3. identify the object ID or client ID actually used by later commands
+4. identify the RBAC scope: subscription, resource group, or resource
+5. identify whether the needed permission is control-plane or data-plane
+6. check whether group membership or workload identity indirection is part of the path
 
 ## Appendix: Minimal cheat sheet
 

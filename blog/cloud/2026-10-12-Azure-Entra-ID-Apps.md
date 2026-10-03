@@ -2,7 +2,7 @@
 
 # Azure Entra ID App Registrations
 
-For a Python web application that signs users in with Microsoft, the usual starting point is an [app registration in Azure Entra ID](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app). That registration provides the application's identity: a **client ID**, optional **client secret**, redirect URIs, and the tenant context used for OpenID Connect.
+For a Python web application that signs users in with Microsoft, the usual starting point is an [app registration in Azure Entra ID](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app). That registration provides the application's identity: a **client ID**, optional **client secret**, redirect URIs, and the tenant context used for [OpenID Connect](https://learn.microsoft.com/entra/identity-platform/v2-protocols-oidc).
 
 This page focuses on the setup path for a small web app:
 
@@ -14,6 +14,18 @@ This page focuses on the setup path for a small web app:
 - understand the difference between the app registration and the enterprise application
 
 The examples here are adapted from a small FastAPI sample app.
+
+## Login components in one view
+
+| Component | Role in this flow | Typical value used by the Python app |
+|---|---|---|
+| app registration | application definition in Entra ID | `CLIENT_ID`, redirect URI, client secret |
+| service principal | tenant-local instance of the app | usually not a runtime setting in the Python code |
+| enterprise application | portal view of the service principal | used for tenant-side policy, assignments, and consent |
+| tenant | directory that authenticates the user | `TENANT_ID` |
+| OpenID Connect metadata | discovery document for endpoints and keys | `/.well-known/openid-configuration` |
+
+For the login flow in this page, the FastAPI app mainly needs the **tenant ID**, **client ID**, **client secret**, and **redirect URI**. The service principal and enterprise application matter operationally, but they are not usually the first values copied into application code.
 
 ## Entra ID components
 
@@ -44,6 +56,22 @@ For application sign-in code, the values you usually care about are:
 - **Client ID**
 - **Client Secret**
 - **Redirect URI**
+
+### App registration, service principal, and enterprise application
+
+These names refer to related but different objects:
+
+- **app registration**: application definition and client identity
+- **service principal**: tenant-local security object for that app
+- **enterprise application**: portal surface where that service principal is managed
+
+For this page's web-login scenario:
+
+- the Python app uses the **app registration** values
+- the tenant creates a **service principal** for sign-in and policy enforcement
+- the Azure portal shows that tenant object under **Enterprise applications**
+
+That distinction matters most when diagnosing consent, assignments, or tenant-side policy, because those tasks are often done from the enterprise application side rather than from the app registration side.
 
 ## Registering the app in the Azure portal
 
@@ -127,6 +155,16 @@ This creates:
 - the tenant-local service principal
 - a client secret
 - the values your Python app needs
+
+## Token model in one view
+
+| Token | Main use in this page | Typical handling in the FastAPI app |
+|---|---|---|
+| ID token | signed-in user identity claims | parse claims and build a local session |
+| access token | token for a downstream API such as Microsoft Graph or a custom API | only needed when the app calls that API |
+| refresh token | obtain new tokens without interactive sign-in | client library flow, not a normal app-session value |
+
+This post's FastAPI sample is primarily a **web sign-in** example. It uses OpenID Connect to sign the user in and then stores user claims in the server-side session. That is different from an API-bearer-token pattern where a frontend sends an access token to a backend API for validation on each request.
 
 ## Environment variables for the Python app
 
@@ -230,6 +268,15 @@ The important parts are:
 - `server_metadata_url` points to the OpenID Connect discovery document
 - `redirect_uri` must exactly match the web redirect URI configured in Entra ID
 
+This sample is a **confidential web app** pattern:
+
+- the browser is redirected to Microsoft for sign-in
+- FastAPI receives the authorization code on the callback
+- FastAPI exchanges that code using the client secret
+- FastAPI builds its own application session after login
+
+The example is not a bearer-token validation sample for a separate backend API. In this page, the FastAPI app is the web app that drives the sign-in flow directly.
+
 The discovery URL is built like this:
 
 ```text
@@ -242,6 +289,29 @@ That metadata document tells the client library where to find:
 - the token endpoint
 - the JWKS signing keys
 - the issuer and supported capabilities
+
+## When API permissions matter
+
+The minimal sign-in flow on this page uses OpenID Connect scopes:
+
+- `openid`
+- `profile`
+- `email`
+
+That is enough for user sign-in and basic identity claims.
+
+Additional [API permissions](https://learn.microsoft.com/entra/identity-platform/quickstart-configure-app-access-web-apis) are only needed when the application must call:
+
+- Microsoft Graph
+- a custom API protected by Entra ID
+- another downstream API that expects an Entra-issued access token
+
+When that happens, the important boundary is:
+
+- **ID token**: for the client application's sign-in session
+- **access token**: for the target API
+
+The access token audience is the downstream API, not the web app itself.
 
 ## Minimal login flow
 
@@ -326,6 +396,13 @@ For the Python login scenario on this page:
 - `CLIENT_SECRET` is created under the **app registration**
 - the **enterprise application** is related, but it is not usually where you look for the OIDC client secret used by the app code
 
+The enterprise application side is more relevant for:
+
+- user or group assignment
+- tenant-side access policy
+- admin consent review
+- sign-in logs and operational investigation
+
 ## Multiple client secrets
 
 It is normal for one app registration to have multiple credentials.
@@ -353,6 +430,8 @@ If login fails, check:
 - the tenant ID is correct
 - the app is using the correct client ID
 - the discovery URL points to the expected tenant
+- the supported account type matches the intended tenant scope
+- the app is treating sign-in and downstream API access as separate token cases
 
 ## Summary
 

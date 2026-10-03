@@ -7,6 +7,35 @@ AWS networking building blocks and connectivity patterns across services such as
 
 At the center of AWS networking is the [Virtual Private Cloud (VPC)](https://docs.aws.amazon.com/vpc/), or VPC. It acts as the private network boundary for AWS resources and provides control over addressing, segmentation, routing, and connectivity.
 
+### Quick mental model
+
+| Concept | Meaning | Typical rule |
+|---|---|---|
+| VPC | private network boundary in AWS | start with one address plan and split traffic by subnet and route table |
+| subnet | address segment inside a VPC | use separate subnets for public entry, private workloads, and shared infrastructure roles |
+| route table | next-hop decision for subnet traffic | check the route table first when a path is unclear |
+| IGW | internet path for public IPv4/IPv6 patterns | use with public subnets and public IP addressing |
+| NAT gateway | outbound-only IPv4 internet path for private subnets | use when private workloads need internet egress |
+| gateway endpoint | private route-table-based access to S3 or DynamoDB | use before NAT for those two services |
+| interface endpoint | private ENI-based access to supported services | use when workloads need private access to AWS or partner APIs |
+| Transit Gateway | hub for many VPC and hybrid attachments | use when peering becomes too many-to-many |
+| security group | stateful workload-level filter | use as the default traffic control closest to the workload |
+| NACL | stateless subnet-level filter | use for broad subnet boundary filtering, not as the main app firewall |
+
+### Packet path in one view
+
+For most troubleshooting, read the path in this order:
+
+1. source ENI and source subnet
+2. source route table
+3. next hop such as local route, IGW, NAT, TGW, peering, or endpoint
+4. destination route path back
+5. security groups
+6. NACLs
+7. DNS name resolution when hostnames are involved
+
+That order keeps routing, filtering, and name resolution as separate checks.
+
 ### Amazon VPC
 
 [Amazon VPC](https://docs.aws.amazon.com/vpc/) is the foundational private network in AWS. It allows definition of an address space and organization of workloads into isolated segments while still enabling controlled communication between resources.
@@ -24,6 +53,14 @@ At the center of AWS networking is the [Virtual Private Cloud (VPC)](https://doc
 #### Public and private subnets
 
 A subnet is considered public when its [route table](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-route-tables.html) sends internet-bound traffic to an [Internet Gateway](https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Internet_Gateway.html). A subnet is considered private when it does not expose resources directly to the internet and usually relies on NAT or private connectivity for outbound access.
+
+Practical rule:
+
+- **public subnet** means the subnet has an internet route
+- **public instance** usually also needs a public IPv4 address or another public entry point
+- **private subnet** means there is no direct IGW route for instance egress
+
+This is why an EC2 instance in a public subnet is still not internet-reachable if it has no public IP and no public load balancer in front of it.
 
 #### VPC Peering
 
@@ -100,6 +137,20 @@ flowchart LR
 
 A [private NAT Gateway](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html) is used for private connectivity scenarios rather than internet egress. It can be used when traffic must be translated before reaching other private networks.
 
+### NAT vs VPC endpoints
+
+These are different tools:
+
+- **NAT Gateway**: private subnet to public internet for IPv4 egress
+- **Gateway Endpoint**: private access to S3 or DynamoDB without NAT
+- **Interface Endpoint**: private access to supported AWS or partner services without NAT
+
+Practical reading rule:
+
+- if the destination is S3 or DynamoDB, check gateway endpoints first
+- if the destination is another supported AWS API, check interface endpoints
+- if the destination is the public internet, NAT is the usual IPv4 answer
+
 ### Connectivity to AWS managed services
 
 AWS provides several patterns for connecting VPCs to managed services through [VPC endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/concepts.html). The main approaches differ in whether traffic stays private, uses public endpoints, or is routed through service-specific endpoints.
@@ -144,6 +195,22 @@ The [interface endpoint](https://docs.aws.amazon.com/vpc/latest/privatelink/crea
 #### Integration with DNS
 
 [PrivateLink DNS integration](https://docs.aws.amazon.com/vpc/latest/privatelink/manage-dns-names.html) often depends on correct DNS integration. Private DNS can make the standard service name resolve to the private endpoint address inside the VPC.
+
+### Peering vs Transit Gateway vs PrivateLink
+
+These patterns solve different connectivity problems:
+
+| Pattern | Practical fit |
+|---|---|
+| VPC peering | a small number of VPC-to-VPC connections with direct private routing |
+| Transit Gateway | many VPCs, hybrid attachments, and centralized routing control |
+| PrivateLink | private consumer-to-service access without full network transit between VPCs |
+
+Practical rule:
+
+- use **peering** for a few direct VPC relationships
+- use **Transit Gateway** when the topology becomes a hub-and-spoke network
+- use **PrivateLink** when consumers need a service, not full VPC reachability
 
 ```mermaid
 flowchart LR
@@ -235,6 +302,16 @@ flowchart LR
 
 [Route 53 Resolver](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-overview-DSN-queries-to-vpc.html) handles DNS resolution inside VPCs and supports hybrid forwarding scenarios. Resolver endpoints are used when DNS queries must move between AWS and on-premises environments.
 
+### Practical DNS boundary
+
+Keep these DNS roles separate:
+
+- **public hosted zone**: internet-facing names
+- **private hosted zone**: internal names inside associated VPCs
+- **Resolver endpoints**: DNS traffic crossing between AWS and external DNS systems
+
+When connectivity looks correct but the hostname still fails, DNS is often the missing layer rather than routing.
+
 ### Network appliances and inspection
 
 AWS supports third-party or custom network appliances running on EC2, often together with [Gateway Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/gateway/introduction.html). These are commonly used for firewalling, routing, inspection, proxying, or advanced traffic control.
@@ -269,6 +346,26 @@ AWS offers several [traffic distribution services](https://docs.aws.amazon.com/e
 ### Elastic Load Balancing (ELB)
 
 [Elastic Load Balancing](https://docs.aws.amazon.com/elasticloadbalancing/) is the AWS family of managed load balancers. The main variants are Application Load Balancer, Network Load Balancer, and Gateway Load Balancer.
+
+### Practical entry-service choice
+
+Use the services in this part for different reasons:
+
+| Need | Common choice |
+|---|---|
+| HTTP or HTTPS app routing by host or path | ALB |
+| TCP, UDP, TLS pass-through, or static IP style entry | NLB |
+| inspection appliance insertion | GWLB |
+| global DNS routing and failover | Route 53 routing policies |
+| CDN and edge caching in front of web origins | CloudFront |
+| global anycast entry for TCP/UDP applications | Global Accelerator |
+
+Practical rule:
+
+- start with **ALB** for normal web apps
+- use **NLB** when the protocol is not Layer 7 HTTP/HTTPS or when static IP semantics matter
+- add **CloudFront** when edge caching or origin shielding matters
+- add **Global Accelerator** when the app needs global anycast entry and faster regional failover
 
 ### Application Load Balancer (ALB)
 
@@ -392,6 +489,25 @@ Because [Security Groups are stateful](https://docs.aws.amazon.com/vpc/latest/us
 
 [Network ACLs](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-network-acls.html) apply to all traffic entering or leaving a subnet. They are commonly used when broad subnet boundary controls are needed in addition to Security Groups.
 
+### Security boundary in one view
+
+These controls operate at different layers:
+
+| Control | Main layer |
+|---|---|
+| security group | workload / ENI boundary |
+| NACL | subnet boundary |
+| AWS Network Firewall | centralized network inspection boundary |
+| AWS WAF | Layer 7 HTTP/HTTPS boundary |
+| Shield | DDoS protection boundary |
+
+Practical rule:
+
+- start with **security groups** for workload access control
+- use **NACLs** when subnet-wide deny rules are needed
+- use **Network Firewall** for centralized inspection and egress control
+- use **WAF** for HTTP/HTTPS application protection
+
 ### AWS Network Firewall
 
 [AWS Network Firewall](https://docs.aws.amazon.com/network-firewall/latest/developerguide/what-is-aws-network-firewall.html) is a managed network security service for centralized inspection and filtering. It is commonly used in hub-and-spoke or centralized egress architectures.
@@ -452,6 +568,18 @@ Visibility and diagnostics are essential because network issues are often about 
 #### Traffic Mirroring
 
 [Traffic Mirroring](https://docs.aws.amazon.com/vpc/latest/mirroring/what-is-traffic-mirroring.html) copies network traffic from ENIs to monitoring or inspection tools. It is used for deep packet inspection, forensics, and advanced troubleshooting.
+
+### Common troubleshooting path
+
+When a network path fails, a practical sequence is:
+
+1. resolve the hostname and confirm the expected IP
+2. check source subnet and route table
+3. check destination subnet and return path
+4. check security groups
+5. check NACLs
+6. check whether the service expects a VPC endpoint, peering path, TGW path, or internet path
+7. check Flow Logs, Reachability Analyzer, and service-specific health status
 
 ## Appendix: AWS Networking Cheat Sheet
 
@@ -550,12 +678,12 @@ This appendix keeps the notes in a compact revision format for [AWS networking](
 This [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-welcome.html) example creates:
 
 - one VPC
-- one public subnet
+- two public subnets in different Availability Zones
 - one private subnet
 - one Internet Gateway
-- one route table for the public subnet
+- one route table for the public subnets
 - one security group
-- one public Application Load Balancer in the public subnet
+- one public Application Load Balancer across the two public subnets
 - one Linux EC2 instance in the private subnet
 
 This is only a minimal sample. In real environments, you would usually also add a NAT Gateway for private subnet outbound access, separate route tables, tighter security rules, and more careful subnet design.
@@ -565,10 +693,12 @@ This is only a minimal sample. In real environments, you would usually also add 
 ```bash
 REGION=eu-west-1
 VPC_CIDR=10.20.0.0/16
-PUBLIC_SUBNET_CIDR=10.20.1.0/24
+PUBLIC_SUBNET_A_CIDR=10.20.1.0/24
+PUBLIC_SUBNET_B_CIDR=10.20.3.0/24
 PRIVATE_SUBNET_CIDR=10.20.2.0/24
 VPC_NAME=vpc-demo
-PUBLIC_SUBNET_NAME=subnet-public-demo
+PUBLIC_SUBNET_A_NAME=subnet-public-a-demo
+PUBLIC_SUBNET_B_NAME=subnet-public-b-demo
 PRIVATE_SUBNET_NAME=subnet-private-demo
 IGW_NAME=igw-demo
 RT_NAME=rt-public-demo
@@ -581,6 +711,15 @@ KEY_NAME=my-keypair
 ```
 
 Replace `AMI_ID` and `KEY_NAME` with values valid for your account and region.
+
+Select two Availability Zones dynamically instead of assuming fixed zone letters:
+
+```bash
+read AZ_A AZ_B <<< "$(aws ec2 describe-availability-zones \
+  --region $REGION \
+  --query 'AvailabilityZones[0:2].[ZoneName]' \
+  --output text)"
+```
 
 ### Create the VPC
 
@@ -600,32 +739,48 @@ aws ec2 modify-vpc-attribute --region $REGION --vpc-id $VPC_ID --enable-dns-supp
 aws ec2 modify-vpc-attribute --region $REGION --vpc-id $VPC_ID --enable-dns-hostnames
 ```
 
-### Create one public and one private subnet
+### Create two public subnets and one private subnet
 
 ```bash
-PUBLIC_SUBNET_ID=$(aws ec2 create-subnet \
+PUBLIC_SUBNET_A_ID=$(aws ec2 create-subnet \
   --region $REGION \
   --vpc-id $VPC_ID \
-  --cidr-block $PUBLIC_SUBNET_CIDR \
-  --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=$PUBLIC_SUBNET_NAME}]" \
+  --availability-zone $AZ_A \
+  --cidr-block $PUBLIC_SUBNET_A_CIDR \
+  --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=$PUBLIC_SUBNET_A_NAME}]" \
+  --query 'Subnet.SubnetId' \
+  --output text)
+
+PUBLIC_SUBNET_B_ID=$(aws ec2 create-subnet \
+  --region $REGION \
+  --vpc-id $VPC_ID \
+  --availability-zone $AZ_B \
+  --cidr-block $PUBLIC_SUBNET_B_CIDR \
+  --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=$PUBLIC_SUBNET_B_NAME}]" \
   --query 'Subnet.SubnetId' \
   --output text)
 
 PRIVATE_SUBNET_ID=$(aws ec2 create-subnet \
   --region $REGION \
   --vpc-id $VPC_ID \
+  --availability-zone $AZ_A \
   --cidr-block $PRIVATE_SUBNET_CIDR \
   --tag-specifications "ResourceType=subnet,Tags=[{Key=Name,Value=$PRIVATE_SUBNET_NAME}]" \
   --query 'Subnet.SubnetId' \
   --output text)
 ```
 
-Enable automatic public IP assignment only on the public subnet:
+Enable automatic public IP assignment only on the public subnets:
 
 ```bash
 aws ec2 modify-subnet-attribute \
   --region $REGION \
-  --subnet-id $PUBLIC_SUBNET_ID \
+  --subnet-id $PUBLIC_SUBNET_A_ID \
+  --map-public-ip-on-launch
+
+aws ec2 modify-subnet-attribute \
+  --region $REGION \
+  --subnet-id $PUBLIC_SUBNET_B_ID \
   --map-public-ip-on-launch
 ```
 
@@ -644,7 +799,7 @@ aws ec2 attach-internet-gateway \
   --vpc-id $VPC_ID
 ```
 
-### Create a public route table and associate it with the public subnet
+### Create a public route table and associate it with the public subnets
 
 ```bash
 RT_ID=$(aws ec2 create-route-table \
@@ -663,7 +818,12 @@ aws ec2 create-route \
 aws ec2 associate-route-table \
   --region $REGION \
   --route-table-id $RT_ID \
-  --subnet-id $PUBLIC_SUBNET_ID
+  --subnet-id $PUBLIC_SUBNET_A_ID
+
+aws ec2 associate-route-table \
+  --region $REGION \
+  --route-table-id $RT_ID \
+  --subnet-id $PUBLIC_SUBNET_B_ID
 ```
 
 ### Create a security group
@@ -690,13 +850,13 @@ aws ec2 authorize-security-group-ingress \
 
 ### Create a public Application Load Balancer
 
-An ALB must be placed in public subnets. For a real ALB, AWS normally expects at least two subnets in different Availability Zones. This sample stays minimal and shows the command shape only.
+An ALB must be placed in public subnets, and a standard internet-facing ALB normally uses at least two public subnets in different Availability Zones.
 
 ```bash
 aws elbv2 create-load-balancer \
   --region $REGION \
   --name $ALB_NAME \
-  --subnets $PUBLIC_SUBNET_ID \
+  --subnets $PUBLIC_SUBNET_A_ID $PUBLIC_SUBNET_B_ID \
   --security-groups $SG_ID \
   --scheme internet-facing \
   --type application
@@ -733,7 +893,7 @@ Show subnets:
 ```bash
 aws ec2 describe-subnets \
   --region $REGION \
-  --subnet-ids $PUBLIC_SUBNET_ID $PRIVATE_SUBNET_ID \
+  --subnet-ids $PUBLIC_SUBNET_A_ID $PUBLIC_SUBNET_B_ID $PRIVATE_SUBNET_ID \
   --output table
 ```
 
@@ -770,7 +930,7 @@ aws ec2 describe-instances \
 - private subnet usually needs NAT Gateway if instances need outbound internet access
 - ALB is Layer 7 and commonly used for HTTP or HTTPS applications
 - NLB is Layer 4 and simpler for TCP or UDP workloads
-- in production, use at least two public subnets in different Availability Zones for an ALB
+- a public subnet plus public IP is different from a private subnet plus NAT path
 
 ## Appendix: Two-column service table
 

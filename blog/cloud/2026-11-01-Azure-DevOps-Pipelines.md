@@ -2,7 +2,7 @@
 
 # Azure DevOps Pipelines
 
-[Azure DevOps YAML pipelines](https://learn.microsoft.com/azure/devops/pipelines/?view=azure-devops) let the build and deployment process live in source control, evolve with the application, and stay reviewable like any other code. For small projects a single pipeline file is often enough, but once a solution grows it helps to think in terms of **stages**, **jobs**, **steps**, **artifacts**, and **templates**.
+[Azure DevOps YAML pipelines](https://learn.microsoft.com/azure/devops/pipelines/?view=azure-devops) let the build and deployment process live in source control, evolve with the application, and stay reviewable like any other code. For small projects a single pipeline file is often enough, but once a solution grows it helps to think in terms of [**stages**](https://learn.microsoft.com/azure/devops/pipelines/process/stages?view=azure-devops), [**jobs**](https://learn.microsoft.com/azure/devops/pipelines/process/phases?view=azure-devops), [**steps**](https://learn.microsoft.com/azure/devops/pipelines/yaml-schema/steps?view=azure-pipelines), [**artifacts**](https://learn.microsoft.com/azure/devops/pipelines/artifacts/pipeline-artifacts?view=azure-devops), and [**templates**](https://learn.microsoft.com/azure/devops/pipelines/process/templates?view=azure-devops).
 
 This page focuses on YAML pipeline structure: how to split work into multiple stages, what runs in parallel, how to pass results forward, how to reuse templates from the repository, and how to connect minimal .NET and Python build-and-deploy flows to Azure App Service.
 
@@ -43,6 +43,48 @@ A common structure is:
 ```text
 stage -> jobs -> steps
 ```
+
+### Quick mental model
+
+| Concept | Meaning | Typical rule |
+|---|---|---|
+| stage | major phase such as Build or Deploy | use for one release boundary or lifecycle phase |
+| job | unit of work scheduled on an agent | jobs in the same stage may run in parallel |
+| deployment job | environment-aware deployment job | use when deployment history, checks, or approvals matter |
+| step | task or script inside one job | steps in one job run sequentially |
+| artifact | file bundle passed between jobs or stages | use for packages, reports, and deployable output |
+| template | reusable YAML from another file | use to remove duplication without hiding the pipeline shape |
+| variable | runtime value or predefined pipeline value | use for values read during execution |
+| parameter | compile-time template input | use when the YAML structure or template expansion must change |
+
+### Parameters vs variables in one view
+
+This distinction is one of the most important Azure DevOps pipeline boundaries.
+
+| Mechanism | Evaluated when | Typical use |
+|---|---|---|
+| template parameter `${{ parameters.name }}` | before the run is expanded | choose template shape, job names, static inputs |
+| template expression `${{ variables.name }}` | compile time during template expansion | include or omit YAML blocks |
+| runtime variable `$(name)` | during job execution | task inputs, script values, predefined build variables |
+| runtime expression `$[ ... ]` | at runtime before a job or stage starts | output-variable mapping and conditional runtime values |
+
+Rule of thumb:
+
+- use **parameters** when the YAML structure must change
+- use **variables** when a value is consumed during execution
+- use **artifacts** for files
+- use **output variables** only for small values
+
+### Minimal end-to-end flow
+
+The smallest useful pipeline pattern is:
+
+1. build once
+2. publish one artifact
+3. download that artifact in a deployment job
+4. deploy the same package to the target environment
+
+That pattern is the base for most larger pipelines in this page.
 
 ## A minimal multi-stage structure
 
@@ -142,6 +184,30 @@ This is already a real multi-stage pipeline:
 - Prod deployment reuses the exact same artifact
 - Prod waits for Dev because of `dependsOn: DeployDev`
 
+### Normal jobs vs deployment jobs
+
+Two common job types appear in YAML pipelines:
+
+- **job**: generic build, test, packaging, or script execution
+- **deployment**: deployment-focused job tied to an [environment](https://learn.microsoft.com/azure/devops/pipelines/process/environments?view=azure-devops)
+
+Use a normal job for:
+
+- restore
+- build
+- test
+- lint
+- packaging
+
+Use a deployment job for:
+
+- deploying to App Service
+- deploying to Kubernetes
+- running environment-scoped deployment history
+- triggering environment approvals or checks
+
+That is why the examples in this page build in normal jobs and deploy in deployment jobs.
+
 ## Parallel execution
 
 Parallelism in Azure DevOps is mostly about **jobs** and **stages without dependencies**.
@@ -219,6 +285,8 @@ Drift between Dev, Test, and Prod is reduced.
 ## Using templates from code
 
 Templates are YAML files stored in the repository. They are the normal way to avoid repeating the same steps or jobs across pipelines.
+
+Templates are expanded before runtime. That is why template inputs use `parameters` and expressions such as `${{ parameters.artifactName }}` rather than runtime syntax like `$(artifactName)`.
 
 A common layout is:
 
@@ -319,6 +387,26 @@ Azure DevOps supports several template shapes:
 
 Use the smallest template that removes duplication without hiding too much logic.
 
+### Template parameter example
+
+The example templates in this page use compile-time parameters:
+
+```yaml
+- template: .azure-pipelines/templates/deploy-appservice.yml
+  parameters:
+    environmentName: dev
+    appName: my-dev-app-service
+```
+
+and then consume them like this:
+
+```yaml
+environment: ${{ parameters.environmentName }}
+appName: ${{ parameters.appName }}
+```
+
+That substitution happens before the pipeline runs. By contrast, values such as `$(Build.ArtifactStagingDirectory)` are runtime variables resolved while the job executes on the agent.
+
 ## Referring to templates in another repository
 
 Templates do not have to live in the same repository. You can reference them through `resources.repositories`.
@@ -372,7 +460,7 @@ Use artifacts for:
 
 ### Passing values with output variables
 
-For small values, use output variables.
+For small values, use [output variables](https://learn.microsoft.com/azure/devops/pipelines/process/set-variables-scripts?view=azure-devops).
 
 ```yaml
 stages:
@@ -400,6 +488,15 @@ Use output variables for:
 - feature flags decided during the run
 - names of generated resources
 - booleans such as whether a deployment should happen
+
+Do not use output variables for:
+
+- zip packages
+- test result files
+- generated directories
+- anything that should be downloaded later
+
+Those belong in artifacts instead.
 
 ## Using results from a different pipeline
 
@@ -445,7 +542,7 @@ Use **pipeline resources** when:
 
 ## Conditions and branch control
 
-Conditions are how you keep one YAML file flexible.
+[Conditions](https://learn.microsoft.com/azure/devops/pipelines/process/conditions?view=azure-devops) are how you keep one YAML file flexible.
 
 Examples:
 
@@ -460,6 +557,20 @@ Common uses:
 - deploy only from `main`
 - skip production deployment for pull requests
 - run expensive stages only when earlier validation passed
+
+### Trigger, condition, and approval boundaries
+
+These mechanisms solve different problems:
+
+- **trigger / pr**: decide when a pipeline run starts
+- **condition**: decide whether a stage, job, or step runs inside an existing pipeline run
+- **environment approval/check**: decide whether a deployment job may proceed to an environment
+
+Typical flow:
+
+- `trigger` starts the run on `main`
+- `condition` skips production deployment for pull requests
+- `prod` environment approval pauses the deployment job until approval is granted
 
 ## .NET example
 
@@ -637,6 +748,18 @@ A common pattern is:
 
 The pipeline YAML stays minimal while governance moves to the environment configuration.
 
+### Common reading path
+
+When reading an unfamiliar Azure DevOps pipeline:
+
+1. start at the root `trigger`, `pr`, and top-level `variables`
+2. identify stage order and `dependsOn`
+3. identify which jobs are normal jobs and which are deployment jobs
+4. inspect artifact publish and download points
+5. inspect template references and the parameters passed into them
+6. inspect `condition` expressions and environment names
+7. inspect service connections and deployment task inputs
+
 ## Azure App Service deployment notes
 
 For Azure App Service, a common minimal flow is:
@@ -696,6 +819,7 @@ The entry pipeline stays readable while repeated details move into templates.
 ## Common mistakes
 
 - rebuilding separately in each deployment stage
+- mixing template parameters and runtime variables as if they resolved at the same time
 - passing files with variables instead of artifacts
 - putting too much logic into one giant script step
 - hiding everything in templates until the main pipeline becomes hard to read

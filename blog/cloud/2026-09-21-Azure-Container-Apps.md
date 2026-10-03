@@ -10,6 +10,51 @@ A common split is:
 - one or more worker container apps for background processing
 - shared platform services such as [Azure Container Registry](https://learn.microsoft.com/azure/container-registry/container-registry-intro), [Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), [Azure Storage](https://learn.microsoft.com/azure/storage/common/storage-account-overview), and [Azure Database for PostgreSQL flexible server](https://learn.microsoft.com/azure/postgresql/flexible-server/overview)
 
+## Quick mental model
+
+| Concept | Meaning | Typical rule |
+|---|---|---|
+| managed environment | shared Container Apps runtime boundary | use one environment for apps that share network, logging, and internal communication boundaries |
+| container app | one independently deployed service | use one app per service with its own ingress, identity, scale, and revision lifecycle |
+| revision | versioned snapshot of one container app configuration | use for rollout, rollback, and traffic shifting |
+| replica | running instance of one revision | use scaling to change replica count, not app structure |
+| ingress | HTTP entry for a container app | use external ingress for public entry, internal ingress for environment-only access |
+| secret | configuration value stored in the app configuration | use for connection strings, keys, and Key Vault references |
+| managed identity | Azure AD identity for the app | use for ACR pulls and access to Key Vault, Storage, and other Azure services |
+
+### Environment, app, revision, and replica
+
+These boundaries are the most important Container Apps concepts to keep separate:
+
+- **environment**: shared hosting boundary for multiple container apps
+- **app**: one independently configured service inside that environment
+- **revision**: one version of an app's template and configuration
+- **replica**: one running copy of a revision
+
+Read the scaling model as:
+
+1. deploy a container app
+2. create one revision from its current image and template
+3. run one or more replicas of that revision
+4. create a new revision when the app definition changes
+
+That means:
+
+- several services usually means several **apps**
+- rollout versions usually means several **revisions**
+- more capacity usually means more **replicas**
+
+### Request flow in one view
+
+For the frontend/backend example:
+
+1. the browser reaches the frontend app through external ingress
+2. the frontend calls the backend through the backend app's internal ingress address
+3. the backend uses managed identity and private networking for Key Vault, Storage, and PostgreSQL
+4. workers process background tasks without public ingress
+
+The public boundary is the frontend ingress. Database and secret access stay behind the backend and worker boundaries.
+
 ## Application shape
 
 ### Example application layout
@@ -21,6 +66,16 @@ Assume an application split into:
 - `worker`: background processor, image stored in ACR
 
 In [Azure Container Apps environments](https://learn.microsoft.com/azure/container-apps/environment), these are usually deployed as separate container apps. Separate apps have their own ingress, scaling rules, revision history, secrets, and identity.
+
+### One service per app as the default
+
+The normal starting point is:
+
+- one HTTP entry service per container app
+- one background worker per container app
+- one sidecar only when it must stay in the same replica as the main container
+
+That default keeps scaling, identity, and revision behavior easier to reason about.
 
 ### One app with more than one container
 
@@ -169,6 +224,8 @@ backend:
 
 The backend can then be called by its internal Container Apps endpoint from the frontend or from other apps in the same environment.
 
+The exact backend URL is environment-specific. Treat it as deployment-time configuration, not as a hardcoded string pattern.
+
 ### Custom domain and TLS
 
 For public HTTP traffic, use [custom domains and managed certificates](https://learn.microsoft.com/azure/container-apps/custom-domains-managed-certificates) or bring your own certificate. The usual flow is:
@@ -288,10 +345,10 @@ Example:
 ```yaml
 env:
   - name: BACKEND_BASE_URL
-    value: https://backend-app.internal.example
+    value: https://<backend-internal-fqdn>
 ```
 
-The exact internal hostname depends on the environment and app name. Keep it in configuration rather than hardcoding it in code.
+The exact internal hostname depends on the environment and app name. Keep it in configuration or deployment outputs rather than hardcoding it in code.
 
 ### Revisions and deployment flow
 
@@ -368,7 +425,7 @@ az containerapp create \
   --registry-server myacrdemo123.azurecr.io \
   --min-replicas 2 \
   --max-replicas 5 \
-  --env-vars BACKEND_BASE_URL=https://backend-app.internal
+  --env-vars BACKEND_BASE_URL=https://<backend-internal-fqdn>
 
 az storage account create -n stacademo123 -g rg-aca-demo -l westeurope --sku Standard_LRS
 az storage share-rm create --storage-account stacademo123 -g rg-aca-demo -n backendfiles --quota 100
@@ -455,7 +512,7 @@ resource managedEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
         azureFile: {
           accountName: storage.name
           accountKey: storageAccountKey
-          shareName: fileShare.name
+          shareName: fileShareName
           accessMode: 'ReadWrite'
         }
       }
@@ -491,7 +548,7 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             {
               name: 'BACKEND_BASE_URL'
-              value: 'https://backend-app.internal'
+              value: 'https://<backend-internal-fqdn>'
             }
           ]
           resources: {
@@ -651,7 +708,7 @@ resource "azurerm_container_app" "frontend" {
 
       env {
         name  = "BACKEND_BASE_URL"
-        value = "https://backend-app.internal"
+        value = "https://<backend-internal-fqdn>"
       }
     }
   }
@@ -738,6 +795,35 @@ Keep these as separate container apps instead of separate containers in one repl
 - failure isolation
 
 Use multiple containers in one app only when they must stay tightly coupled in the same replica.
+
+### Revision flow and traffic model
+
+For HTTP apps, revisions are the rollout boundary:
+
+- a new image or template change creates a new revision
+- single revision mode sends all traffic to the latest active revision
+- multiple revision mode can split traffic between revisions
+
+A useful reading rule is:
+
+- **app** answers what service this is
+- **revision** answers which version is serving traffic
+- **replica** answers how many running copies exist
+
+### Secrets and identities
+
+Keep these concerns separate:
+
+- use **secrets** for values the platform injects into the app
+- use **Key Vault references** when the secret source should stay outside the app definition
+- use **managed identity** when the application or platform must authenticate to Azure services
+
+Example split:
+
+- ACR image pull: managed identity with `AcrPull`
+- Key Vault secret access: managed identity plus Key Vault data-plane role
+- application connection string: secret or Key Vault reference
+- Blob or Queue access from code: managed identity through the Azure SDK
 
 ## Summary
 

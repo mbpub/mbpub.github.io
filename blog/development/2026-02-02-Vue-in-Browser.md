@@ -1,7 +1,7 @@
 <!-- tags: vue, javascript, spa -->
 # Vue SPA in the Browser Without Node.js
 
-A [Vue.Js](https://vuejs.org/) single-page application (SPA) can run directly in the browser without a [Node.js](https://nodejs.org/) build step when the application is organized as [ES modules](https://developer.mozilla.org/docs/Web/JavaScript/Guide/Modules), templates are loaded as static files, and routing uses the browser history or hash state. This pattern keeps deployment close to a static site while still allowing component-based UI structure.
+A [Vue.js](https://vuejs.org/) single-page application (SPA) can run directly in the browser without a [Node.js](https://nodejs.org/) build step when the application is organized as [ES modules](https://developer.mozilla.org/docs/Web/JavaScript/Guide/Modules), templates are loaded as static files, and routing uses the browser history or hash state. This pattern keeps deployment close to a static site while still allowing component-based UI structure.
 
 The structure below shows the main pieces:
 
@@ -25,13 +25,15 @@ code/
 
 ## Application bootstrap
 
-Vue.Js without Node.js.
+Vue.js without Node.js.
 
 ### Loading Vue modules in `index.html`
 
 The application shell can load Vue and related libraries from local files or fixed URLs by using an [import map](https://developer.mozilla.org/docs/Web/HTML/Element/script/type/importmap). The page then starts the application by loading one module entry point.
 
 ```html
+<div id="main"></div>
+
 <script type="importmap">
 {
   "imports": {
@@ -43,6 +45,8 @@ The application shell can load Vue and related libraries from local files or fix
 </script>
 <script type="module" src="./code/main.js"></script>
 ```
+
+The `<div id="main"></div>` element is the root mount target used later by `app.mount('#main')`.
 
 This does three things:
 
@@ -171,6 +175,18 @@ const routes = [
     meta: { title: 'Record Details', requiresLogin: true }
   },
   {
+    path: '/records/summary/:id',
+    name: 'RecordSummary',
+    component: () => import('./pages/records/summary.js'),
+    meta: { title: 'Record Summary', requiresLogin: true }
+  },
+  {
+    path: '/records/files/:id',
+    name: 'RecordFiles',
+    component: () => import('./pages/records/files.js'),
+    meta: { title: 'Record Files', requiresLogin: true }
+  },
+  {
     path: '/login',
     name: 'Login',
     component: () => import('./pages/login.js')
@@ -205,6 +221,8 @@ This routing model has several characteristics:
 - each page is loaded with dynamic `import(...)`
 - route metadata can hold page title and access rules
 - the login guard reads the shared store through `store._keys.isLoggedIn`
+
+The route names above match the links used later in the `records/detail.html` template, so the page module and router sample describe the same application shape.
 
 The original router also clears previous error state before navigation and updates the page title from route metadata.
 
@@ -302,7 +320,10 @@ function deserializeState(raw) {
 
 async function save(state) {
   sessionStorage.setItem(storageKey, JSON.stringify(serializeState(state)))
-  channel.postMessage({ type: 'session_data' })
+  channel.postMessage({
+    type: 'session_data',
+    state: serializeState(state)
+  })
 }
 
 async function load() {
@@ -315,6 +336,28 @@ async function load() {
 
   return deserializeState(raw)
 }
+
+channel.onmessage = (event) => {
+  const message = event.data
+
+  if (message?.type === 'new_tab') {
+    const raw = sessionStorage.getItem(storageKey)
+    if (raw) {
+      channel.postMessage({
+        type: 'session_data',
+        state: JSON.parse(raw)
+      })
+    }
+  }
+
+  if (message?.type === 'session_data' && message.state) {
+    sessionStorage.setItem(storageKey, JSON.stringify(message.state))
+  }
+
+  if (message?.type === 'logout') {
+    sessionStorage.removeItem(storageKey)
+  }
+}
 ```
 
 This arrangement supports two separate goals:
@@ -322,11 +365,11 @@ This arrangement supports two separate goals:
 1. state survives reloads in the current tab through `sessionStorage`
 2. tabs can notify each other about login, logout, or session refresh through `BroadcastChannel`
 
-In the referenced code, messages such as `new_tab`, `session_data`, and `logout` are used to copy session state into a newly opened tab and to clear state consistently when a logout happens.
+In this pattern, `sessionStorage` remains tab-local, while `BroadcastChannel` is the cross-tab path that can request or send a serialized copy of the current session state. The store layer can then react to those messages by reloading persisted state or committing the updated login data into Vuex.
 
 ## Pages and API access
 
-Modeling pages in Vue.Js.
+Modeling pages in Vue.js.
 
 ### Loading page templates from separate HTML files
 
@@ -355,9 +398,8 @@ export default {
   setup() {
     const data = ref({})
     const loaded = ref(false)
-    const showDetails = ref(false)
 
-    return { data, loaded, showDetails }
+    return { data, loaded }
   },
   async mounted() {
     await this.fetchData(this.$route.params?.id)

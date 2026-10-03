@@ -1,7 +1,7 @@
 <!-- tags: aws, cognito, python, fastapi, vue -->
 # AWS Cognito with FastAPI and Vue SPA
 
-Setup notes for wiring [AWS Cognito](https://docs.aws.amazon.com/cognito/) into a Python FastAPI backend and a Vue.js SPA.
+Setup notes for wiring [AWS Cognito](https://docs.aws.amazon.com/cognito/) into a Python FastAPI backend and a Vue.js SPA, with [user pools](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools.html), [app clients](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-client-apps.html), [hosted UI](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-hosted-ui-user-experience.html), [resource servers](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-define-resource-servers.html), and [identity pools](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-identity.html).
 
 This page lists the main moving parts:
 
@@ -22,6 +22,25 @@ This page lists the main moving parts:
 - **FastAPI backend IAM role** accesses SQS or RDS
 
 Cognito user pools authenticate users. They do not directly give the backend permission to call SQS or RDS. That is handled by the IAM role attached to the compute running FastAPI, for example an ECS task role, EC2 role, or Lambda execution role.
+
+## Token model in one view
+
+| Token | Main use in this flow | Typical backend treatment |
+|---|---|---|
+| ID token | user identity data for the client application | not used as the API bearer token in this flow |
+| access token | bearer token sent from the SPA to FastAPI | validate signature, issuer, token type, client binding, and scopes |
+| refresh token | obtain new tokens without interactive login | handled by the client flow, not sent to FastAPI API endpoints |
+
+For this post's API flow, the SPA sends the **access token** to FastAPI. The backend validates that token and reads claims such as `scope`, `sub`, `client_id`, and `token_use`.
+
+## Login flow in one view
+
+1. the SPA redirects the browser to the Cognito hosted login page
+2. the user signs in against the user pool
+3. Cognito redirects back with an authorization code
+4. the SPA exchanges that code for tokens with PKCE
+5. the SPA sends the access token to FastAPI
+6. FastAPI validates the token and handles the request
 
 ## Required components
 
@@ -53,6 +72,8 @@ Save the returned `Id` as `USER_POOL_ID`.
 ## 2. Create an app client for the SPA
 
 For a browser SPA, use authorization code flow with PKCE.
+
+The app client is the OAuth configuration object for the SPA. It defines which redirect URIs, flows, and scopes that frontend may use.
 
 ```bash
 aws cognito-idp create-user-pool-client \
@@ -154,7 +175,8 @@ A typical check is:
 
 - token is valid
 - issuer matches the user pool
-- token is intended for the configured client or flow
+- token is an access token, not an ID token
+- token is bound to the configured app client or flow
 - `scope` contains `api.demo/read` for a read endpoint
 
 So the resource server defines the allowed scope vocabulary, and the API enforces it.
@@ -237,7 +259,7 @@ Identity pools are also not used for direct RDS connections from a browser SPA i
 
 ## FastAPI: validate Cognito JWT
 
-The API should accept bearer tokens and validate them against the Cognito JWKS.
+The API should accept bearer tokens and validate them against the Cognito [JWKS](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-access-token.html).
 
 Install packages:
 
@@ -290,9 +312,12 @@ def verify_access_token(token: str = Depends(get_bearer_token)) -> dict[str, Any
             token,
             key,
             algorithms=['RS256'],
-            audience=APP_CLIENT_ID,
             issuer=ISSUER,
         )
+        if claims.get('token_use') != 'access':
+            raise HTTPException(status_code=401, detail='Expected access token')
+        if claims.get('client_id') != APP_CLIENT_ID:
+            raise HTTPException(status_code=401, detail='Unexpected client')
         return claims
     except JWTError as exc:
         raise HTTPException(status_code=401, detail='Invalid token') from exc
@@ -311,9 +336,12 @@ Notes:
 
 - for APIs, validate the **access token**
 - check `issuer`
-- check `audience` or client binding for the selected flow
+- check `token_use` is `access`
+- check client binding such as `client_id` for the selected flow
 - if custom scopes are used, inspect the `scope` claim
 - cache JWKS instead of fetching it on every request
+
+The example returns only a small claim subset to keep the API contract visible. Token verification and response shaping stay separate concerns.
 
 ### FastAPI: enforce a custom scope
 
@@ -383,6 +411,8 @@ The user identity comes from Cognito. AWS service access comes from the backend 
 
 The hosted UI uses authorization code flow with PKCE.
 
+The hosted UI section here uses direct OAuth endpoints so the redirect and token exchange stay visible in the code.
+
 Minimal config:
 
 ```javascript
@@ -443,6 +473,9 @@ import { authConfig } from './authConfig'
 export async function handleCallback() {
   const code = new URLSearchParams(window.location.search).get('code')
   const verifier = sessionStorage.getItem('pkce_verifier')
+  if (!code || !verifier) {
+    throw new Error('Missing authorization code or PKCE verifier')
+  }
 
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
@@ -457,13 +490,19 @@ export async function handleCallback() {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
   })
+  if (!response.ok) {
+    throw new Error('Token exchange failed')
+  }
 
   const tokens = await response.json()
   localStorage.setItem('access_token', tokens.access_token)
   localStorage.setItem('id_token', tokens.id_token)
+  sessionStorage.removeItem('pkce_verifier')
   window.location.href = '/'
 }
 ```
+
+The example stores tokens in `localStorage` to keep the flow visible. Token storage strategy is a separate browser security topic from Cognito configuration itself.
 
 Call the API:
 
@@ -512,6 +551,7 @@ onMounted(async () => {
 ## Summary points
 
 - SPA uses Cognito user pool, app client, and hosted login
+- SPA sends the **access token** to FastAPI, not the ID token
 - FastAPI validates Cognito JWTs
 - backend IAM role, not Cognito, gives access to SQS or RDS
 - identity pool is only needed when the client must obtain temporary AWS credentials and call AWS services directly
