@@ -498,7 +498,7 @@ function formatCodeLanguageLabel(language) {
     return "";
   }
 
-  return `@ ${CODE_LANGUAGE_LABELS.get(normalized) || normalized}`;
+  return CODE_LANGUAGE_LABELS.get(normalized) || normalized;
 }
 
 function shellTokenBoundary(value) {
@@ -1233,7 +1233,12 @@ async function appendHighlighting(container) {
     if (languageLabel) {
       const label = document.createElement("span");
       label.className = "code-block-language";
-      label.textContent = languageLabel;
+      const marker = document.createElement("strong");
+      marker.className = "code-block-language-marker";
+      marker.textContent = "@";
+      const text = document.createElement("span");
+      text.textContent = languageLabel;
+      label.append(marker, text);
       controls.append(label);
     }
 
