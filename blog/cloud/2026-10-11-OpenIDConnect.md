@@ -229,13 +229,13 @@ In a Python application, the generic placeholders from the later examples map to
 - `CLIENT_SECRET` → client secret value from the app registration, if the app uses one
 - `REDIRECT_URI` → callback URI configured under the Web platform in the app registration
 
-The Python samples in this article use three distinct styles:
+The Python samples in this article use three recurring styles:
 
 1. **Raw protocol examples** use general HTTP and web libraries such as `httpx`, `requests`, FastAPI, or Flask without an OIDC helper library. Those samples keep discovery, redirect construction, token POSTs, and token validation steps visible in application code.
 2. **Entra ID + MSAL examples** use [MSAL Python](https://pypi.org/project/msal/) for delegated or confidential-client token handling against Entra ID.
 3. **Entra ID + `azure.identity` examples** use the [Azure Identity library for Python](https://learn.microsoft.com/python/api/overview/azure/identity-readme?view=azure-python) for Azure SDK credential acquisition and token retrieval.
 
-When one of those sample styles does not apply to a particular flow, the section states that directly instead of forcing an artificial example.
+The FastAPI + [Authlib](https://www.authlib.org/) section later in the article is a separate helper-library alternative for the same Entra ID web sign-in flow. When one of these sample styles does not apply to a particular flow, the section states that directly instead of forcing an artificial example.
 
 The same Entra ID values can also be wired into a server-side FastAPI sign-in flow. In the following example, the callback setting is named `REDIRECT_URL`, but it still corresponds to the redirect URI registered on the app registration's **Web** platform entry.
 
@@ -438,7 +438,7 @@ The callback route returns JSON here so the token exchange and extracted claims 
 
 ### Alternative FastAPI implementation with Authlib
 
-The same Entra ID sign-in flow can also be expressed through `Authlib`'s Starlette client integration. In this version, discovery, authorization-request construction, code exchange, and ID token parsing are delegated to the library instead of being written out step by step in the application code.
+The same Entra ID sign-in flow can also be expressed through [Authlib](https://www.authlib.org/)'s Starlette client integration. In this version, discovery, authorization-request construction, code exchange, and ID token parsing are delegated to the library instead of being written out step by step in the application code.
 
 This is still the OpenID Connect **authorization code flow** for a **confidential web application**: the browser is redirected to Entra ID, the callback receives an authorization code, and the FastAPI backend exchanges that code by using the client secret before creating its own application session.
 
@@ -555,13 +555,15 @@ async def auth_callback(request: Request):
 
 @app.get("/logout")
 async def logout(request: Request):
+    # This route clears only the local app session.
+    # For provider logout, redirect to Entra ID's end-session endpoint as shown later.
     request.session.clear()
     return RedirectResponse(url="/")
 ```
 
 The earlier FastAPI example keeps the protocol mechanics visible in application code by fetching the discovery document, generating PKCE values, building the authorization redirect, posting to the token endpoint, and checking the `nonce` explicitly. The Authlib version moves those operations behind `authorize_redirect`, `authorize_access_token`, and `parse_id_token`.
 
-As in the earlier example, the callback URL configured in Entra ID must exactly match `REDIRECT_URI`. The application still relies on server-side session storage through `SessionMiddleware`, and production use still requires a strong session secret and the library's normal token-validation path.
+As in the earlier example, the callback URL configured in Entra ID must exactly match `REDIRECT_URI`. The `/logout` route shown here clears only the local application session. If the sign-out sequence also needs provider logout, the browser must still be redirected to the Entra ID `end_session_endpoint` described later in **Logout flow**. The application still relies on server-side session storage through `SessionMiddleware`, and production use still requires a strong session secret and the library's normal token-validation path.
 
 | aspect | detailed FastAPI example above | Authlib alternative |
 | --- | --- | --- |
