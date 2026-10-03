@@ -12,15 +12,15 @@ A common split is:
 
 ## Quick mental model
 
-| Concept | Meaning | Typical rule |
-|---|---|---|
-| managed environment | shared Container Apps runtime boundary | use one environment for apps that share network, logging, and internal communication boundaries |
-| container app | one independently deployed service | use one app per service with its own ingress, identity, scale, and revision lifecycle |
-| revision | versioned snapshot of one container app configuration | use for rollout, rollback, and traffic shifting |
-| replica | running instance of one revision | use scaling to change replica count, not app structure |
-| ingress | HTTP entry for a container app | use external ingress for public entry, internal ingress for environment-only access |
-| secret | configuration value stored in the app configuration | use for connection strings, keys, and Key Vault references |
-| managed identity | Azure AD identity for the app | use for ACR pulls and access to Key Vault, Storage, and other Azure services |
+| Concept | Meaning | Related Kubernetes concept | Typical rule |
+|---|---|---|---|
+| managed environment | shared Container Apps runtime boundary | cluster or shared namespace boundary, depending on which aspect is being compared | use one environment for apps that share network, logging, and internal communication boundaries |
+| container app | one independently deployed service | deployment plus service, in the common HTTP case | use one app per service with its own ingress, identity, scale, and revision lifecycle |
+| revision | versioned snapshot of one container app configuration | deployment rollout state or ReplicaSet-like version boundary | use for rollout, rollback, and traffic shifting |
+| replica | running instance of one revision | pod replica | use scaling to change replica count, not app structure |
+| ingress | HTTP entry for a container app | service plus ingress route | use external ingress for public entry, internal ingress for environment-only access |
+| secret | configuration value stored in the app configuration | Secret | use for connection strings, keys, and Key Vault references |
+| managed identity | Azure AD identity for the app | service account plus external cloud identity binding, depending on the cluster setup | use for ACR pulls and access to Key Vault, Storage, and other Azure services |
 
 ### Environment, app, revision, and replica
 
@@ -109,6 +109,21 @@ The normal starting point is:
 
 That default keeps scaling, identity, and revision behavior easier to reason about.
 
+### Reading a Container App YAML definition
+
+The YAML snippets in this post are usually **Container Apps resource fragments**, not standalone files. Read them as the `properties`, `configuration`, or `template` parts of a Container App definition. The official YAML shape is documented in Microsoft Learn for [Container Apps resource definitions](https://learn.microsoft.com/azure/container-apps/azure-resource-manager-api-spec).
+
+In practice, one complete Container App YAML definition usually contains:
+
+- top-level resource metadata such as `type`, `location`, and `identity`
+- `properties.managedEnvironmentId` to place the app in one Container Apps environment
+- `properties.configuration` for ingress, registries, secrets, and revision-related settings
+- `properties.template` for the workload itself: containers, environment variables, probes, volumes, and scale settings
+
+One such YAML file defines **one Container App resource**. It can contain several **containers** inside `template.containers`, but it does not usually define several different Container Apps at once. If the deployment has `frontend-app`, `backend-app`, and `worker-app`, that normally means three app definitions, whether those are stored as three YAML files or generated from a larger infrastructure template.
+
+For readers coming from Kubernetes, the inner workload shape looks familiar in the places where containers are described: image, environment variables, probes, resources, and volume mounts are still attached to container entries. The main difference is where the variability points sit. In Kubernetes, those concerns are usually spread across several resource types such as `Deployment`, `Service`, `Ingress`, `Secret`, and sometimes `HorizontalPodAutoscaler`. In Container Apps, more of that app-level behavior is gathered into one resource definition under `configuration` and `template`, while the shared environment, private networking, and some storage registration stay outside the app definition.
+
 ### One app with more than one container
 
 A single container app can run more than one container in the same replica. This is the closest Container Apps concept to multiple containers in one pod. Use it when containers must share the same lifecycle, local network namespace, and storage mounts.
@@ -119,18 +134,7 @@ Typical cases:
 - app container plus a local proxy
 - app container plus a log or metrics helper
 
-In practice, one complete Container App YAML definition usually contains. The official YAML shape is documented in Microsoft Learn for [Container Apps resource definitions](https://learn.microsoft.com/azure/container-apps/azure-resource-manager-api-spec):
-
-- top-level resource metadata such as `type`, `location`, and `identity`
-- `properties.managedEnvironmentId` to place the app in one Container Apps environment
-- `properties.configuration` for ingress, registries, secrets, and revision-related settings
-- `properties.template` for the workload itself: containers, environment variables, probes, volumes, and scale settings
-
-One such YAML file defines **one Container App resource**. It can contain several **containers** inside `template.containers`, but it does not usually define several different Container Apps at once. If the deployment has `frontend-app`, `backend-app`, and `worker-app`, that normally means three app definitions, whether those are stored as three YAML files or generated from a larger infrastructure template.
-
 Example with a Node.js Express container and a sidecar:
-
-> The YAML snippets in this post are usually **Container Apps resource fragments**, not standalone files. Read them as the `properties`, `configuration`, or `template` parts of a Container App definition. They show shape and field placement first, then the later deployment section shows one complete file that can be passed to Azure CLI.
 
 ```yaml
 properties:
