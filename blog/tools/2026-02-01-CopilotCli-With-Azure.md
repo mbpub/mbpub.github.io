@@ -512,35 +512,11 @@ The same pattern also works as a one-shot command:
 incus exec copilot-dev -- su - dev -c 'cd /workspace/project && copilot'
 ```
 
-If the command is a Bash function defined in `~/.bashrc`, for example `cop()`, the `su - dev -c '...'` form does not load that function by itself. Many default `~/.bashrc` files also return immediately for non-interactive shells, so sourcing that file inside `bash -lc` still does not reach later function definitions. The custom code in bash needs to be before:
-
-```bash
-case $- in
-  *i*) ;;
-  *) return;;
-esac
-```
-
-One stable layout is to keep the function in a separate file and source that file from both `~/.bashrc` and the one-shot Incus command:
-
-```bash
-cat > ~/.copilot-functions.sh <<'EOF'
-cop() {
-  copilot --disable-client-telemetry "$@"
-}
-EOF
-echo 'source ~/.copilot-functions.sh' >> ~/.bashrc
-```
-
-Then use:
-
-```bash
-incus exec copilot-dev -- su - dev -c "bash -lc 'source ~/.copilot-functions.sh && cd /workspace/project && cop'"
-```
+In this layout, the `dev` account is a normal non-`sudo` user, so `copilot --yolo` does not cross into container root privileges by itself. The approval bypass still applies to every action available to `dev`, including edits in `/workspace/project` and other user-writable paths. Because `/workspace/project` is a bind mount, writes there apply directly to the host copy of the repository.
 
 ### Helper script: restore, remount, and start Copilot CLI
 
-The default flow below only replaces the mounted project path and starts Copilot CLI. Snapshot restore is available as an explicit `--restore` option for cases where the container filesystem needs to return to `clean-base` before the session starts. The command sources a separate helper file so a Bash function such as `cop()` is available without interactive-shell warnings and without depending on non-interactive `~/.bashrc` behavior.
+The default flow below only replaces the mounted project path and starts Copilot CLI. Snapshot restore is available as an explicit `--restore` option for cases where the container filesystem needs to return to `clean-base` before the session starts. Arguments after `--` are passed through to `copilot`, so flags such as `--yolo` can be forwarded explicitly.
 
 ```bash
 #!/usr/bin/env bash
@@ -552,18 +528,35 @@ DEVICE_NAME="project"
 CONTAINER_PATH="/workspace/project"
 
 restore_first=false
+target_input=""
+copilot_args=()
 
-if [[ "${1:-}" == "--restore" ]]; then
-  restore_first=true
-  shift
-fi
-
-if [[ $# -gt 1 ]]; then
-  echo "Usage: $0 [--restore] [project-path]" >&2
-  exit 1
-fi
-
-target_input="${1:-}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --restore)
+      restore_first=true
+      shift
+      ;;
+    --)
+      shift
+      copilot_args=("$@")
+      break
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      echo "Usage: $0 [--restore] [project-path] [-- copilot-args...]" >&2
+      exit 1
+      ;;
+    *)
+      if [[ -n "$target_input" ]]; then
+        echo "Usage: $0 [--restore] [project-path] [-- copilot-args...]" >&2
+        exit 1
+      fi
+      target_input="$1"
+      shift
+      ;;
+  esac
+done
 
 if [[ -z "$target_input" ]]; then
   target_input="$(pwd -P)"
@@ -614,7 +607,13 @@ done < <(
 
 incus config device add "$CONTAINER" "$DEVICE_NAME" disk source="$target_dir" path="$CONTAINER_PATH" >/dev/null 2>&1
 incus start "$CONTAINER" >/dev/null 2>&1 || true
-incus exec "$CONTAINER" -- su - dev -c "bash -lc 'source ~/.copilot-functions.sh && cd /workspace/project && cop'"
+
+cmd='cd /workspace/project && copilot --disable-client-telemetry'
+for arg in "${copilot_args[@]}"; do
+  printf -v cmd '%s %q' "$cmd" "$arg"
+done
+
+incus exec "$CONTAINER" -- su - dev -c "bash -lc $(printf '%q' "$cmd")"
 ```
 
 Run the script from WSL2 with an explicit path:
@@ -633,6 +632,12 @@ Include snapshot restore only when the container should return to the saved base
 
 ```bash
 ./copilot-incus.sh --restore /mnt/c/Users/you/project
+```
+
+Pass Copilot CLI arguments through to `copilot` after `--`:
+
+```bash
+./copilot-incus.sh /mnt/c/Users/you/project -- --yolo
 ```
 
 ### 10) Common problems
