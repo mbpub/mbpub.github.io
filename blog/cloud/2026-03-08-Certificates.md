@@ -2475,6 +2475,124 @@ That `crl.pem` file is then copied to the OpenVPN server and referenced directly
 crl-verify crl.pem
 ```
 
+## SSH key pairs, per-user authorization, and PKI
+
+SSH also uses asymmetric keys, but the common OpenSSH trust model is different from the X.509 certificate model used by TLS. The following sections separate the per-user login keys, the server host keys, and the cases where SSH uses its own CA-style certificate format.
+
+### Per-user SSH key files
+
+In normal SSH public-key authentication, each user generates a key pair locally. The private key stays with that user, and the public key is copied to the target account on each server that should accept that login.
+
+| File | Meaning | Typical location |
+| --- | --- | --- |
+| `id_ed25519` | user's private SSH key | local `~/.ssh/` directory; never copied to the server |
+| `id_ed25519.pub` | user's public SSH key | copied into the target account's `~/.ssh/authorized_keys` |
+| `ssh_host_ed25519_key` | server host private key | server-side `/etc/ssh/`; never copied to clients |
+| `ssh_host_ed25519_key.pub` | server host public key | presented to clients and recorded in `known_hosts` or validated through a host CA |
+
+Example user-key generation:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -C "alice@example"
+```
+
+That command writes a private key file and the matching public key file. Different users normally generate different key pairs. A public key can be installed for more than one account or more than one server, but the private key still remains only with its owner.
+
+### Copying the public key to a server account
+
+Only the public key is copied to the server for login authorization. The server stores that public key as an allowed login key for one specific account.
+
+Example with `ssh-copy-id`:
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519.pub alice@server.example
+```
+
+Equivalent manual flow:
+
+```bash
+cat ~/.ssh/id_ed25519.pub
+```
+
+The single-line public key output is appended to the target user's `~/.ssh/authorized_keys` file on the server. In the common OpenSSH layout, `~/.ssh` is owned by that user with mode `700`, and `authorized_keys` is mode `600`.
+
+The important mapping is:
+
+```text
+[alice private key on client] <-> [alice public key in alice's authorized_keys on server]
+```
+
+That mapping is per account. Adding Alice's public key to Bob's `authorized_keys` would authorize Alice's key for Bob's account instead.
+
+### How SSH uses the keys during login
+
+The login flow uses the private and public halves in different places:
+
+1. the client connects to `sshd` on the server
+2. the server proves its host identity with its host private key, and the client checks the host public key against `known_hosts` or a configured host CA
+3. the client proves user-key possession by signing SSH handshake data with the user's private key
+4. the server verifies that signature against the public key listed in that account's `authorized_keys`
+
+The server never needs the user's private key. The client never needs the server host private key. The shareable objects are the public keys.
+
+### What is private and what is public
+
+The private and public sides line up as follows:
+
+| Object | Private or public | Who keeps it |
+| --- | --- | --- |
+| user login key such as `id_ed25519` | private | the user or the user's agent/token |
+| user login key such as `id_ed25519.pub` | public | copied to each target account that should accept that user |
+| server host key such as `ssh_host_ed25519_key` | private | the SSH server |
+| server host key such as `ssh_host_ed25519_key.pub` | public | clients verify or pin it |
+
+This is the same asymmetric-key split used by TLS certificates: the private key stays secret, and the public key is the part distributed to others. The main difference is how the identity and trust are recorded.
+
+### How plain SSH keys relate to PKI
+
+Default SSH public-key login is usually direct key authorization rather than full certificate-chain PKI. The server trusts a specific public key because that key appears in `authorized_keys`, and the client trusts the server host because the host key is pinned in `known_hosts` or distributed by local policy.
+
+That means the default SSH model usually has:
+
+- no CSR step
+- no X.509 certificate carrying a subject and SAN
+- no root-to-intermediate certificate chain
+- no separate CA signature required for each user key
+
+The trust anchor is the configured public key entry itself. That is why plain SSH key distribution is often described as key pinning or direct key authorization rather than certificate-based PKI.
+
+### SSH certificates and SSH-specific CA signing
+
+OpenSSH also supports its own certificate format. In that model, a CA signs an SSH public key, and the resulting SSH certificate is used together with the original private key. This is a CA-based trust model, but it is separate from X.509 and TLS certificates.
+
+Example of signing a user public key with an SSH CA:
+
+```bash
+ssh-keygen -s user-ca \
+  -I alice-2026-12 \
+  -n alice \
+  -V +52w \
+  ~/.ssh/id_ed25519.pub
+```
+
+That writes an SSH certificate file such as `id_ed25519-cert.pub`. The user still authenticates with the original private key, but the server now validates the CA signature on the SSH certificate and checks whether the listed principal such as `alice` is allowed for that login. On the server side, the CA public key is commonly configured with `TrustedUserCAKeys`.
+
+The host side has an equivalent model. A host key can be signed by an SSH host CA, and clients can trust that host CA instead of pinning each individual host key.
+
+### Plain SSH keys, SSH certificates, and TLS certificates compared
+
+These three models all use asymmetric cryptography, but they bind identity and trust in different ways.
+
+| Aspect | Plain SSH public-key login | SSH certificate login | TLS / X.509 certificate login |
+| --- | --- | --- | --- |
+| user key generation | user runs `ssh-keygen` locally | user runs `ssh-keygen` locally, then CA signs the public key | subject generates key and CSR, then CA signs the CSR |
+| trust anchor | exact key entry in `authorized_keys` or exact host key in `known_hosts` | SSH CA public key | trusted root or intermediate CA chain |
+| public object distributed | raw SSH public key text | SSH public key plus SSH certificate file | X.509 certificate chain |
+| identity binding | account or host is bound by local SSH configuration | CA-signed principals and validity interval inside the SSH certificate | subject, SAN, issuer, and extensions inside the X.509 certificate |
+| private key location | stays with the client user or server host | stays with the client user or server host | stays with the server, client, or CA depending on the role |
+
+In all three cases, the private key remains secret and the public side is distributed. The main distinction is whether trust comes from a directly configured public key, an SSH CA signature, or an X.509 CA chain.
+
 ## Using certificates in application code
 
 Application code usually deals with certificates in two separate roles:
