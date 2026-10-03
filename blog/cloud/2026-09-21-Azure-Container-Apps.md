@@ -31,6 +31,15 @@ These boundaries are the most important Container Apps concepts to keep separate
 - **revision**: one version of an app's template and configuration
 - **replica**: one running copy of a revision
 
+The relation is:
+
+- one **environment** can host many **apps**
+- each **app** belongs to exactly one environment
+- apps in the same environment share the same Container Apps runtime boundary
+- apps do **not** become one deployment unit just because they share an environment
+
+That means the environment is the shared platform layer, while each app still has its own image, revision history, scaling settings, secrets, identity, and ingress rules.
+
 Read the scaling model as:
 
 1. deploy a container app
@@ -43,6 +52,25 @@ That means:
 - several services usually means several **apps**
 - rollout versions usually means several **revisions**
 - more capacity usually means more **replicas**
+
+### What apps in the same environment share
+
+Apps in the same environment share:
+
+- the same managed environment resource
+- the same environment-level VNet attachment
+- the same internal service-to-service boundary
+- the same Log Analytics destination and environment-level platform integration
+
+Apps in the same environment do **not** automatically share:
+
+- identities
+- secrets
+- revision lifecycle
+- replica count
+- ingress exposure
+
+This is why `frontend-app` and `backend-app` can live in the same environment and VNet boundary, while still keeping separate ingress, separate scaling, and separate configuration.
 
 ### Request flow in one view
 
@@ -66,6 +94,8 @@ Assume an application split into:
 - `worker`: background processor, image stored in ACR
 
 In [Azure Container Apps environments](https://learn.microsoft.com/azure/container-apps/environment), these are usually deployed as separate container apps. Separate apps have their own ingress, scaling rules, revision history, secrets, and identity.
+
+When the environment is VNet-integrated, that VNet attachment is shared by all apps in that environment. The apps do not each attach to the VNet separately. Instead, the environment is the network anchor, and the apps inherit that shared network reachability through the environment.
 
 ### One service per app as the default
 
@@ -711,6 +741,14 @@ The backend app can then read:
 ### Internal service discovery
 
 Container Apps provides internal service-to-service communication inside the environment. For multi-app systems, keep service names stable and pass the backend base URL through environment variables or service configuration.
+
+The important boundary is the environment itself. Apps in the same environment can call each other through internal ingress and environment-scoped hostnames. Apps in different environments do not get that same built-in internal routing relationship automatically, even if both environments are connected to VNets.
+
+That is why the example keeps `frontend-app` and `backend-app` in the same `aca-env-demo` environment:
+
+- `frontend-app` reaches `backend-app` over the environment's internal routing path
+- `backend-app` reaches private endpoints and PostgreSQL through the environment's shared VNet connectivity
+- both apps stay separate deployment units even though they share that environment boundary
 
 Example:
 
