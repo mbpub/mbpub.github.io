@@ -15,7 +15,7 @@ This page focuses on the setup path for a small web app:
 
 The examples here are adapted from a small FastAPI sample app.
 
-## What you create in Entra ID
+## Entra ID components
 
 For a typical confidential web app, you usually create:
 
@@ -220,7 +220,7 @@ async def logout(request: Request):
     return RedirectResponse(url="/")
 ```
 
-## What this Python code is doing
+## Python code behavior
 
 The important parts are:
 

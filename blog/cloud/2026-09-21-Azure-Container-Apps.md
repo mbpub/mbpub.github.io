@@ -726,7 +726,7 @@ A practical layout for the example system is:
 - one Application Insights resource
 - optional Front Door for global HTTPS entry
 
-### What to keep separate
+### Separation boundaries
 
 Keep these as separate container apps instead of separate containers in one replica when they need different:
 

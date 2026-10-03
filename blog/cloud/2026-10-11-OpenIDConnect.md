@@ -499,7 +499,7 @@ For browser-only applications, refresh-token handling depends on the provider an
 
 ## Validation checklist
 
-### What to validate
+### Validation checklist items
 
 For a web app using OIDC, common checks include:
 

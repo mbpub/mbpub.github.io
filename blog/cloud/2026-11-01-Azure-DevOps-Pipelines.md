@@ -142,7 +142,7 @@ This is already a real multi-stage pipeline:
 - Prod deployment reuses the exact same artifact
 - Prod waits for Dev because of `dependsOn: DeployDev`
 
-## What runs in parallel
+## Parallel execution
 
 Parallelism in Azure DevOps is mostly about **jobs** and **stages without dependencies**.
 
@@ -187,7 +187,7 @@ stages:
 
 `dependsOn: []` removes the default sequential dependency, so `SecurityScan` does not wait for the previous stage.
 
-### What does not run in parallel automatically
+### Automatic non-parallel behavior
 
 - Steps inside one job run sequentially.
 - A stage waits for the stages it depends on.
@@ -196,7 +196,7 @@ stages:
 
 Actual concurrency also depends on how many Microsoft-hosted or self-hosted parallel jobs your organization has.
 
-## How to structure multi-stage pipelines
+## Multi-stage pipeline structure
 
 A common structure keeps each stage responsible for one clear outcome.
 

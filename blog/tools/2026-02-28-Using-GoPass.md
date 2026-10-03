@@ -4,7 +4,7 @@
 
 [`gopass`](https://www.gopass.pw/) works on Windows from [Git Bash](https://gitforwindows.org/) with [GPG](https://gnupg.org/documentation/) backed encryption, but the main friction point is usually the passphrase prompt flow. [Gpg4win](https://www.gpg4win.org/) exists as a Windows option, but this setup uses Git Bash with loopback mode instead.
 
-## What this setup is for
+## Setup scope
 
 This setup fits a Windows workstation where:
 
@@ -82,7 +82,7 @@ The cache settings keep the passphrase available for a longer session window:
 - `default-cache-ttl 14400` keeps the cached passphrase for 4 hours.
 - `max-cache-ttl 28800` allows reuse for up to 8 hours.
 
-## Why loopback mode was used
+## Loopback mode use
 
 Loopback mode keeps the prompt flow tied to the shell session and avoids depending on a separate GUI prompt path. The behavior is documented in the [GnuPG pinentry mode options](https://gnupg.org/documentation/manuals/gnupg/GPG-Esoteric-Options.html).
 

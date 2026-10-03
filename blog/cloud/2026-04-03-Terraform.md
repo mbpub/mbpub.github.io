@@ -533,7 +533,7 @@ Too many tiny states can also become hard to manage. For smaller setups, two or 
 
 State is one of the most important operational parts of Terraform. It tells Terraform what it already manages and is the basis for planning changes safely.
 
-### Why state matters
+### State importance
 
 [Terraform state](https://developer.hashicorp.com/terraform/language/state) is used to:
 
@@ -650,7 +650,7 @@ Practice:
 
 Terraform also supports external data sources for cases where Terraform needs input from an external script or program.
 
-### What external data is for
+### External data purpose
 
 The [`external` data source](https://registry.terraform.io/providers/hashicorp/external/latest/docs/data-sources/external) runs an external program and reads JSON output from it.
 

@@ -101,7 +101,7 @@ uv run python --version
 uv run uvicorn app.main:app --reload
 ```
 
-## How the project file works
+## Project file structure
 
 The main project file is `pyproject.toml`.
 
@@ -445,7 +445,7 @@ uv run ruff check .
 uv run mypy app
 ```
 
-## When `uv` fits the workflow
+## `uv` workflow fit
 
 `uv` is commonly used in workflows that need:
 

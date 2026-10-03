@@ -109,7 +109,7 @@ eb open
 eb logs
 ```
 
-### When it fits
+### Elastic Beanstalk fit
 
 Elastic Beanstalk fits well when the application is a standard web service and the deployment should stay close to a traditional platform-as-a-service model. It is usually simpler than ECS, but less flexible than a container-first orchestration model.
 
@@ -164,7 +164,7 @@ aws apprunner create-service \
   --source-configuration ImageRepository="{ImageIdentifier=123456789012.dkr.ecr.us-east-1.amazonaws.com/fastapi-example:latest,ImageRepositoryType=ECR,ImageConfiguration={Port=8000}}"
 ```
 
-### When it fits
+### App Runner fit
 
 App Runner fits well for public-facing APIs and web services where the goal is to avoid managing clusters, EC2 instances, or load balancer details. It is more focused than Elastic Beanstalk and usually simpler than ECS for a single HTTP service.
 
@@ -259,7 +259,7 @@ aws ecs create-service \
   --network-configuration "awsvpcConfiguration={subnets=[subnet-aaa111,subnet-bbb222],securityGroups=[sg-aaa111],assignPublicIp=ENABLED}"
 ```
 
-### When it fits
+### ECS fit
 
 ECS fits well when the deployment already uses Docker and needs explicit control over runtime resources, networking, [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/), and service topology. It requires more setup than App Runner or Elastic Beanstalk, but it gives a cleaner path for multi-container and production-oriented container operations.
 

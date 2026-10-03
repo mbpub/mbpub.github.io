@@ -396,7 +396,7 @@ Parameter files should answer:
 - hosted zone IDs
 - mandatory tags
 
-### What belongs in which stack
+### Stack responsibilities
 
 | Stack | Owns |
 |---|---|

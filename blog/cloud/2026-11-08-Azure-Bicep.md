@@ -463,7 +463,7 @@ Parameter files should answer:
 
 ## Deployment workflow
 
-### What belongs in which file
+### File responsibilities
 
 | File | Owns |
 |---|---|

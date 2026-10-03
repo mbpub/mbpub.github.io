@@ -542,7 +542,7 @@ This cache is intentionally small and local to the browser tab. It reduces repea
 
 ## Summary of the pattern
 
-### What this pattern provides
+### Pattern summary
 
 A browser-only Vue SPA can stay modular without a Node.js toolchain when it uses:
 

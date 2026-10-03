@@ -5,7 +5,7 @@ A time-series stores values that change over time. In this model, each data poin
 
 This post describes a SQL model for multi-temporal time-series in [DuckDB](https://duckdb.org/). The structure is append-only, supports recomputation of past values, and allows queries such as: what did the system know about January and February when the viewport was March, and what changed when the viewport moved to April.
 
-## Why multi-temporal
+## Multi-temporal model
 
 In many analytical systems, past values are not fixed forever. A later import can correct a value for a past month. A deletion can be represented after the original value was already visible. A missing value can later become known. The database therefore needs to preserve multiple versions of the same business-time point.
 
@@ -224,7 +224,7 @@ WHERE COALESCE(IsDeleted, FALSE) = FALSE;
 
 If the same query is executed with an April viewport, the result can differ even though the requested business range is unchanged.
 
-## Why filtering order matters
+## Filtering order
 
 For one entity, multiple rows can exist for the same `ValueTime`. Those rows represent different versions of the same business-time point. The reduction to one row per `(EntityId, ValueTime)` must happen before applying filters that depend on the resolved state, such as `IsDeleted` or `IsMissing`.
 

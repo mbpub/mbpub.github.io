@@ -5,7 +5,7 @@ A [MongoDB](https://www.mongodb.com/docs/) collection can be exported and import
 
 This pattern keeps the transfer format close to the database wire format and avoids the extra CPU and payload size of JSON serialization.
 
-## Why binary BSON instead of JSON
+## Binary BSON and JSON
 
 MongoDB stores documents as [BSON](https://bsonspec.org/). A dump endpoint that reads `RawBsonDocument` values and writes their raw BSON bytes to the response avoids these extra steps:
 
@@ -202,7 +202,7 @@ public sealed class MongoCollectionTransferService : IDataExportService
 }
 ```
 
-### Why this dump path is performant
+### Dump path performance
 
 The export path is efficient for two reasons:
 
@@ -413,7 +413,7 @@ public sealed record RestoreCollectionResult
 }
 ```
 
-### Why the restore path uses little memory
+### Restore path memory use
 
 The restore loop reuses one fixed buffer sized to the MongoDB maximum document size, which is 16 MiB. For batched inserts it then creates one independent byte array per document that is added to the batch.
 

@@ -23,7 +23,7 @@ This page lists the main moving parts:
 
 Cognito user pools authenticate users. They do not directly give the backend permission to call SQS or RDS. That is handled by the IAM role attached to the compute running FastAPI, for example an ECS task role, EC2 role, or Lambda execution role.
 
-## What to create
+## Required components
 
 Minimum components:
 
@@ -122,7 +122,7 @@ aws cognito-idp update-user-pool-client \
   --supported-identity-providers COGNITO
 ```
 
-### When a resource server is useful
+### Resource server use cases
 
 A resource server is useful when the API has different permission levels and the backend checks them explicitly.
 
@@ -134,7 +134,7 @@ Examples:
 
 This is most useful when one access token should express what the caller may do inside the API.
 
-### When a resource server is not needed
+### Cases without a resource server
 
 A resource server is often unnecessary when the API only needs to know that the user is authenticated.
 
@@ -146,7 +146,7 @@ Examples:
 
 In those cases, custom scopes add configuration without changing the basic login flow.
 
-### What the backend checks
+### Backend token checks
 
 The backend does not query the Cognito resource server object on each request. It validates the JWT and reads the `scope` claim from the access token.
 
@@ -215,7 +215,7 @@ Attach that to the ECS task role, EC2 instance role, or Lambda role that runs Fa
 
 For RDS, the backend connects with database credentials or IAM database auth. Cognito remains limited to user authentication at the application edge.
 
-### When an identity pool is needed
+### Identity pool use cases
 
 An **Identity Pool** is only needed when the client application must obtain temporary AWS credentials and call AWS APIs directly.
 
@@ -509,7 +509,7 @@ onMounted(async () => {
 </template>
 ```
 
-## What to remember
+## Summary points
 
 - SPA uses Cognito user pool, app client, and hosted login
 - FastAPI validates Cognito JWTs

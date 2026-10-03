@@ -237,7 +237,7 @@ public sealed record EnqueueResult
 }
 ```
 
-### Why this keeps durable state
+### Durable state in this pattern
 
 The durable state is the MongoDB document itself.
 
