@@ -1,4 +1,4 @@
-<!-- tags: copilot, azure, foundry, tools -->
+<!-- tags: copilot, azure, foundry, deepseek, tools -->
 
 # Using GitHub Copilot CLI with Azure Foundry Models
 
@@ -107,3 +107,52 @@ cop2() {
  copilot --disable-client-telemetry --model my-provider/my-model "$@"
 }
 ```
+
+## Appendix: DeepSeek via the OpenAI Responses API
+
+[DeepSeek documents](https://api-docs.deepseek.com/guides/responses_api/) an OpenAI-compatible Responses API with `base_url` set to `https://api.deepseek.com`. Copilot CLI documents `openai` as the provider type for OpenAI-compatible endpoints and `responses` as the wire API for Responses-based providers.
+
+For `providers.json`, the same pattern works with a normal OpenAI-compatible provider:
+
+```json
+{
+	"providers": [
+		{
+			"name": "deepseek",
+			"type": "openai",
+			"baseUrl": "https://api.deepseek.com",
+			"apiKeyCommand": "sh -lc 'printf %s \"$DEEPSEEK_API_KEY\"'",
+			"wireApi": "responses"
+		}
+	],
+	"models": [
+		{
+			"id": "deepseek-flash",
+			"provider": "deepseek",
+			"wireModel": "deepseek-flash",
+			"modelId": "deepseek-flash",
+			"capabilities": {
+				"supports": {
+					"vision": true,
+					"toolCalls": true,
+					"streaming": true
+				}
+			}
+		}
+	]
+}
+```
+
+The same setup with environment variables is:
+
+```bash
+export COPILOT_PROVIDER_BASE_URL=https://api.deepseek.com
+export COPILOT_PROVIDER_TYPE=openai
+export COPILOT_PROVIDER_API_KEY=...
+export COPILOT_PROVIDER_WIRE_API=responses
+export COPILOT_MODEL=deepseek-flash
+```
+
+Select the model with `--model deepseek/deepseek-flash` when using `providers.json`, or with `COPILOT_MODEL=deepseek-flash` when using environment variables.
+
+DeepSeek also documents `deepseek-v4-pro` on the same Responses API endpoint. For that model, replace `deepseek-flash` with `deepseek-v4-pro`. The DeepSeek Responses API guide documents image input for `deepseek-flash`.
