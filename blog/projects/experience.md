@@ -1,16 +1,16 @@
 # Experience profile
 
-Summary of my experience across cloud platforms, platform engineering, software architecture, technical leadership, and hands-on implementation. Focuses is on technical scope, architectural themes, delivery responsibility, and selected representative work, while omitting customer, employer, and product-identifying details.
+Summary of my experience across cloud platforms, platform engineering, software architecture, technical leadership, and hands-on implementation. Focus is on technical scope, architectural themes, delivery responsibility, and selected representative work, while omitting customer, employer, and product-identifying details.
 
 ## Core technology profile
 
 | Area | Focus |
 | --- | --- |
-| *Cloud and platform* | Azure, Kubernetes, Terraform, Azure DevOps, container platforms, managed cloud services |
-| *Backend and architecture* | .NET, Python, distributed systems, microservices, APIs, messaging, integration patterns |
-| *Data* | PostgreSQL, MongoDB, DuckDB, transactional and analytical workloads |
-| *AI and knowledge systems* | OpenAI, Semantic Kernel, retrieval-augmented generation, tools and agents |
-| *Leadership and delivery* | architecture, technical leadership, delivery planning, process improvement, regulated environments |
+| *Cloud and platform* | Azure, AWS, Kubernetes, Terraform, Azure DevOps, container platforms, managed cloud services |
+| *Frontend / Backend and architecture* | .NET, JavaScript, Python, distributed systems, microservices, APIs, messaging, integration patterns |
+| *Data* | SQL Server, PostgreSQL, MongoDB, DuckDB, Oracle, transactional and analytical workloads |
+| *AI and knowledge systems* | OpenAI, Microsoft Agent Framework, Microsoft.Extensions.AI, Semantic Kernel, retrieval-augmented generation, tools and agents |
+| *Leadership and delivery* | Architecture, technical leadership, delivery planning, process improvement, SOPs,  regulated environments |
 
 ## Role scope
 
@@ -33,7 +33,7 @@ Summary of my experience across cloud platforms, platform engineering, software 
 ## Technical foundation
 
 - Background in distributed systems, software architecture, embedded software, and data-intensive applications
-- Experience across .NET, JavaScript, Python, C/C++, Java and SQL-based systems
+- Experience across .NET, JavaScript, Python, C / C++, Java and SQL-based systems
 - Academic foundation in software architecture and distributed computing
 - Work spanning product development, platform engineering, and process definition
 
@@ -42,10 +42,11 @@ Summary of my experience across cloud platforms, platform engineering, software 
 - Doctoral background in computer science and software architecture
 - Technical publications and books in software development and architecture
 - Professional Scrum Master
+- Certified IT Project Manager
 
 ## Representative work
 
-The following use cases were selected because they reflect recurring responsibilities across architecture, delivery, platform engineering, and hands-on implementation.
+The following use cases were selected to reflect my recurring responsibilities across architecture, delivery, platform engineering, and hands-on implementation.
 
 ### 1. Cloud platform modernization and SaaS delivery
 
@@ -116,7 +117,7 @@ AI integration work focused on connecting language models, domain knowledge, and
 **Technology focus**
 
 - OpenAI-based integrations.
-- Semantic Kernel and agent/tool orchestration patterns.
+- Microsoft Agent Framework / Microsoft.Extensions.AI / SemanticKernel and agent/tool orchestration patterns.
 - Retrieval-augmented generation approaches for domain-specific knowledge access.
 
 **Delivery outcomes**
@@ -124,6 +125,8 @@ AI integration work focused on connecting language models, domain knowledge, and
 - Added AI-supported workflows to existing software platforms.
 - Improved access to structured and semi-structured knowledge within application processes.
 - Established implementation patterns that could be extended without redesigning the surrounding platform.
+
+![RAG with Generative AI](./images/ai.png)
 
 ---
 
@@ -150,3 +153,4 @@ Technical leadership work spanning architecture, delivery coordination, and dire
 - Increased delivery predictability through clearer technical and process structures.
 - Supported teams in adopting modern cloud, platform, and engineering practices.
 
+![Software development life-cycle](./images/sdlc.png)
