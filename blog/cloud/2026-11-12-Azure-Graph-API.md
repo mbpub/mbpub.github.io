@@ -366,6 +366,75 @@ if __name__ == "__main__":
 
 In this pattern, `acquire_token_silent` is the first step. When the MSAL cache can satisfy the request, it returns a usable token without prompting the user again. When it cannot, the code falls back to device code flow.
 
+### Persisting the MSAL token cache
+
+When a public-client application needs sign-in reuse across runs, [`msal.SerializableTokenCache`](https://learn.microsoft.com/entra/msal/python/advanced/msal-python-token-cache-serialization) is the usual way to persist the MSAL cache instead of storing only a raw access token.
+
+```python
+import atexit
+import os
+from pathlib import Path
+
+import msal
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+SCOPES = ["User.Read"]
+CACHE_PATH = Path(".msal-cache.json")
+
+
+def build_app() -> msal.PublicClientApplication:
+    cache = msal.SerializableTokenCache()
+
+    if CACHE_PATH.exists():
+        cache.deserialize(CACHE_PATH.read_text())
+
+    def save_cache() -> None:
+        if cache.has_state_changed:
+            CACHE_PATH.write_text(cache.serialize())
+
+    atexit.register(save_cache)
+
+    return msal.PublicClientApplication(
+        client_id=CLIENT_ID,
+        authority=AUTHORITY,
+        token_cache=cache,
+    )
+```
+
+With that cache attached to the app instance, later calls to `get_accounts()` and `acquire_token_silent(...)` can reuse the persisted MSAL state on the next run.
+
+### Persisting the azure.identity token cache
+
+`azure.identity` has its own caching model. It caches tokens in memory by default for the life of the credential object, and supported credentials can also persist tokens across runs when configured with [`TokenCachePersistenceOptions`](https://learn.microsoft.com/python/api/azure-identity/azure.identity.tokencachepersistenceoptions?view=azure-python).
+
+For a delegated device-code application, the minimal persistent-cache pattern is:
+
+```python
+from azure.identity import (
+    DeviceCodeCredential,
+    TokenCachePersistenceOptions,
+)
+
+cache_options = TokenCachePersistenceOptions(name="graph-python-sample")
+
+credential = DeviceCodeCredential(
+    tenant_id=tenant_id,
+    client_id=client_id,
+    cache_persistence_options=cache_options,
+)
+```
+
+For `azure.identity` with `GraphServiceClient`, the best-practice pattern is:
+
+- keep using the credential object
+- let the credential acquire and refresh tokens for SDK requests
+- use `TokenCachePersistenceOptions` when sign-in reuse across runs is required
+
+For delegated user flows that need silent sign-in after restart, the broader `azure.identity` pattern can also include persisting an [authentication record](https://learn.microsoft.com/python/api/azure-identity/azure.identity.authenticationrecord?view=azure-python) together with the token cache.
+
 For app-only client credentials flow, the same best practice applies: keep using the credential object or library call path and let it reacquire a fresh app token when needed instead of persisting raw bearer tokens yourself.
 
 ## Delegated access with device code flow
