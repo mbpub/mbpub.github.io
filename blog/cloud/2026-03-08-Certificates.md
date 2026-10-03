@@ -2051,6 +2051,43 @@ What this does:
 
 This pattern is commonly called **mTLS termination** or **TLS offload at the reverse proxy**. The upstream server no longer sees the original TLS client certificate directly unless Nginx forwards certificate details in headers and the application is designed to trust and interpret those headers safely.
 
+## TLS interception and trusted CA proxies
+
+Some environments place a TLS-inspecting proxy between the client and the destination server. In that model, there are two separate TLS sessions rather than one end-to-end TLS session:
+
+1. client -> inspection proxy
+2. inspection proxy -> destination server
+
+The proxy terminates the client-side TLS connection, reads or rewrites the HTTP traffic, and then creates a new TLS connection to the real destination server. For the client side to accept that replacement certificate without a validation error, the client must trust a CA certificate that can issue the proxy-generated leaf certificates.
+
+This is sometimes called TLS inspection, HTTPS interception, or a trusted CA proxy. The trust model is the key point: the client is no longer validating the destination server certificate directly. It is validating a certificate presented by the proxy and issued by a CA that the client trust store accepts.
+
+This is not fully transparent to a correctly validating client unless one of these conditions exists:
+
+- the client trust store already contains the inspection CA
+- the client is configured to trust that CA for the session or host
+- certificate validation is weakened or disabled
+
+From the destination server side, the server normally sees the proxy as the TLS client, not the original client device. From the client side, the certificate issuer may appear as an enterprise or proxy CA rather than the public CA normally used by the site. Certificate pinning or other explicit certificate expectations usually break this model.
+
+The proxy can be operationally transparent at the network-routing layer, but not cryptographically transparent to certificate validation. The client still has to trust the replacement certificate chain that the proxy presents.
+
+Inspect the certificate chain and issuer presented to the client:
+
+```bash
+openssl s_client -connect example.com:443 -servername example.com -showcerts </dev/null
+```
+
+In the output, compare the leaf-certificate subject and issuer with the expected public CA chain. If a TLS-inspecting proxy is in the path, the issuer shown to the client may be a local enterprise or inspection CA rather than the site's normal public issuer.
+
+Show the same connection with `curl` verbose output:
+
+```bash
+curl -v https://example.com/
+```
+
+With verbose output, `curl` shows the peer certificate details, the host name it validates, and whether the presented certificate chain was accepted by the local trust store.
+
 ## Testing HTTPS servers with OpenSSL and curl
 
 Various examples follow.
