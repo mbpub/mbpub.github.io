@@ -33,6 +33,6 @@ Markdown is parsed with Marked 18.4.0, sanitized with DOMPurify 3.5.1, and code 
 
 When changing blog application code or behavior in `code/js/`, `code/css/`, `index.html`, `code/bash/index.sh`, or `config.json`, update the directly related user-facing documentation in [details.md](./details.md) in the same change.
 
-When changing `code/css/styles.css` or `code/js/app.js`, do not add or update cache-busting `v` query strings in `index.html`. The user reloads without cache in the browser.
+When changing `code/css/styles.css`, `code/css/math.css`, `code/js/app.js`, or other user-loaded local CSS or JS files referenced by `index.html`, update the related cache-busting `?v=...` query strings in `index.html` in the same change. Leave vendored library file references unchanged unless the library file itself changed.
 
 The configured blog name is `blogName` in the root `config.json`; optional `blogUrl` links the header and footer blog name to an HTTP(S) URL. Theme preference is stored in local storage.
