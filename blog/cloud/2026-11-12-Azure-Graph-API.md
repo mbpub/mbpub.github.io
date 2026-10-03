@@ -13,15 +13,15 @@ This page covers the two main access models and one common file-access pattern:
 
 Microsoft Graph spans Microsoft 365, collaboration workloads, directory objects, and file content. A practical way to read the API surface is by workload area.
 
-| Workload area | Common objects and endpoints | Typical use |
-|---|---|---|
-| Entra ID directory data | users, groups, app-related directory objects | profile lookup, group membership, tenant directory automation |
-| mail and calendar | messages, mail folders, events, calendars | mailbox access, event sync, scheduling workflows |
-| Teams and collaboration | teams, channels, chats, online meetings | collaboration automation, team metadata, meeting integration |
-| files and drives | drives, drive items, OneDrive content | file listing, download, upload, document workflows |
-| SharePoint | sites, pages, lists, document libraries | team-site access, list data, document management |
-| tasks and productivity | To Do tasks, Planner plans, assignments | task synchronization and work tracking integration |
-| security and compliance-adjacent data | identity signals, security-related entities where exposed by Graph | security workflow integration and reporting |
+| Workload area | Common objects and endpoints | Typical use | Read more |
+|---|---|---|---|
+| Entra ID directory data | users, groups, app-related directory objects | profile lookup, group membership, tenant directory automation | [users and groups overview](https://learn.microsoft.com/graph/api/resources/users?view=graph-rest-1.0) |
+| mail and calendar | messages, mail folders, events, calendars | mailbox access, event sync, scheduling workflows | [Outlook mail API overview](https://learn.microsoft.com/graph/outlook-mail-concept-overview) |
+| Teams and collaboration | teams, channels, chats, online meetings | collaboration automation, team metadata, meeting integration | [Microsoft Teams API overview](https://learn.microsoft.com/graph/teams-concept-overview) |
+| files and drives | drives, drive items, OneDrive content | file listing, download, upload, document workflows | [OneDrive and SharePoint file API overview](https://learn.microsoft.com/graph/onedrive-concept-overview) |
+| SharePoint | sites, pages, lists, document libraries | team-site access, list data, document management | [SharePoint API root resources](https://learn.microsoft.com/graph/api/resources/sharepoint?view=graph-rest-1.0) |
+| tasks and productivity | To Do tasks, Planner plans, assignments | task synchronization and work tracking integration | [Planner task API overview](https://learn.microsoft.com/graph/api/resources/planner-overview?view=graph-rest-1.0) |
+| security and compliance-adjacent data | identity signals, security-related entities where exposed by Graph | security workflow integration and reporting | [Microsoft Graph security API overview](https://learn.microsoft.com/graph/security-concept-overview) |
 
 The API surface is broad, but the same access model still applies across these areas: delegated access carries a signed-in user into authorization, while app-only access runs in the application context.
 
@@ -340,6 +340,13 @@ For delegated user-context applications, both approaches are valid:
 
 In both cases, the token still represents the signed-in user and the application. MSAL does not change the Graph permission model. It changes how the token is acquired and managed in the client application.
 
+In Python, the fully recommended Microsoft Graph SDK path is usually:
+
+- `azure-identity` for the credential
+- `msgraph-sdk` for Graph API calls
+
+MSAL remains useful when the application needs direct control over OAuth details or explicit token-cache handling. For standard SDK-based Graph client code, `azure-identity` integrates more directly with `GraphServiceClient`.
+
 ### Python client choice in one view
 
 The Python authentication and Graph libraries fit different layers in the call path.
@@ -357,7 +364,7 @@ The two approaches can be mixed in one application, but the concepts stay separa
 
 ### Delegated access with MSAL device code flow
 
-This example uses [MSAL device code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code) for a terminal application. The user signs in through the browser, Entra ID returns a delegated access token, and the Python script uses that token to call Graph as the signed-in user.
+This example uses [MSAL device code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code) for a terminal application. The user signs in through the browser, Entra ID returns a delegated access token, and the Python script uses that token to call Graph as the signed-in user through direct REST requests.
 
 ```bash
 uv add msal requests
@@ -449,6 +456,66 @@ The same delegated rules still apply:
 - a client secret is still not required for this public-client flow
 - Graph still evaluates both the delegated scopes and the user's actual rights
 - `/me` works because the token contains a signed-in user
+
+### Recommended SDK equivalent of the same delegated flow
+
+The equivalent fully SDK-based pattern in Python uses `DeviceCodeCredential` from `azure-identity` together with `GraphServiceClient`. This is the usual choice when the goal is to stay on the recommended Graph SDK path instead of making raw HTTP calls after token acquisition.
+
+```bash
+uv add msgraph-sdk azure-identity
+```
+
+```python
+import asyncio
+import os
+
+from azure.identity import DeviceCodeCredential
+from msgraph import GraphServiceClient
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+SHAREPOINT_HOSTNAME = os.environ["SHAREPOINT_HOSTNAME"]      # contoso.sharepoint.com
+TEAM_SITE_PATH = os.environ["TEAM_SITE_PATH"]                # /teams/PlatformTeam
+
+SCOPES = ["User.Read", "Files.Read", "Sites.Read.All"]
+
+
+async def main() -> None:
+    credential = DeviceCodeCredential(
+        tenant_id=TENANT_ID,
+        client_id=CLIENT_ID,
+    )
+    client = GraphServiceClient(credentials=credential, scopes=SCOPES)
+
+    me = await client.me.get()
+    print(f"Signed in as: {me.display_name} <{me.user_principal_name}>")
+
+    site = await (
+        client.sites
+        .by_site_id(SHAREPOINT_HOSTNAME)
+        .get_by_path_with_path(TEAM_SITE_PATH)
+        .get()
+    )
+    print(f"Resolved site: {site.display_name}")
+    print(f"Site ID: {site.id}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+The delegated authorization model is identical in both variants:
+
+- the token still represents the app and the signed-in user
+- Graph still evaluates delegated scopes and the user's rights
+- the difference is only the client layer used after token acquisition
+
+The practical choice is:
+
+| Goal | Typical Python choice |
+|---|---|
+| direct control over token acquisition and raw REST calls | `msal` + `requests` |
+| recommended Graph SDK client path | `azure-identity` + `msgraph-sdk` |
 
 ## App-only access with client credentials
 
