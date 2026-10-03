@@ -347,7 +347,10 @@ async def login(request: Request):
     config = await fetch_oidc_config()
     verifier = create_code_verifier()
     challenge = create_code_challenge(verifier)
+    # state is the callback-binding value and is normally kept for browser redirects.
     state = secrets.token_urlsafe(24)
+    # nonce binds the later ID token to this login request. In code flow it can be
+    # omitted, but then the callback code below cannot perform the nonce check.
     nonce = secrets.token_urlsafe(24)
 
     # Store the original login-request values so the callback can validate them.
@@ -364,8 +367,11 @@ async def login(request: Request):
         "redirect_uri": REDIRECT_URL,
         "response_mode": "query",
         "scope": " ".join(SCOPES),
+        # Send state so the callback can be matched to this login request.
         "state": state,
+        # Send nonce so the ID token can be checked against this login request.
         "nonce": nonce,
+        # Send PKCE values because this authorization code will be exchanged later.
         "code_challenge": challenge,
         "code_challenge_method": "S256",
     }
@@ -462,6 +468,7 @@ In the OIDC flow, the session connects the outbound `/login` request to the inbo
 
 ```python
 import os
+import secrets
 
 from authlib.integrations.starlette_client import OAuth
 from fastapi import FastAPI, Request
@@ -511,16 +518,29 @@ async def home(request: Request):
 
 @app.get("/login")
 async def login(request: Request):
-    # Authlib creates the authorization redirect and stores request state in the session.
-    return await oauth.azure.authorize_redirect(request, redirect_uri)
+    # Authlib creates and validates state in the session for this browser redirect.
+    # nonce is optional in pure code flow, but this example sends one so the later
+    # ID token can still be bound to the login request.
+    nonce = secrets.token_urlsafe(24)
+    request.session["oidc_nonce"] = nonce
+    return await oauth.azure.authorize_redirect(
+        request,
+        redirect_uri,
+        nonce=nonce,
+    )
 
 
 @app.get("/auth/callback")
 async def auth_callback(request: Request):
+    # authorize_access_token() validates the stored state value managed by Authlib.
     token = await oauth.azure.authorize_access_token(request)
     user = token.get("userinfo")
     if not user:
-        user = await oauth.azure.parse_id_token(request, token)
+        user = await oauth.azure.parse_id_token(
+            request,
+            token,
+            nonce=request.session.get("oidc_nonce"),
+        )
     request.session["user"] = dict(user)
     return RedirectResponse(url="/")
 
@@ -975,6 +995,12 @@ This is the front-channel authorization request that the browser makes to the id
 - `code_challenge`
 - `code_challenge_method=S256`
 
+In the authorization code flow, those parameters do not all have the same status:
+
+- `state` is the callback-binding value and is normally included in browser redirect flows
+- `nonce` is the ID-token binding value and is included when the client wants to compare the returned ID token to the login request
+- `code_challenge` and `code_challenge_method` are part of PKCE and therefore apply when an authorization code will later be exchanged at the token endpoint
+
 Example:
 
 ```text
@@ -1054,6 +1080,18 @@ PKCE does not replace `state` or `nonce`.
 - `state` binds the callback to the login request
 - `nonce` binds the ID token to the login request
 - PKCE binds the authorization code to the client that started the flow
+
+These values can be omitted only by changing what the client validates:
+
+- if `state` is omitted, the callback no longer carries the request-binding value that the client compares before exchanging the code
+- if `nonce` is omitted, the ID token no longer carries the request-binding value that the client compares against the login request
+- if PKCE is omitted, the token request no longer proves possession of the original `code_verifier`
+
+Across the flows in this document, that means:
+
+- `state` is normally kept in browser redirect flows such as authorization code, implicit, and hybrid
+- `nonce` is required when an ID token is returned directly from the authorization endpoint, as in implicit and hybrid response types that include `id_token`; in authorization code flow it can be omitted, but then there is no nonce comparison against the ID token returned from the token endpoint
+- PKCE belongs to authorization code flow and to the code-exchange part of hybrid flow; it does not apply to pure implicit responses or to client credentials
 
 Example values often used in documentation:
 
