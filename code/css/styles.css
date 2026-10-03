@@ -1174,7 +1174,8 @@ button {
   .post-content .video-embed,
   .code-block-controls,
   .code-wrap-button,
-  .code-copy-button {
+  .code-copy-button,
+  .heading-copy-button {
     display: none !important;
   }
 
