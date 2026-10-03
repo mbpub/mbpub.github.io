@@ -784,6 +784,19 @@ BACKEND_FQDN=$(az containerapp show \
   --output tsv)
 ```
 
+### Startup dependencies between apps
+
+Container Apps does not provide a cross-app startup ordering rule where one app waits for another app to become ready before it starts. Separate apps are deployed and scaled independently.
+
+For cases where the frontend depends on the backend, the usual pattern is:
+
+- deploy or update the backend first
+- expose a stable backend health endpoint
+- configure the frontend to retry backend connections during startup and at runtime
+- fail readiness or return a degraded response until the backend becomes reachable
+
+That means dependency handling usually lives in the deployment flow and in application behavior, not in an environment-level startup dependency setting. The Azure DevOps example later in this post follows that model by updating `backend-app` first, then reading `BACKEND_FQDN`, then updating `frontend-app`.
+
 ### Revisions and deployment flow
 
 [Revisions](https://learn.microsoft.com/azure/container-apps/revisions) allow versioned deployments. For HTTP apps, use single revision mode for straightforward cutover or multiple revision mode for controlled traffic splitting.
@@ -825,6 +838,49 @@ For HTTP services:
 - expose a stable health endpoint
 - set realistic startup and readiness behavior
 - scale on HTTP concurrency or custom rules
+
+For Container Apps, the practical health model is:
+
+- **startup probe**: gives the container time to boot before normal health checks become strict
+- **readiness probe**: decides when the replica is ready to receive traffic
+- **liveness probe**: detects a stuck or broken process and lets the platform restart it
+
+The application usually provides lightweight endpoints such as:
+
+- `/healthz` for a basic process check
+- `/readyz` for traffic readiness
+
+A readiness endpoint should return success only when the app can serve requests with its required local initialization complete. If the app depends on another service, the readiness response can stay unhealthy or degraded until that dependency is reachable.
+
+Example probe shape in a Container App template:
+
+```yaml
+template:
+  containers:
+    - name: backend
+      image: myacrdemo123.azurecr.io/python-backend:2026-09-21
+      probes:
+        - type: Startup
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        - type: Readiness
+          httpGet:
+            path: /readyz
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        - type: Liveness
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 30
+```
+
+The exact thresholds depend on the application startup time and failure mode. Slow startup usually needs a more tolerant startup probe, while readiness should reflect when the app can actually accept traffic.
 
 For workers:
 
