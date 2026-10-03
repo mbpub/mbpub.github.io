@@ -679,6 +679,19 @@ button {
   color: #005cc5;
 }
 
+.hljs-variable,
+.hljs-operator,
+.hljs-punctuation {
+  color: #6f42c1;
+}
+
+.post-content pre code.language-bash .hljs-title.function_,
+.post-content pre code.language-sh .hljs-title.function_,
+.post-content pre code.language-shell .hljs-title.function_,
+.post-content pre code.language-zsh .hljs-title.function_ {
+  color: #b26a00;
+}
+
 :root[data-theme="dark"] .hljs-keyword,
 :root[data-theme="dark"] .hljs-selector-tag,
 :root[data-theme="dark"] .hljs-literal,
@@ -703,6 +716,19 @@ button {
 :root[data-theme="dark"] .hljs-type,
 :root[data-theme="dark"] .hljs-params {
   color: #79c0ff;
+}
+
+:root[data-theme="dark"] .hljs-variable,
+:root[data-theme="dark"] .hljs-operator,
+:root[data-theme="dark"] .hljs-punctuation {
+  color: #d2a8ff;
+}
+
+:root[data-theme="dark"] .post-content pre code.language-bash .hljs-title.function_,
+:root[data-theme="dark"] .post-content pre code.language-sh .hljs-title.function_,
+:root[data-theme="dark"] .post-content pre code.language-shell .hljs-title.function_,
+:root[data-theme="dark"] .post-content pre code.language-zsh .hljs-title.function_ {
+  color: #ffa657;
 }
 
 .archive-list h2 {

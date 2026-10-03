@@ -314,6 +314,184 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
+const SHELL_LANGUAGES = new Set(["bash", "sh", "shell", "zsh"]);
+const SHELL_LITERALS = new Set(["false", "null", "true"]);
+const SHELL_COMMAND_TOKEN = /^(?:[A-Za-z][A-Za-z0-9:_-]*|\.{1,2}\/[A-Za-z0-9._-]+)$/;
+
+function highlightSpan(scope, value) {
+  return `<span class="${scope}">${escapeHtml(value)}</span>`;
+}
+
+function shellTokenBoundary(value) {
+  const match = /^[^\s|&;()\\]+/.exec(value);
+  return match ? match[0] : "";
+}
+
+function shellNumberToken(value) {
+  const match = /^(?:0x[0-9a-fA-F]+|\d+(?:\.\d+)*(?:\/\d+)?)/.exec(value);
+  return match ? match[0] : "";
+}
+
+function shellVariableToken(value) {
+  if (value.startsWith("${")) {
+    const match = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}/.exec(value);
+    return match ? match[0] : "";
+  }
+
+  const match = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!_-])/.exec(value);
+  return match ? match[0] : "";
+}
+
+function highlightShellLikeCode(source) {
+  let html = "";
+  let index = 0;
+  let commandPosition = true;
+  let commandSegment = false;
+
+  while (index < source.length) {
+    const rest = source.slice(index);
+    const char = source[index];
+
+    if (char === "\r") {
+      html += "\r";
+      index += 1;
+      continue;
+    }
+
+    if (char === "\n") {
+      html += "\n";
+      index += 1;
+      commandPosition = true;
+      commandSegment = false;
+      continue;
+    }
+
+    if (char === " " || char === "\t") {
+      html += char;
+      index += 1;
+      continue;
+    }
+
+    if (rest.startsWith("&&") || rest.startsWith("||")) {
+      const operator = rest.slice(0, 2);
+      html += highlightSpan("hljs-operator", operator);
+      index += operator.length;
+      commandPosition = true;
+      commandSegment = false;
+      continue;
+    }
+
+    if (rest.startsWith("$(")) {
+      html += highlightSpan("hljs-punctuation", "$(");
+      index += 2;
+      commandPosition = true;
+      commandSegment = false;
+      continue;
+    }
+
+    if (char === ")" || char === "(" || char === "|" || char === ";" || char === "\\") {
+      html += highlightSpan("hljs-punctuation", char);
+      index += 1;
+      commandPosition = char === "(" || char === "|" || char === ";";
+      commandSegment = false;
+      continue;
+    }
+
+    if (char === "#") {
+      const lineEnd = source.indexOf("\n", index);
+      const comment = lineEnd === -1 ? rest : source.slice(index, lineEnd);
+      html += highlightSpan("hljs-comment", comment);
+      index += comment.length;
+      commandPosition = false;
+      commandSegment = false;
+      continue;
+    }
+
+    if (char === "'" || char === "\"") {
+      let cursor = index + 1;
+      while (cursor < source.length) {
+        const current = source[cursor];
+        if (current === "\\" && char === "\"" && cursor + 1 < source.length) {
+          cursor += 2;
+          continue;
+        }
+        if (current === char) {
+          cursor += 1;
+          break;
+        }
+        cursor += 1;
+      }
+      const stringToken = source.slice(index, cursor);
+      html += highlightSpan("hljs-string", stringToken);
+      index = cursor;
+      commandPosition = false;
+      commandSegment = false;
+      continue;
+    }
+
+    const assignment = /^([A-Za-z_][A-Za-z0-9_]*)=(?=\S)/.exec(rest);
+    if (assignment) {
+      html += highlightSpan("hljs-variable", assignment[1]);
+      html += highlightSpan("hljs-operator", "=");
+      index += assignment[0].length;
+      commandPosition = false;
+      commandSegment = false;
+      continue;
+    }
+
+    const variableToken = shellVariableToken(rest);
+    if (variableToken) {
+      html += highlightSpan("hljs-variable", variableToken);
+      index += variableToken.length;
+      commandPosition = false;
+      commandSegment = false;
+      continue;
+    }
+
+    const optionToken = /^(?:--?[A-Za-z0-9][A-Za-z0-9-]*)(?=$|[\s|&;()\\=:,])/.exec(rest)?.[0];
+    if (optionToken) {
+      html += highlightSpan("hljs-attr", optionToken);
+      index += optionToken.length;
+      commandPosition = false;
+      commandSegment = false;
+      continue;
+    }
+
+    const numberToken = shellNumberToken(rest);
+    if (numberToken) {
+      html += highlightSpan("hljs-number", numberToken);
+      index += numberToken.length;
+      commandPosition = false;
+      commandSegment = false;
+      continue;
+    }
+
+    const token = shellTokenBoundary(rest);
+    if (!token) {
+      html += escapeHtml(char);
+      index += 1;
+      commandPosition = false;
+      commandSegment = false;
+      continue;
+    }
+
+    if (SHELL_LITERALS.has(token)) {
+      html += highlightSpan("hljs-literal", token);
+    } else if ((commandPosition || commandSegment) && SHELL_COMMAND_TOKEN.test(token)) {
+      html += highlightSpan("hljs-title function_", token);
+      commandSegment = true;
+    } else {
+      html += escapeHtml(token);
+      commandSegment = false;
+    }
+
+    index += token.length;
+    commandPosition = false;
+  }
+
+  return html;
+}
+
 function truncatePostNavTitle(title) {
   if (title.length <= POST_NAV_TITLE_MAX_LENGTH) {
     return title;
@@ -687,8 +865,13 @@ async function appendHighlighting(container) {
       continue;
     }
 
-    if (language && window.hljs.getLanguage(language)) {
-      const source = code.textContent || "";
+    const source = code.textContent || "";
+
+    if (language && SHELL_LANGUAGES.has(language)) {
+      code.innerHTML = highlightShellLikeCode(source);
+      code.classList.add("hljs");
+      code.dataset.highlighted = "yes";
+    } else if (language && window.hljs.getLanguage(language)) {
       const highlighted = window.hljs.highlight(source, { language, ignoreIllegals: true });
       code.innerHTML = highlighted.value;
       code.classList.add("hljs");
