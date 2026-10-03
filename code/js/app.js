@@ -605,8 +605,8 @@ function injectCoverLatestPosts(markdown) {
 
   const latest = latestPosts(5);
   const section = latest.length === 0
-    ? "## Latest posts\n\nNo blog posts have been added yet."
-    : `## Latest posts\n\n${latest.map((post) => `- <a href="${postRoute(post.path)}">${escapeHtml(capitalizeWords(post.title))}</a>`).join("\n")}`;
+    ? "## Latest Entries\n\nNo blog posts have been added yet."
+    : `## Latest Entries\n\n${latest.map((post) => `- <a href="${postRoute(post.path)}">${escapeHtml(capitalizeWords(post.title))}</a>`).join("\n")}`;
   return markdown.replace(/^\s*<!--\s*last\s*-->\s*$/im, section);
 }
 

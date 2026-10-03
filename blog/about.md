@@ -1,8 +1,9 @@
 # About
 
-This web site contains *personal* technical notes and reference pages on software, cloud, and related topics. Content is created with AI assistance.
+This web site contains *personal* reference technical notes on software, cloud, and related topics.
 
-> The dates in post links are used for ordering and may not match the time when a page was drafted.
+> The [code](./engina/2025-01-10-Using-Engina-MD.md) and the [content](#archive) of this web site are created with AI assistance.
+> *  The dates in post links are used for ordering and may not match the time when a page was drafted.
 
 ## Selected work
 

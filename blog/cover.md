@@ -1,10 +1,10 @@
 # Welcome
 
-A collection of [personal](./about.md) software and cloud notes, kept as technical reference.
-
-> The code behind this site, [engina-md](./engina/2025-01-10-Using-Engina-MD.md), and the site [content](#archive) are created with AI assistance and shared under the [MIT License](https://en.wikipedia.org/wiki/MIT_License), without warranty or guarantee of fitness for any particular purpose.
+A collection of personal software and cloud notes, kept as technical reference.
 
 ![mbpub](./images/cover.jpg =640x)
+
+> AI assisted content.
 
 <!-- last -->
 

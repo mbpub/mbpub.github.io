@@ -26,7 +26,7 @@ Open [http://127.0.0.1:8001/](http://127.0.0.1:8001/) in a browser. The generato
 
 If `blog/about.md` exists, it is treated as a standalone About page. It is not included in `blog/index.json` or the Archive view, and it does not need a date-based filename, date, or tags.
 
-If `blog/cover.md` exists, it is treated as a standalone Cover page. It becomes the default Home page, is not included in the Archive view, and does not need a date-based filename, date, or tags. If it contains `<!-- last -->`, the app replaces that marker with a section listing up to five latest dated posts.
+If `blog/cover.md` exists, it is treated as a standalone Cover page. It becomes the default Home page, is not included in the Archive view, and does not need a date-based filename, date, or tags. If it contains `<!-- last -->`, the app replaces that marker with a `Latest Entries` section listing up to five latest dated posts.
 
 The script warns about invalid dates and relative Markdown links that escape `blog/`. Non-dated Markdown files are allowed as standalone linked pages and are skipped without a warning. It does not require a separate JSON validator.
 
@@ -64,7 +64,7 @@ The site uses bundled local webfonts from `code/css/inter/` and `code/css/source
 - Header navigation to Home (the cover page when `blog/cover.md` exists, otherwise the newest post) and Archive with semibold emphasis; plus capitalized newer/older post navigation.
 - When `blog/about.md` exists, dated posts show an About link in the right-side post navigation, and the About page is available without being indexed as a dated post.
 - When `blog/cover.md` exists, it becomes the Home page and remains excluded from Archive.
-- If `blog/cover.md` contains `<!-- last -->`, the marker is replaced with a section linking to up to five latest dated posts.
+- If `blog/cover.md` contains `<!-- last -->`, the marker is replaced with a `Latest Entries` section linking to up to five latest dated posts.
 - Browser tab titles combine the configured blog name with the current post or page title.
 - Post headings include copy-link buttons for direct section links. After copy feedback, the button returns to its original chain icon.
 - The generator can emit `blog/rss.xml` and `blog/atom.xml` for the latest five public posts when `config.json` defines `blogUrl`; `index.html` advertises them with `<link rel="alternate">` tags and the footer shows icon-only links to both feeds.
