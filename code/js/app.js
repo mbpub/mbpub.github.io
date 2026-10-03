@@ -22,13 +22,33 @@ let coverPage = null;
 let blogBasePath = "";
 let renderSequence = 0;
 let hasRenderedRoute = false;
+let loadingIndicatorTimer = 0;
 
 function showError(message) {
+  clearRouteLoadingState();
   const heading = document.createElement("h1");
   heading.textContent = "Unable to load the blog";
   const detail = document.createElement("p");
   detail.textContent = message;
   content.replaceChildren(heading, detail);
+}
+
+function showRouteLoadingState() {
+  clearTimeout(loadingIndicatorTimer);
+  loadingIndicatorTimer = window.setTimeout(() => {
+    const loading = document.createElement("p");
+    loading.className = "route-loading";
+    loading.setAttribute("role", "status");
+    loading.setAttribute("aria-live", "polite");
+    loading.setAttribute("aria-atomic", "true");
+    loading.textContent = "Loading…";
+    content.replaceChildren(loading);
+  }, 120);
+}
+
+function clearRouteLoadingState() {
+  clearTimeout(loadingIndicatorTimer);
+  loadingIndicatorTimer = 0;
 }
 
 function setDocumentTitle(pageTitle) {
@@ -668,7 +688,11 @@ async function appendHighlighting(container) {
     }
 
     if (language && window.hljs.getLanguage(language)) {
-      window.hljs.highlightElement(code);
+      const source = code.textContent || "";
+      const highlighted = window.hljs.highlight(source, { language, ignoreIllegals: true });
+      code.innerHTML = highlighted.value;
+      code.classList.add("hljs");
+      code.dataset.highlighted = "yes";
     }
 
     if (pre.parentElement?.classList.contains("code-block-wrapper")) {
@@ -1096,7 +1120,9 @@ async function renderPost(path, fragment, sequence, scrollToContent = true) {
   }
 
   const post = knownPost || { path, title: deriveStandalonePageTitle(path, markdown), date: "", tags: [] };
-  setDocumentTitle(post.title);  const heading = document.createElement("h1");
+  clearRouteLoadingState();
+  setDocumentTitle(post.title);
+  const heading = document.createElement("h1");
   heading.className = "post-title";
   heading.textContent = post.title;
   const article = document.createElement("article");
@@ -1128,12 +1154,17 @@ async function renderRoute() {
   const isInitialRoute = !hasRenderedRoute;
   hasRenderedRoute = true;
   const rawRoute = window.location.hash.slice(1);
+
+  if (!isInitialRoute) {
+    showRouteLoadingState();
+  }
   const queryPosition = rawRoute.indexOf("?");
   const routeName = queryPosition === -1 ? rawRoute : rawRoute.slice(0, queryPosition);
   const routeParams = new URLSearchParams(queryPosition === -1 ? "" : rawRoute.slice(queryPosition + 1));
 
   try {
     if (routeName === "archive" || routeName === "search") {
+      clearRouteLoadingState();
       renderArchive({
         page: parsePageNumber(routeParams.get("page")),
         year: routeParams.get("year") || "",
@@ -1157,6 +1188,7 @@ async function renderRoute() {
     if (rawRoute !== "") {
       throw new Error(`Unknown route: #${rawRoute}`);
     }
+    clearRouteLoadingState();
     if (coverPage) {
       setHomeNavigation();
       await renderPost(coverPage.path, "", sequence, false);

@@ -6,6 +6,8 @@
 
 ## Core flow
 
+This section outlines the redirect-based sign-in sequence and the role of the authorization code in a web application.
+
 ### Main idea
 
 A user is redirected from the web app to the identity provider. After successful authentication, the provider redirects the browser back with an authorization code. The web app backend then exchanges that code for tokens.

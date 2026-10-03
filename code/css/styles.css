@@ -287,6 +287,15 @@ button {
   background: var(--surface);
 }
 
+.route-loading {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--muted);
+}
+
 .js-only {
   display: none;
 }

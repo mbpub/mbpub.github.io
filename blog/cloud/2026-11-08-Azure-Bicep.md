@@ -83,6 +83,8 @@ The module split aligns boundaries with responsibility and change cadence.
 
 ## Template design
 
+This section separates caller inputs, derived values, and module contracts in a Bicep-based deployment structure.
+
 ### Parameters vs variables vs outputs
 
 - **param**: caller decides it
@@ -199,6 +201,8 @@ If `main.bicep` contains every detail, it is oversized.
 One module should own one infrastructure responsibility.
 
 ## Module composition
+
+This section shows how the main file passes data between modules and how repeated infrastructure is modeled as structured input.
 
 ### VNet and subnet modeling
 
@@ -463,6 +467,8 @@ Parameter files should answer:
 
 ## Deployment workflow
 
+This section covers file roles, parameter usage, and the command flow used to validate and deploy the template set.
+
 ### File responsibilities
 
 | File | Owns |
@@ -558,6 +564,8 @@ az deployment group create \
 Complete mode requires a tightly controlled deployment scope.
 
 ## Operations and review
+
+This section groups the operational checks that keep the template set consistent during review and later changes.
 
 ### Naming and conventions
 

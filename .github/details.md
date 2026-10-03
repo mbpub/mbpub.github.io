@@ -37,6 +37,7 @@ The script warns about invalid dates and relative Markdown links that escape `bl
 - Use the filename form `YYYY-MM-DD-title.md`, for example `blog/2026-12-02-first-post.md`.
 - Within the first five lines, the first `# ` heading is the post title. Without one, the title is derived from the filename by removing the date prefix and `.md` suffix, then converting `-` and `_` to spaces.
 - Optionally add `<!-- tags: tag1, tag2 -->` within the first five lines. Tags power search filters.
+- When a section heading is followed immediately by a subheading, add at least one short factual line after the section heading before the subheading.
 - Use relative links for assets and other posts. Links to indexed Markdown posts and standalone Markdown pages under `blog/` become SPA routes; use `#archive` for the archive page directly; image and asset paths resolve relative to the post.
 - Markdown files under `blog/` without a dated filename stay out of the manifest and Archive, but when linked directly they still render and use their first `# ` heading as the page title.
 - This can be used for standalone public profile pages such as `blog/projects/experience.md` that are linked from dated or indexed content.
@@ -73,13 +74,13 @@ The site uses bundled local webfonts from `code/css/inter/` and `code/css/source
 - Automatically generated table of contents for post section headings; it moves beside the article on wide screens and stays above it on smaller screens.
 - Title/tag filtering and tag counts directly within the Archive page.
 - Light and dark themes, with the selected theme saved in local storage.
-- A footer button to return to the top of the current page.
+- A footer button to return to the top of the current page, plus a small in-content loading message during slower route changes.
 - Responsive layouts for phone and desktop widths; mobile navigation shows icons only while retaining accessible labels.
 - Print styles that omit interactive controls, hide embedded YouTube iframes, and keep post content legible on paper.
 - Markdown tables keep top-aligned cell content, preserve readable minimum column widths, and scroll horizontally when the available width is too narrow. Syntax highlighting is available for Bash, Dockerfile, Python, JavaScript, C#, R, PowerShell, YAML, JSON, XML, and additional common languages.
 - Mermaid diagrams in fenced `mermaid` code blocks, rendered client-side from the local `code/libs/mermaid.min.js` library without npm or a build step.
 - Minimal built-in math rendering for `$...$` and `$$...$$`, with support for superscripts, subscripts, `\frac{...}{...}`, `\sqrt{...}`, selected Greek letters, and a few common operators.
-- Copy button on fenced code blocks for copying raw code, plus a small wrap toggle for long lines. Code blocks use a very tight line height on the `<pre>` and code content so blank lines do not appear oversized, and the code text is slightly smaller than the main body text.
+- Copy button on fenced code blocks for copying raw code, plus a small wrap toggle for long lines. Code blocks use a very tight line height on the `<pre>` and code content so blank lines do not appear oversized, and the code text is slightly smaller than the main body text. Syntax highlighting is applied from plain code text before the highlighted HTML is inserted, which avoids Highlight.js warnings about unescaped HTML in rendered blocks.
 - Embedded YouTube videos through safe iframe embeds.
 - A `<noscript>` link to the generated Markdown archive.
 

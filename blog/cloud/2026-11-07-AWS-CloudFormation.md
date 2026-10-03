@@ -84,6 +84,8 @@ Stack boundaries stay aligned with responsibility and lifecycle.
 
 ## Template design
 
+This section separates deployer inputs, static lookups, conditional branches, and exported stack outputs.
+
 ### Parameters vs mappings vs conditions vs outputs
 
 - **Parameters**: caller decides it
@@ -170,6 +172,8 @@ If the root stack contains every resource, it is too fat.
 Boundary rule: one stack should own one infrastructure responsibility.
 
 ## Stack composition
+
+This section shows how the stack set is divided into network, application, and routing responsibilities.
 
 ### VPC and subnet modeling
 
@@ -409,6 +413,8 @@ Parameter files should answer:
 
 ## Deployment workflow
 
+This section covers the command sequence and file handling used to package and deploy the stack set.
+
 ### AWS CLI commands
 
 Validate the template:
@@ -467,6 +473,8 @@ aws cloudformation delete-stack --stack-name acme-prod
 For nested stacks, deletion order and retention policies can matter.
 
 ## Operations and review
+
+This section groups the review checks and operating habits that keep the stack set predictable over time.
 
 ### Naming and conventions
 
