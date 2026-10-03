@@ -18,6 +18,21 @@
 | DER | binary ASN.1 encoding of one object | common in Windows export flows and some APIs |
 | PKCS#12 / PFX | bundle that can contain certs and private keys, usually password-protected | common for export, import, and transport between systems |
 
+## Example filenames used in this article
+
+| Example file | Meaning |
+| --- | --- |
+| `demo-ca.crt` | CA certificate trusted for verification |
+| `demo-ca.key` | CA private key used to sign certificates |
+| `server.key` | server private key |
+| `server.csr` | server certificate signing request |
+| `server.crt` | server leaf certificate |
+| `client.key` | client private key |
+| `client.csr` | client certificate signing request |
+| `client.crt` | client certificate |
+| `fullchain.pem` | server certificate followed by intermediate CA certificates |
+| `bundle.pfx` / `client.p12` | PKCS#12 bundle containing certificate material and possibly a private key |
+
 ## Main concepts in one diagram
 
 ```mermaid
@@ -706,6 +721,8 @@ openssl req -new -nodes \
 ```
 
 ### Step 3: sign the server certificate with the CA
+
+The extensions file controls X.509 fields that should be written into the final signed certificate, especially fields that are not reliably taken from the CSR alone during this signing step. In practice, it is used to define that this certificate is a leaf certificate, what key usages it has, and which SAN values must appear in the final certificate.
 
 Create an extensions file for the signed certificate:
 
@@ -1580,7 +1597,7 @@ Console.WriteLine((int)response.StatusCode);
 Console.WriteLine(await response.Content.ReadAsStringAsync());
 ```
 
-Mutual TLS with a client certificate in PFX form:
+Mutual TLS with a client certificate in PKCS#12 form:
 
 ```csharp
 using System.Net.Http;
@@ -1588,7 +1605,7 @@ using System.Security.Cryptography.X509Certificates;
 
 var ca = X509CertificateLoader.LoadCertificateFromFile("demo-ca.crt");
 var clientCert = X509CertificateLoader.LoadPkcs12FromFile(
-    "client.pfx",
+    "client.p12",
     "mypassword",
     X509KeyStorageFlags.DefaultKeySet);
 
