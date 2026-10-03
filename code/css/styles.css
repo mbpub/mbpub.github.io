@@ -1163,8 +1163,19 @@ button {
   }
 
   .post-content table {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    table-layout: fixed;
     display: table;
     overflow: visible;
+  }
+
+  .post-content th,
+  .post-content td {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .post-content th {
