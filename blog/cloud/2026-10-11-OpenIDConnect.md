@@ -235,6 +235,30 @@ The same Entra ID values can also be wired into a server-side FastAPI sign-in fl
 
 This example uses `OIDC_CONFIG_URL` for discovery, redirects the browser to the Entra ID authorization endpoint, stores `state`, `nonce`, and `code_verifier` in the session, and exchanges the authorization code on the callback route.
 
+For a local setup, the Entra app registration is configured as a **Web** platform with redirect URI `http://localhost:8000/callback`, and the shell environment provides:
+
+- `OIDC_CONFIG_URL`
+- `CLIENT_ID`
+- `CLIENT_SECRET`
+- `REDIRECT_URL`
+- `SESSION_SECRET`
+
+The example uses these Python packages:
+
+- `fastapi` for the ASGI web application
+- `uvicorn[standard]` to run the app locally
+- `httpx` for discovery and token-endpoint HTTP requests
+- `itsdangerous` for signed session data used by `SessionMiddleware`
+- `starlette` for the underlying ASGI toolkit and session middleware
+
+To run the sample locally:
+
+```bash
+uvicorn main:app --reload
+```
+
+Then open `http://localhost:8000/login`.
+
 The sequence below maps the redirect flow to the helper and route names used in the sample:
 
 ```mermaid
@@ -395,6 +419,8 @@ async def callback(request: Request, code: str | None = None, state: str | None 
 ```
 
 With tenant-specific values, `OIDC_CONFIG_URL` points to `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`, and `REDIRECT_URL` must exactly match one of the redirect URIs registered on the app registration. In production, the ID token still needs signature, issuer, audience, and expiration validation against the keys exposed through `jwks_uri`.
+
+The callback route returns JSON here so the token exchange and extracted claims stay visible in one place. A production web app usually redirects again after login and uses the stored session to render later pages.
 
 ### Alternative FastAPI implementation with Authlib
 
@@ -593,6 +619,8 @@ In the placeholders used below:
 - `<api-app-id>` is the API Application ID URI suffix used in the scope value and is often the API app registration client ID when the default `api://<client-id>` form is used
 
 A more complete Vue setup can use [`@azure/msal-browser`](https://www.npmjs.com/package/@azure/msal-browser) to start sign-in, restore login state on startup, and acquire tokens for a protected API.
+
+This example assumes a Vue 3 application and the `@azure/msal-browser` package in the frontend project.
 
 The sequence below maps the browser-side and API-side steps to the main methods shown in the Vue and FastAPI examples:
 
@@ -910,8 +938,10 @@ await msal.initialize();
 
 const redirectResult = await msal.handleRedirectPromise();
 if (redirectResult?.account) {
-  idToken.value = redirectResult.idToken;
   msal.setActiveAccount(redirectResult.account);
+  account.value = redirectResult.account;
+  idTokenClaims.value =
+    redirectResult.idTokenClaims ?? redirectResult.account?.idTokenClaims ?? null;
 }
 ```
 
@@ -993,6 +1023,10 @@ Some providers and client types also require client authentication at the token 
 
 ## Python implementation
 
+The following example shows the authorization code flow in a small server-side application and keeps the state, nonce, and PKCE values explicit in the backend session.
+
+Unlike the earlier Entra ID examples, this section is provider-neutral. It switches from Microsoft-specific tenant URLs, app-registration terms, and library choices to generic OIDC placeholders such as `issuer.example.com`, `OIDC_CONFIG_URL`, and `CLIENT_ID`. The goal here is to show the protocol mechanics directly: discovery, redirect construction, PKCE values, callback validation, token exchange, and token handling on the backend side.
+
 ### Python example
 
 A small Flask example makes the flow more concrete. This example shows:
@@ -1001,6 +1035,32 @@ A small Flask example makes the flow more concrete. This example shows:
 - storing `state`, `nonce`, and `code_verifier` in the server session
 - exchanging the authorization code for tokens
 - reading basic claims from the ID token payload
+
+The sequence below maps the generic OIDC flow to the Flask route and helper names used in the example:
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant Flask as Flask app
+    participant Provider as OIDC provider
+
+    Browser->>Flask: GET /login
+    Flask->>Flask: fetch_oidc_config()
+    Flask->>Flask: create_code_verifier()
+    Flask->>Flask: create_code_challenge(verifier)
+    Flask->>Flask: store state, nonce, code_verifier in session
+    Flask-->>Browser: redirect(authorization_endpoint + params)
+    Browser->>Provider: Authorization request
+    Provider-->>Browser: Redirect to /callback?code=...&state=...
+    Browser->>Flask: GET /callback?code=...&state=...
+    Flask->>Flask: compare request.args["state"] with session["state"]
+    Flask->>Provider: POST token endpoint with code + code_verifier
+    Provider-->>Flask: id_token + access_token + optional refresh_token
+    Flask->>Flask: decode_jwt_payload(id_token)
+    Flask->>Flask: compare nonce with session["nonce"]
+    Flask->>Flask: store user and token state in session
+    Flask-->>Browser: JSON response
+```
 
 ```python
 import base64
@@ -1198,6 +1258,8 @@ If the application only needs sign-in and a local session, the access token may 
 
 ## Tokens and session lifecycle
 
+The following subsections break down the token contents, how web apps keep sign-in state, and how logout and refresh fit into that lifecycle.
+
 ### ID token structure and claims
 
 An ID token is usually a [JWT](https://www.rfc-editor.org/rfc/rfc7519) with three Base64URL-encoded parts:
@@ -1277,6 +1339,40 @@ GET https://issuer.example.com/logout?
 ```
 
 Some providers use `end_session_endpoint`, others use provider-specific logout URLs. The discovery document is the first place to check.
+
+Python example:
+
+```python
+from urllib.parse import urlencode
+
+from flask import redirect, session
+
+END_SESSION_ENDPOINT = "https://issuer.example.com/logout"
+POST_LOGOUT_REDIRECT_URI = "https://app.example.com/signed-out"
+
+
+def build_logout_redirect() -> str:
+    # Read the last ID token from the backend session if the provider accepts it as a hint.
+    id_token = session.get("id_token")
+
+    # Clear the local session before sending the browser to the provider logout endpoint.
+    session.clear()
+
+    params = {
+        "post_logout_redirect_uri": POST_LOGOUT_REDIRECT_URI,
+    }
+    if id_token:
+        params["id_token_hint"] = id_token
+
+    return f"{END_SESSION_ENDPOINT}?{urlencode(params)}"
+
+
+@app.route("/logout")
+def logout():
+    return redirect(build_logout_redirect())
+```
+
+This keeps the same server-side pattern as the earlier examples: clear the local application session first, then redirect the browser to the provider logout endpoint if the provider exposes one.
 
 ### Refresh token flow
 
@@ -1407,6 +1503,8 @@ The refresh logic stays small:
 For browser-only applications, refresh-token handling depends on the provider and security model. A backend-managed session is usually the simpler and safer pattern.
 
 ## Validation checklist
+
+The checklist below groups the main validation points that keep an OIDC web sign-in flow bound to the original request and to the expected issuer, client, and token lifetime.
 
 ### Validation checklist items
 
