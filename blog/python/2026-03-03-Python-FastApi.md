@@ -652,6 +652,34 @@ async def read_user_email(
 
 The dependency chain is: route -> `get_user_service()` -> `get_db()` and `get_settings()`. That lets route handlers stay small while the service still receives typed dependencies through normal FastAPI dependency wiring.
 
+### Configuring CORS
+
+Browser clients often run on a different origin than the API during local development, for example a frontend served from `http://localhost:5173` calling an API on another host or port. Cross-Origin Resource Sharing ([CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS)) is enabled in FastAPI by registering `CORSMiddleware` and listing the allowed origins.
+
+```python
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+```
+
+In this configuration:
+
+- `allow_origins` lists the browser origins that may call the API
+- `allow_credentials=True` allows cookies or authorization headers to be sent
+- `allow_methods=["*"]` allows all HTTP methods
+- `allow_headers=["*"]` allows all request headers
+
+When credentials are allowed, explicit origins are typically listed instead of using `["*"]`, because credentialed cross-origin browser requests require a specific allowed origin in the response.
+
 ### Request correlation state with `contextvars`
 
 `contextvars` provides task-local state for async Python code. In a FastAPI request path, that makes it possible to attach correlation data once in middleware and read or update that state later in services without threading the value through every function signature.
