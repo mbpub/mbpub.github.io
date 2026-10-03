@@ -1,7 +1,7 @@
 <!-- tags: markdown, engina -->
 # Markdown Sample
 
-This post demonstrates the main Markdown elements supported by the blog [renderer](./2025-01-10-Using-Engina-MD.md). It includes headings, emphasis, lists, links, images, blockquotes, tables, code blocks, inline code, task lists, horizontal rules, and a few HTML details that appear frequently in Markdown documents.
+This post demonstrates the main Markdown elements supported by the blog [renderer](./2025-01-10-Using-Engina-MD.md) for reference. It includes headings, emphasis, lists, links, images, blockquotes, tables, code blocks, inline code, task lists, horizontal rules, and a few HTML details that appear frequently in Markdown documents.
 
 ## Paragraphs and emphasis
 
