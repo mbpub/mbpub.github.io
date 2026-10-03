@@ -17,7 +17,7 @@ bash code/bash/index.sh
 bash code/bash/start.sh
 ```
 
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) in a browser. The generator uses Git Bash utilities and does not require Python. The local server uses Python's standard-library HTTP server; stop it with Ctrl+C. If port 8000 is occupied, choose another port, for example `PORT=8004 bash code/bash/start.sh`, then open `http://127.0.0.1:8004/`.
+Open [http://127.0.0.1:8001/](http://127.0.0.1:8001/) in a browser. The generator uses Git Bash utilities and does not require Python. The local server uses Python's standard-library HTTP server; stop it with Ctrl+C. If port 8000 is occupied, choose another port, for example `PORT=8004 bash code/bash/start.sh`, then open `http://127.0.0.1:8004/`.
 
 `code/bash/index.sh` recursively finds Markdown files named `YYYY-MM-DD-title.md` and regenerates:
 
