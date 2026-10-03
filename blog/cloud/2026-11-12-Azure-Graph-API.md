@@ -237,6 +237,137 @@ Credential handling differs by access model.
 
 For local development, environment variables are enough for first tests. For shared or deployed environments, client secrets belong in a secret store such as a CI secret manager, [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), or another managed secret system. The public-client delegated flow used in the CLI example avoids storing a client secret because the sign-in is interactive and the app is not acting as a confidential client.
 
+### Token persistence and reuse
+
+Access tokens can be reused until they expire. The standard implementation pattern is to let the authentication library manage that lifecycle instead of manually handling raw bearer tokens.
+
+| Item | Typical handling |
+|---|---|
+| access token | short-lived token used for Graph calls |
+| refresh token | longer-lived token used by the client library to obtain a new access token |
+| token cache | local or server-side storage used by the authentication library |
+
+The practical patterns are:
+
+| Scenario | Typical persistence pattern |
+|---|---|
+| MSAL public-client app | persist the MSAL token cache if the app needs sign-in reuse across runs |
+| MSAL confidential web app | keep tokens in a server-side session or server-side token cache |
+| `azure-identity` with Graph SDK | let the credential acquire and refresh tokens as needed for the running process |
+| app-only daemon | reacquire the app token when needed or rely on the credential object during process lifetime |
+
+The main rule is:
+
+- reuse the access token while it is valid
+- refresh or reacquire it through the library when it expires
+- persist the token cache or session state when cross-request or cross-process reuse is required
+
+Persisting only the raw access token is usually not the most complete pattern because it expires quickly and does not by itself represent the full token lifecycle. In delegated flows, long-lived reuse is usually implemented through a token cache managed by MSAL or through server-side session and token handling in the web application.
+
+### Token refresh behavior in the libraries
+
+The best-practice pattern is simple:
+
+- keep the credential object or token cache, not only the raw access token
+- let the library get a fresh token when the current one expires
+- keep manual token handling to the smallest possible surface
+
+| Library path | Best-practice refresh model |
+|---|---|
+| `azure-identity` + Graph SDK | keep the credential object alive and let it refresh automatically |
+| MSAL | call MSAL again and let its token cache satisfy the request silently when possible |
+
+For `azure-identity` with `GraphServiceClient`, no manual refresh step is usually needed while the process is running. The credential object acquires and refreshes tokens for SDK requests.
+
+Minimal SDK pattern:
+
+```python
+import asyncio
+import os
+
+from azure.identity import DeviceCodeCredential
+from msgraph import GraphServiceClient
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+SCOPES = ["User.Read"]
+
+
+async def main() -> None:
+    credential = DeviceCodeCredential(
+        tenant_id=TENANT_ID,
+        client_id=CLIENT_ID,
+    )
+    client = GraphServiceClient(credentials=credential, scopes=SCOPES)
+
+    # No manual refresh call is needed here. The credential supplies tokens
+    # for each request and refreshes them when required.
+    me = await client.me.get()
+    print(me.display_name)
+
+    another_call = await client.me.get()
+    print(another_call.user_principal_name)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+For MSAL, a small amount of application logic is usually still present: call MSAL again when a token is needed, try silent acquisition first, and only fall back to interactive sign-in when silent acquisition cannot return a token.
+
+Minimal MSAL pattern:
+
+```python
+import os
+
+import msal
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+SCOPES = ["User.Read"]
+
+
+def get_access_token(app: msal.PublicClientApplication) -> str:
+    accounts = app.get_accounts()
+
+    if accounts:
+        result = app.acquire_token_silent(scopes=SCOPES, account=accounts[0])
+        if result and "access_token" in result:
+            return result["access_token"]
+
+    flow = app.initiate_device_flow(scopes=SCOPES)
+    if "user_code" not in flow:
+        raise RuntimeError(f"Device flow initialization failed: {flow}")
+
+    print(flow["message"])
+
+    result = app.acquire_token_by_device_flow(flow)
+    if "access_token" not in result:
+        raise RuntimeError(f"Token acquisition failed: {result}")
+
+    return result["access_token"]
+
+
+def main() -> None:
+    app = msal.PublicClientApplication(
+        client_id=CLIENT_ID,
+        authority=AUTHORITY,
+    )
+
+    access_token = get_access_token(app)
+    print(access_token[:20])
+
+
+if __name__ == "__main__":
+    main()
+```
+
+In this pattern, `acquire_token_silent` is the first step. When the MSAL cache can satisfy the request, it returns a usable token without prompting the user again. When it cannot, the code falls back to device code flow.
+
+For app-only client credentials flow, the same best practice applies: keep using the credential object or library call path and let it reacquire a fresh app token when needed instead of persisting raw bearer tokens yourself.
+
 ## Delegated access with device code flow
 
 This section covers a terminal-style application that signs in a user and then calls Graph in that user context.
@@ -625,6 +756,8 @@ flowchart TD
     F --> G[5. callback_example]
     G --> H[6. exchange_code_for_token]
     H --> I[Delegated access token]
+    I --> J[7. call_graph_me]
+    J --> K[Graph /me response]
 ```
 
 ```bash
@@ -789,7 +922,7 @@ The equivalent fully SDK-based pattern in Python uses `azure-identity` together 
 | Client type | Typical delegated SDK path |
 |---|---|
 | public client | `DeviceCodeCredential` or another public-client credential from `azure-identity` |
-| confidential client | `AuthorizationCodeCredential` with a client secret or certificate-backed confidential setup |
+| confidential client | [`AuthorizationCodeCredential`](https://learn.microsoft.com/python/api/azure-identity/azure.identity.aio.authorizationcodecredential?view=azure-python) with a client secret or certificate-backed confidential setup |
 
 #### Recommended SDK public-client equivalent
 
