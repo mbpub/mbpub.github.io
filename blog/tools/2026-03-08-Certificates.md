@@ -1218,6 +1218,56 @@ With [Nginx](https://nginx.org/) and [Certbot](https://certbot.eff.org/) togethe
 
 In that setup, Certbot obtains and renews the certificate through ACME, while Nginx serves HTTPS using the renewed files from the Let’s Encrypt live directory.
 
+### Nginx as a reverse proxy that terminates mTLS
+
+Nginx can sit in front of an application server, perform the TLS and client-certificate validation itself, and then proxy the request onward without mTLS. This removes certificate handling from the upstream application and centralizes it at the reverse proxy.
+
+In that model:
+
+1. the client uses mTLS only with Nginx
+2. Nginx validates the client certificate
+3. Nginx forwards the request to the upstream service over plain HTTP or over HTTPS without client certificates
+4. the upstream service receives identity information through proxy headers if needed
+
+Example:
+
+```nginx
+upstream app_backend {
+    server 127.0.0.1:8080;
+}
+
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+
+    ssl_certificate           /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key       /etc/nginx/tls/privkey.pem;
+
+    ssl_client_certificate    /etc/nginx/tls/client-ca.crt;
+    ssl_verify_client         on;
+    ssl_verify_depth          2;
+
+    location / {
+        proxy_pass http://app_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Client-Verify $ssl_client_verify;
+        proxy_set_header X-Client-DN $ssl_client_s_dn;
+        proxy_set_header X-Client-Cert $ssl_client_escaped_cert;
+    }
+}
+```
+
+What this does:
+
+- `ssl_client_certificate` defines the CA used by Nginx to validate client certificates
+- `ssl_verify_client on` makes the client certificate mandatory
+- `proxy_pass http://app_backend` forwards the request after Nginx has already completed TLS and mTLS validation
+- `X-Client-DN` and related headers let the upstream application read the authenticated client identity if the application needs it
+
+This pattern is commonly called **mTLS termination** or **TLS offload at the reverse proxy**. The upstream server no longer sees the original TLS client certificate directly unless Nginx forwards certificate details in headers and the application is designed to trust and interpret those headers safely.
+
 ## Testing HTTPS servers with OpenSSL and curl
 
 ### Show the presented certificate and chain
