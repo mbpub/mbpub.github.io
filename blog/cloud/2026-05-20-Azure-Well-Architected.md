@@ -153,6 +153,31 @@ The same diagram also maps cleanly to the main Azure Well-Architected pillars.
 
 The architecture also suggests a layered network model. In Azure terms, those boundaries often map to subnet or connectivity areas such as:
 
+```mermaid
+flowchart LR
+    INTERNET[Internet]
+    ONPREM[On-premises and branch networks]
+    FRONT[Azure Front Door]
+    APPGW[AppGatewaySubnet]
+    FIREWALL[AzureFirewallSubnet]
+    GATEWAY[GatewaySubnet]
+    WORKLOAD[Workload subnets]
+    PRIVATE[Private endpoint subnets]
+    MGMT[Management subnets]
+    PLATFORM[SQL, Storage, Key Vault, and other platform services]
+
+    INTERNET --> FRONT
+    FRONT --> APPGW
+    APPGW --> FIREWALL
+    FIREWALL --> WORKLOAD
+    ONPREM --> GATEWAY
+    GATEWAY --> FIREWALL
+    WORKLOAD --> PRIVATE
+    PRIVATE --> PLATFORM
+    MGMT --> WORKLOAD
+    MGMT --> PRIVATE
+```
+
 - `AzureFirewallSubnet` for central inspection with [Azure Firewall](https://learn.microsoft.com/azure/firewall/overview)
 - `GatewaySubnet` for [VPN Gateway](https://learn.microsoft.com/azure/vpn-gateway/vpn-gateway-about-vpngateways) or [ExpressRoute Gateway](https://learn.microsoft.com/azure/expressroute/expressroute-about-virtual-network-gateways)
 - `AppGatewaySubnet` for [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview)
