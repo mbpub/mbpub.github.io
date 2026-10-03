@@ -607,6 +607,22 @@ The same delegated rules still apply:
 
 `ConfidentialClientApplication` is commonly used by backend web applications that receive an authorization code on a callback endpoint and exchange it for a delegated token.
 
+In this flow, the callback is the web application's redirect URI endpoint such as `/callback`. After the user signs in at Entra ID, the browser is redirected back to that application endpoint with an authorization code. The backend code on that callback route then exchanges the code for tokens.
+
+The method flow in the example is:
+
+```mermaid
+flowchart TD
+    A[GET /login -> login_route] --> B[login_redirect_example]
+    B --> C[build_sign_in_url]
+    C --> D[Browser redirect to Entra ID]
+    D --> E[Entra ID sign-in]
+    E --> F[Redirect to GET /callback -> callback_route]
+    F --> G[callback_example]
+    G --> H[exchange_code_for_token]
+    H --> I[Delegated access token]
+```
+
 ```bash
 uv add msal
 ```
@@ -633,6 +649,7 @@ def build_msal_app() -> msal.ConfidentialClientApplication:
     )
 
 
+# 1. Build the browser redirect URL that sends the user to Entra ID sign-in.
 def build_sign_in_url(state: str) -> str:
     app = build_msal_app()
     return app.get_authorization_request_url(
@@ -642,6 +659,8 @@ def build_sign_in_url(state: str) -> str:
     )
 
 
+# 2. After Entra ID redirects the browser to the REDIRECT_URI callback with `code`,
+#    the backend callback handler exchanges that code for tokens.
 def exchange_code_for_token(auth_code: str) -> dict:
     app = build_msal_app()
     result = app.acquire_token_by_authorization_code(
@@ -654,18 +673,42 @@ def exchange_code_for_token(auth_code: str) -> dict:
     return result
 
 
+# 3. Login handler example: send the browser to the Entra ID sign-in URL.
 def login_redirect_example() -> str:
     # The state value is bound to the browser session and validated on callback.
     state = "replace-with-request-bound-state"
     return build_sign_in_url(state)
 
 
+# 4. Callback handler example: receive the auth code on the REDIRECT_URI endpoint
+#    and get the delegated token.
 def callback_example(auth_code: str) -> str:
     token_result = exchange_code_for_token(auth_code)
     return token_result["access_token"]
+
+
+# 5. Route entry point example for GET /login.
+def login_route() -> str:
+    return login_redirect_example()
+
+
+# 6. Route entry point example for GET /callback?code=...
+def callback_route(query_params: dict[str, str]) -> str:
+    auth_code = query_params["code"]
+    return callback_example(auth_code)
 ```
 
-In a web framework, the application redirects the browser to the sign-in URL, receives the `code` on the callback route, and then exchanges that code for a delegated token with `acquire_token_by_authorization_code`.
+In a web framework, the entry points are the route handlers:
+
+- `login_route()` handles the login-start endpoint such as `GET /login`
+- `callback_route()` handles the redirect URI endpoint such as `GET /callback?code=...`
+
+Those route handlers call the helper methods in sequence:
+
+- `login_route()` -> `login_redirect_example()` -> `build_sign_in_url()`
+- `callback_route()` -> `callback_example()` -> `exchange_code_for_token()`
+
+The browser is redirected to Entra ID from the login route. After sign-in, Entra ID redirects the browser back to the redirect URI route with the authorization code in the query string. The callback route then exchanges that code for the delegated token.
 
 ### MSAL ConfidentialClientApplication client credentials flow
 
