@@ -546,9 +546,27 @@ For a browser-based JavaScript application, the Entra ID app registration uses a
 - the redirect URI must match the SPA platform entry in the app registration
 - API permissions are requested through scopes such as `openid`, `profile`, `email`, and an API scope if the SPA calls a protected API
 
-If the SPA requests `api://<api-app-id>/access_as_user`, the API app registration must expose that delegated scope, and the SPA registration must be granted permission to request it.
+If the SPA requests `api://<api-app-id>/access_as_user`, it is requesting a delegated permission scope exposed by the API app registration in Entra ID. In that identifier, `api://<api-app-id>` is the API's Application ID URI, and `access_as_user` is the scope name defined on that API. In many Entra ID setups, the Application ID URI is left at its default form `api://<client-id>`, so `<api-app-id>` is effectively the API app registration's client ID. It can also be customized to a different URI value, so the left side is not always literally the client ID string. This is not a network endpoint or a URL that the browser calls directly. It is the resource-and-scope identifier Entra ID uses when the SPA asks for an access token whose audience is that API. For that to work, the API app registration must expose the delegated scope, and the SPA registration must be granted permission to request it.
 
-A minimal Vue setup can use [`@azure/msal-browser`](https://www.npmjs.com/package/@azure/msal-browser) to start sign-in and acquire tokens.
+One end-to-end layout uses two Entra ID app registrations:
+
+- a **SPA app registration** with redirect URI `http://localhost:5173`
+- an **API app registration** that exposes a delegated scope such as `access_as_user`
+
+In that layout:
+
+- the Vue app uses the SPA client ID in the browser
+- the Vue app requests `openid`, `profile`, and `email` for sign-in
+- the Vue app requests `api://<api-app-id>/access_as_user` for the protected API
+- the FastAPI backend validates that API access token against its own audience
+
+In the placeholders used below:
+
+- `<application-client-id>` is the SPA app registration client ID
+- `<tenant-id>` is the Entra tenant ID
+- `<api-app-id>` is the API Application ID URI suffix used in the scope value and is often the API app registration client ID when the default `api://<client-id>` form is used
+
+A more complete Vue setup can use [`@azure/msal-browser`](https://www.npmjs.com/package/@azure/msal-browser) to start sign-in, restore login state on startup, and acquire tokens for a protected API.
 
 The MSAL calls return the token strings directly:
 
@@ -557,7 +575,7 @@ The MSAL calls return the token strings directly:
 
 Those values are the raw token strings. In many Entra ID flows they are [JWT](https://www.rfc-editor.org/rfc/rfc7519) values with the familiar `header.payload.signature` shape.
 
-Minimal MSAL configuration:
+Vue MSAL configuration:
 
 ```js
 import { PublicClientApplication } from "@azure/msal-browser";
@@ -574,82 +592,138 @@ export const msal = new PublicClientApplication({
     cacheLocation: "sessionStorage",
   },
 });
+
+export const loginRequest = {
+  scopes: ["openid", "profile", "email"],
+};
+
+export const apiTokenRequest = {
+  scopes: ["api://<api-app-id>/access_as_user"],
+};
 ```
 
-Minimal Vue component:
+If the SPA and API are served from different origins, the FastAPI backend also needs a CORS policy that allows the SPA origin. That is configured in the API application, not in the Entra app registration.
+
+Vue component:
 
 ```html
 <script setup>
-import { ref } from "vue";
-import { msal } from "./msal";
+import { onMounted, ref } from "vue";
+import { apiTokenRequest, loginRequest, msal } from "./msal";
 
 const account = ref(null);
-const idToken = ref("");
-const accessToken = ref("");
-const apiResponse = ref("");
+const idTokenClaims = ref(null);
+const apiResponse = ref(null);
+const errorMessage = ref("");
+let initialized = false;
 
 async function ensureMsal() {
-  // Initialize MSAL before any interactive or silent token operations.
+  if (initialized) {
+    return;
+  }
+
+  // Initialize MSAL and restore the result of any earlier redirect-based sign-in.
   await msal.initialize();
+  const redirectResult = await msal.handleRedirectPromise();
+  if (redirectResult?.account) {
+    msal.setActiveAccount(redirectResult.account);
+  }
+
+  account.value = msal.getActiveAccount();
+  idTokenClaims.value = account.value?.idTokenClaims ?? null;
+  initialized = true;
 }
+
+onMounted(async () => {
+  try {
+    await ensureMsal();
+  } catch (error) {
+    errorMessage.value = String(error);
+  }
+});
 
 async function signIn() {
   await ensureMsal();
 
   // Start interactive sign-in and request the basic OIDC scopes.
-  const loginResult = await msal.loginPopup({
-    scopes: ["openid", "profile", "email"],
-  });
+  const loginResult = await msal.loginPopup(loginRequest);
 
-  // Cache the signed-in account and expose the returned ID token.
-  account.value = loginResult.account;
-  idToken.value = loginResult.idToken;
+  // Keep the signed-in account in MSAL and expose the ID token claims in the UI.
   msal.setActiveAccount(loginResult.account);
+  account.value = loginResult.account;
+  idTokenClaims.value =
+    loginResult.idTokenClaims ?? loginResult.account?.idTokenClaims ?? null;
+  errorMessage.value = "";
 }
 
 async function getAccessToken() {
   await ensureMsal();
+  const activeAccount = msal.getActiveAccount();
+  if (!activeAccount) {
+    throw new Error("No active account");
+  }
 
   // Request an access token for the protected API scope.
   const result = await msal.acquireTokenSilent({
-    account: msal.getActiveAccount(),
-    scopes: ["api://<api-app-id>/access_as_user"],
+    ...apiTokenRequest,
+    account: activeAccount,
   });
 
-  accessToken.value = result.accessToken;
   return result.accessToken;
 }
 
 async function callApi() {
-  const token = await getAccessToken();
+  try {
+    errorMessage.value = "";
+    const token = await getAccessToken();
 
-  // Send the access token to the API as a bearer token.
-  const response = await fetch("https://api.example.com/messages", {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+    // Send the access token to the API as a bearer token.
+    const response = await fetch("https://api.example.com/messages", {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`API returned ${response.status}`);
+    }
 
-  apiResponse.value = await response.text();
+    apiResponse.value = await response.json();
+  } catch (error) {
+    errorMessage.value = String(error);
+  }
+}
+
+async function signOut() {
+  await ensureMsal();
+  const activeAccount = msal.getActiveAccount();
+  msal.setActiveAccount(null);
+  account.value = null;
+  idTokenClaims.value = null;
+  apiResponse.value = null;
+  await msal.logoutPopup(activeAccount ? { account: activeAccount } : undefined);
 }
 </script>
 
 <template>
   <button @click="signIn">Sign in with Entra ID</button>
-  <button v-if="account" @click="getAccessToken">Get access token</button>
+  <button v-if="account" @click="signOut">Sign out</button>
   <button v-if="account" @click="callApi">Call API</button>
   <pre v-if="account">{{ account.username }}</pre>
-  <pre v-if="idToken">{{ idToken }}</pre>
-  <pre v-if="accessToken">{{ accessToken }}</pre>
+  <pre v-if="idTokenClaims">{{ idTokenClaims }}</pre>
   <pre v-if="apiResponse">{{ apiResponse }}</pre>
+  <pre v-if="errorMessage">{{ errorMessage }}</pre>
 </template>
 ```
 
-In this component, the token access points are explicit:
+In this component, the state transitions and token access points are explicit:
 
-- `loginResult.idToken` is the raw ID token string returned after interactive sign-in
-- `result.accessToken` is the raw access token string returned for the requested API scope
+- `handleRedirectPromise()` restores the browser-side login result during startup
+- `loginPopup()` establishes the signed-in browser account
+- `idTokenClaims` exposes identity claims for the signed-in account
+- `acquireTokenSilent()` returns the raw access token string for the API scope
 - ``Authorization: `Bearer ${token}` `` sends that access token to the downstream API
+
+The browser keeps the login state and token cache through MSAL. The backend does not receive the SPA ID token in this example. It receives only the API access token in the `Authorization` header when the SPA calls the API.
 
 The ID token and access token are different values with different roles. The ID token describes the signed-in user for the SPA. The access token is the token sent to the protected API.
 
@@ -660,27 +734,25 @@ That distinction is the boundary between the SPA and a Python API:
 - FastAPI validates that access token against the Entra ID issuer and the API application's audience
 - FastAPI reads claims such as `sub`, `oid`, `tid`, `scp`, or `roles` for authorization decisions
 
-The API does not use the SPA's ID token to call Azure services. If the API needs to call a downstream Microsoft or Azure API on behalf of the same signed-in user, it performs a second token exchange on the server side. In Microsoft Entra ID that server-side exchange is the OAuth 2.0 **on-behalf-of** flow. The incoming bearer token becomes a user assertion for the API, and the API requests a new access token whose audience is the downstream resource.
+Compared with the earlier server-side FastAPI example, this SPA pattern shifts sign-in state to the browser and uses bearer tokens between the browser and the API instead of an application session cookie managed by the backend. That fits a static frontend, a separately deployed API, or a client-only UI that does not keep backend session state. The backend does not trust the browser merely because the SPA says a user is signed in; it trusts only a valid access token whose issuer, audience, expiry, and delegated permissions can be verified.
 
-That produces a layered token path:
-
-1. the Vue SPA acquires an access token for the FastAPI API
-2. the SPA sends that token to FastAPI
-3. FastAPI validates it
-4. FastAPI exchanges it for a different access token for Microsoft Graph, Azure Resource Manager, or another downstream API
-5. FastAPI sends the downstream token to that resource
-
-The token obtained by the SPA is therefore not forwarded unchanged to every Azure service. The audience in that token is the FastAPI API, not the downstream resource. The API either exchanges the token for a new downstream token, or uses its own workload identity when the downstream call is not tied to the signed-in user.
-
-The following FastAPI sketch shows the server-side boundary. It focuses on the token handoff rather than complete production validation code:
+The following FastAPI sketch shows the server-side boundary. It focuses on the token handoff rather than complete production validation code. In that backend example, `API_CLIENT_ID` is the API app registration client ID, and the validated token audience should match that API identity rather than the SPA client ID.
 
 ```python
 import os
 
 import msal
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 TENANT_ID = os.environ["TENANT_ID"]
 API_CLIENT_ID = os.environ["API_CLIENT_ID"]
@@ -750,6 +822,20 @@ In that example, the important token roles are separate:
 - `graph_token` is a second access token issued to the FastAPI API for the downstream resource
 
 For that on-behalf-of exchange to succeed in Entra ID, the FastAPI API registration also needs delegated permission to the downstream API scope it requests, such as Microsoft Graph `User.Read`.
+
+> Microsoft Graph is not required to make the SPA login trustworthy. Graph is a separate downstream resource. If the backend only needs to identify the caller and authorize access to its own endpoints, validating the access token for that API is enough. A Graph call or another downstream token exchange appears only when the application needs data or permissions for that separate resource.
+
+The API does not use the SPA's ID token to call Azure services. If the API needs to call a downstream Microsoft or Azure API on behalf of the same signed-in user, it performs a second token exchange on the server side. In Microsoft Entra ID that server-side exchange is the OAuth 2.0 **on-behalf-of** flow. The incoming bearer token becomes a user assertion for the API, and the API requests a new access token whose audience is the downstream resource.
+
+That produces a layered token path:
+
+1. the Vue SPA acquires an access token for the FastAPI API
+2. the SPA sends that token to FastAPI
+3. FastAPI validates it
+4. FastAPI exchanges it for a different access token for Microsoft Graph, Azure Resource Manager, or another downstream API
+5. FastAPI sends the downstream token to that resource
+
+The token obtained by the SPA is therefore not forwarded unchanged to every Azure service. The audience in that token is the FastAPI API, not the downstream resource. The API either exchanges the token for a new downstream token, or uses its own workload identity when the downstream call is not tied to the signed-in user.
 
 If the FastAPI service accesses Azure resources as the application itself rather than as the signed-in user, the pattern changes. The API does not use the browser token for that call. It uses its own identity, such as:
 
