@@ -576,6 +576,17 @@ button {
   border-color: var(--accent);
 }
 
+.code-wrap-button:disabled,
+.code-copy-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.code-wrap-button:disabled:hover,
+.code-copy-button:disabled:hover {
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+
 .code-wrap-button:focus-visible,
 .code-copy-button:focus-visible {
   outline: 2px solid var(--accent);

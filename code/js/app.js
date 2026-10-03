@@ -842,6 +842,51 @@ async function copyCodeBlock(button, code) {
   }, 1500);
 }
 
+function openMermaidImage(button, svgElement) {
+  const originalLabel = button.getAttribute("aria-label") || "Open Mermaid image";
+  const originalText = button.dataset.originalIcon || button.textContent || "↗";
+
+  try {
+    if (!(svgElement instanceof SVGElement)) {
+      throw new Error("Rendered diagram is unavailable.");
+    }
+
+    const exportedSvg = svgElement.cloneNode(true);
+    exportedSvg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    if (!exportedSvg.getAttribute("xmlns:xlink")) {
+      exportedSvg.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+    }
+
+    const serializedSvg = new XMLSerializer().serializeToString(exportedSvg);
+    const blob = new Blob([serializedSvg], { type: "image/svg+xml;charset=utf-8" });
+    const blobUrl = URL.createObjectURL(blob);
+    const openedWindow = window.open("", "_blank");
+
+    if (!openedWindow) {
+      URL.revokeObjectURL(blobUrl);
+      throw new Error("The image window was blocked.");
+    }
+
+    openedWindow.opener = null;
+    openedWindow.location.replace(blobUrl);
+
+    window.setTimeout(() => {
+      URL.revokeObjectURL(blobUrl);
+    }, 60_000);
+
+    button.textContent = "✓";
+    button.setAttribute("aria-label", "Opened Mermaid image");
+  } catch {
+    button.textContent = "⚠";
+    button.setAttribute("aria-label", "Open Mermaid image failed");
+  }
+
+  window.setTimeout(() => {
+    button.textContent = originalText;
+    button.setAttribute("aria-label", originalLabel);
+  }, 1500);
+}
+
 function toggleCodeWrap(button, wrapper) {
   const wrapped = wrapper.classList.toggle("code-block-wrapped");
   button.textContent = wrapped ? "↩" : "↔";
@@ -937,6 +982,18 @@ async function appendHighlighting(container) {
     const controls = document.createElement("div");
     controls.className = "code-block-controls";
 
+    const openButton = document.createElement("button");
+    openButton.type = "button";
+    openButton.className = "code-copy-button mermaid-open-button";
+    openButton.textContent = "↗";
+    openButton.dataset.originalIcon = openButton.textContent;
+    openButton.disabled = true;
+    openButton.setAttribute("aria-label", "Open Mermaid image");
+    openButton.title = "Open Mermaid image";
+    openButton.addEventListener("click", () => {
+      openMermaidImage(openButton, diagram.querySelector("svg"));
+    });
+
     const copyButton = document.createElement("button");
     copyButton.type = "button";
     copyButton.className = "code-copy-button";
@@ -947,7 +1004,7 @@ async function appendHighlighting(container) {
       void copyCodeBlock(copyButton, block.code);
     });
 
-    controls.append(copyButton);
+    controls.append(openButton, copyButton);
     wrapper.append(diagram, controls);
     block.pre.replaceWith(wrapper);
 
@@ -963,11 +1020,15 @@ async function appendHighlighting(container) {
       }
 
       diagram.replaceChildren(document.importNode(svgElement, true));
+      openButton.disabled = false;
       if (typeof bindFunctions === "function") {
         bindFunctions(diagram);
       }
     } catch (error) {
       wrapper.classList.add("mermaid-block-error");
+      openButton.disabled = true;
+      openButton.setAttribute("aria-label", "Open Mermaid image unavailable");
+      openButton.title = "Open Mermaid image unavailable";
       const fallback = document.createElement("pre");
       fallback.className = "mermaid-error-source";
       fallback.textContent = source;
