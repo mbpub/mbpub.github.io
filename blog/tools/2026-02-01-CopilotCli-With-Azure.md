@@ -203,6 +203,7 @@ export DO_NOT_TRACK=true
 
 winget install -h Docker.sbx
 sbx settings set telemetry.disabled true
+sbx settings set clipboard.imagePaste true
 sbx daemon restart
 
 sbx
