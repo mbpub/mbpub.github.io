@@ -1722,3 +1722,344 @@ For a web app using OIDC, common checks include:
 
 For web applications, the authorization code flow is the standard OIDC sign-in pattern. The browser gets redirected to the identity provider, the app receives an authorization code, and the backend exchanges it for tokens. Discovery through `/.well-known/openid-configuration` makes endpoint lookup easier, and PKCE adds an important protection layer through the `code_verifier` and `code_challenge` pair.
 
+## Appendix: Other OpenID Connect flows
+
+The main body focused on the authorization code flow. OIDC also defines other flow families and response combinations, and OAuth-based extensions are often used with the `openid` scope in related sign-in scenarios. The sections below separate the formal OIDC flow names from scope- or provider-specific variations.
+
+### Implicit flow
+
+The [implicit flow](https://openid.net/specs/openid-connect-core-1_0.html#ImplicitFlowAuth) returns tokens directly from the authorization endpoint instead of returning an authorization code for a later backend exchange. In OIDC, this means the provider can return an `id_token`, an `access_token`, or both in the browser redirect response.
+
+Well-known URL note:
+
+- use the standard OIDC discovery document: `https://issuer.example.com/.well-known/openid-configuration`
+- read `authorization_endpoint` from that document for the front-channel request
+- there is no separate implicit-flow-specific well-known URL
+
+A simplified sequence:
+
+```mermaid
+sequenceDiagram
+    participant U as User Browser
+    participant C as Client App
+    participant I as Identity Provider
+
+    U->>C: Open sign-in route
+    C-->>U: Redirect to authorization endpoint
+    U->>I: Authenticate
+    I-->>U: Redirect with id_token and/or access_token
+    U->>C: Load callback route with front-channel response
+    C-->>U: Process tokens in browser
+```
+
+Typical authorization request for `id_token token`:
+
+```text
+GET https://issuer.example.com/authorize?
+  client_id=spa-client&
+  response_type=id_token%20token&
+  redirect_uri=https%3A%2F%2Fapp.example.com%2Fsignin-callback&
+  scope=openid%20profile%20email&
+  state=af0ifjsldkj&
+  nonce=n-0S6_WzA2Mj
+```
+
+Typical redirect response using the default fragment response mode:
+
+```text
+https://app.example.com/signin-callback#
+  id_token=eyJhbGciOiJSUzI1NiIs...&
+  access_token=SlAV32hkKG&
+  token_type=Bearer&
+  expires_in=3600&
+  state=af0ifjsldkj
+```
+
+Common `response_type` variations:
+
+| `response_type` | Front-channel result |
+| --- | --- |
+| `id_token` | ID token only |
+| `id_token token` | ID token and access token |
+| `token` | OAuth-only access token response, not an OIDC authentication response by itself |
+
+Common response variations:
+
+- `response_mode=fragment` is the default for most implicit responses
+- some providers support `response_mode=form_post`, where the browser posts the returned values to the callback endpoint instead of placing them in the URL fragment
+- `nonce` remains important because the ID token is returned through the front channel
+
+Example `form_post` response body:
+
+```text
+POST /signin-callback HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+id_token=eyJhbGciOiJSUzI1NiIs...&
+access_token=SlAV32hkKG&
+token_type=Bearer&
+expires_in=3600&
+state=af0ifjsldkj
+```
+
+### Hybrid flow
+
+The [hybrid flow](https://openid.net/specs/openid-connect-core-1_0.html#HybridFlowAuth) combines front-channel token delivery with a back-channel code exchange. The authorization endpoint returns an authorization code together with an `id_token`, an `access_token`, or both. The client can then exchange the returned code at the token endpoint.
+
+Well-known URL note:
+
+- use the standard OIDC discovery document: `https://issuer.example.com/.well-known/openid-configuration`
+- read both `authorization_endpoint` and `token_endpoint` from that document
+- there is no separate hybrid-flow-specific well-known URL
+
+A simplified sequence:
+
+```mermaid
+sequenceDiagram
+    participant U as User Browser
+    participant C as Client App
+    participant I as Identity Provider
+
+    U->>C: Open sign-in route
+    C-->>U: Redirect to authorization endpoint
+    U->>I: Authenticate
+    I-->>U: Redirect with code and token response
+    U->>C: Send callback request
+    C->>I: Exchange code at token endpoint
+    I-->>C: Return additional tokens
+```
+
+Typical authorization request for `code id_token`:
+
+```text
+GET https://issuer.example.com/authorize?
+  client_id=web-client&
+  response_type=code%20id_token&
+  redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&
+  scope=openid%20profile%20email&
+  state=af0ifjsldkj&
+  nonce=n-0S6_WzA2Mj
+```
+
+Typical redirect response:
+
+```text
+https://app.example.com/callback#
+  code=SplxlOBeZQQYbYS6WxSbIA&
+  id_token=eyJhbGciOiJSUzI1NiIs...&
+  state=af0ifjsldkj
+```
+
+Matching token request:
+
+```text
+POST https://issuer.example.com/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&
+code=SplxlOBeZQQYbYS6WxSbIA&
+redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&
+client_id=web-client&
+client_secret=replace-if-required
+```
+
+Example token response:
+
+```json
+{
+  "access_token": "SlAV32hkKG",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "id_token": "eyJhbGciOiJSUzI1NiIs..."
+}
+```
+
+Common `response_type` variations:
+
+| `response_type` | Front-channel result | Back-channel follow-up |
+| --- | --- | --- |
+| `code id_token` | authorization code and ID token | exchange code for tokens |
+| `code token` | authorization code and access token | exchange code for more tokens if needed |
+| `code id_token token` | authorization code, ID token, and access token | exchange code for additional or refreshed values |
+
+The hybrid flow keeps the authorization code exchange while also returning one or more values in the initial browser redirect. As with the implicit flow, providers can support `fragment` or `form_post` response modes for the authorization response.
+
+### Device Authorization Grant with OIDC scopes
+
+The [OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) is not one of the OIDC Core flow names, but it is commonly used with the `openid` scope for devices that cannot handle a standard browser redirect. A device or CLI obtains a device code, the user completes authentication on another device, and the original device polls the token endpoint.
+
+Well-known URL note:
+
+- the starting point is still the standard OIDC discovery document: `https://issuer.example.com/.well-known/openid-configuration`
+- some providers expose `device_authorization_endpoint` in that discovery response
+- there is no separate universal `/.well-known/...` path dedicated only to the device flow
+
+A simplified sequence:
+
+```mermaid
+sequenceDiagram
+    participant D as Device or CLI
+    participant U as User Browser
+    participant I as Identity Provider
+
+    D->>I: Request device_code
+    I-->>D: Return device_code, user_code, verification_uri
+    D-->>U: Show user_code and verification URL
+    U->>I: Open verification page and authenticate
+    D->>I: Poll token endpoint
+    I-->>D: Return tokens after user completes sign-in
+```
+
+Typical device authorization request:
+
+```text
+POST https://issuer.example.com/device_authorization
+Content-Type: application/x-www-form-urlencoded
+
+client_id=device-client&
+scope=openid%20profile%20offline_access
+```
+
+Example device authorization response:
+
+```json
+{
+  "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS",
+  "user_code": "WDJB-MJHT",
+  "verification_uri": "https://issuer.example.com/device",
+  "verification_uri_complete": "https://issuer.example.com/device?user_code=WDJB-MJHT",
+  "expires_in": 1800,
+  "interval": 5
+}
+```
+
+Typical polling request:
+
+```text
+POST https://issuer.example.com/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:device_code&
+device_code=GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS&
+client_id=device-client
+```
+
+Example completed token response:
+
+```json
+{
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "openid profile offline_access",
+  "access_token": "eyJraWQiOiJrMSIs...",
+  "id_token": "eyJhbGciOiJSUzI1NiIs...",
+  "refresh_token": "def50200..."
+}
+```
+
+Common variations:
+
+- the device authorization endpoint can be provider-specific and may also appear in discovery metadata
+- polling responses commonly return interim errors such as `authorization_pending` or `slow_down`
+- some providers issue refresh tokens only when `offline_access` is requested and allowed for that client type
+
+### Offline access
+
+`offline_access` is defined by [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess) as a scope value that requests the ability to obtain a refresh token for use when the user is not actively present. It is not a standalone redirect flow. Instead, it modifies another flow that ends with a token response, such as the authorization code flow, hybrid flow, or a device-based flow.
+
+Well-known URL note:
+
+- use the standard OIDC discovery document: `https://issuer.example.com/.well-known/openid-configuration`
+- the relevant discovered endpoints are usually `authorization_endpoint` and `token_endpoint`
+- there is no separate offline-access-specific well-known URL because `offline_access` is a scope value, not its own endpoint family
+
+A simplified sequence:
+
+```mermaid
+sequenceDiagram
+    participant U as User Browser
+    participant C as Client App
+    participant I as Identity Provider
+
+    U->>C: Start sign-in
+    C-->>U: Redirect with offline_access in scope
+    U->>I: Authenticate and consent if required
+    I-->>U: Redirect back with code or hybrid response
+    U->>C: Send callback request
+    C->>I: Exchange for tokens
+    I-->>C: Return access token and refresh token
+    C->>I: Later use refresh token without user present
+```
+
+Typical authorization request:
+
+```text
+GET https://issuer.example.com/authorize?
+  client_id=web-client&
+  response_type=code&
+  redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&
+  scope=openid%20profile%20email%20offline_access&
+  state=af0ifjsldkj&
+  nonce=n-0S6_WzA2Mj&
+  code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&
+  code_challenge_method=S256
+```
+
+Example token response with refresh token issuance:
+
+```json
+{
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "openid profile email offline_access",
+  "access_token": "eyJraWQiOiJrMSIs...",
+  "id_token": "eyJhbGciOiJSUzI1NiIs...",
+  "refresh_token": "def50200..."
+}
+```
+
+Common variations:
+
+- some providers require an explicit consent screen before returning a refresh token
+- some providers issue refresh tokens only to confidential clients or selected public-client types
+- refresh token rotation may replace the stored refresh token on each refresh response
+- the provider can omit the refresh token even when `offline_access` is requested if policy or client configuration blocks issuance
+
+### Front-channel response modes and callback shapes
+
+The earlier examples used URL fragments for implicit and hybrid responses because that is the most common callback shape when tokens are returned directly from the authorization endpoint. OIDC and OAuth response handling also varies by response mode, which changes where the returned values appear in the browser callback.
+
+Well-known URL note:
+
+- response modes do not introduce their own well-known URLs
+- the callback shape is controlled by request parameters sent to the `authorization_endpoint` discovered through `https://issuer.example.com/.well-known/openid-configuration`
+
+Common callback shapes:
+
+| Response mode | Example callback shape | Common use |
+| --- | --- | --- |
+| `query` | `https://app.example.com/callback?code=...&state=...` | authorization code flow |
+| `fragment` | `https://app.example.com/callback#id_token=...&state=...` | implicit and hybrid responses |
+| `form_post` | browser POST body containing `code`, `id_token`, `token`, and `state` fields | implicit and hybrid variations |
+
+Examples:
+
+```text
+https://app.example.com/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=af0ifjsldkj
+```
+
+```text
+https://app.example.com/callback#id_token=eyJhbGciOiJSUzI1NiIs...&state=af0ifjsldkj
+```
+
+```text
+POST /callback HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+code=SplxlOBeZQQYbYS6WxSbIA&
+id_token=eyJhbGciOiJSUzI1NiIs...&
+state=af0ifjsldkj
+```
+
+The formal OIDC flow name comes from `response_type`, while the callback shape depends on `response_mode`. Those two dimensions are related but not identical.
+
