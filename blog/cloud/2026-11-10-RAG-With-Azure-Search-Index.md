@@ -2903,3 +2903,182 @@ Expected runtime behavior:
 - The runtime API only needs the search query key. The setup phase uses the admin key for index management.
 - Key Vault stores both secrets and small configuration values such as endpoint URLs and deployment names, so the container only needs `KEY_VAULT_URI`.
 - The same runtime contract can move behind private ingress, APIM, or another frontend without changing the retrieval loop.
+
+## Getting documents from SharePoint
+
+[SharePoint Online](https://learn.microsoft.com/sharepoint/introduction) can also act as the document source for the same retrieval architecture. Two common integration shapes appear in practice: a native [Azure AI Search SharePoint Online indexer](https://learn.microsoft.com/azure/search/search-how-to-index-sharepoint-online) path and a custom [Microsoft Graph](https://learn.microsoft.com/graph/overview)-based ingestion path.
+
+The high-level split looks like this:
+
+```mermaid
+flowchart LR
+    SP["SharePoint Online<br/>sites, libraries, files"]
+
+    subgraph Managed path
+        IDX["Azure AI Search<br/>SharePoint indexer"]
+        IDX2["Search index"]
+    end
+
+    subgraph Custom path
+        G["Microsoft Graph"]
+        ING["Custom ingestion pipeline<br/>Functions / Logic Apps / Data Factory"]
+        EXT["Text extraction / chunking / embeddings / ACL mapping"]
+        IDX3["Azure AI Search index"]
+    end
+
+    SP --> IDX
+    IDX --> IDX2
+
+    SP --> G
+    G --> ING
+    ING --> EXT
+    EXT --> IDX3
+```
+
+### Native SharePoint indexer path
+
+This path keeps the ingestion model close to the blob indexer shape shown earlier in the article:
+
+- SharePoint Online document libraries act as the source system
+- Azure AI Search crawls the source on a schedule
+- metadata and extracted content are mapped into the search index
+- a skillset can still be added when enrichment is needed
+
+This shape is typically used when the source is already in SharePoint document libraries, scheduled crawling is sufficient, and standard metadata extraction is enough for the search schema. The connector model follows the [SharePoint Online indexer](https://learn.microsoft.com/azure/search/search-how-to-index-sharepoint-online) data source and indexer pattern rather than a custom ingestion service.
+
+The main tradeoff is control. The native connector reduces custom ingestion work, but it leaves less room for custom transformations, event-driven updates, cross-site orchestration, or application-specific security shaping.
+
+### Graph API and custom ingestion path
+
+This path separates source access from indexing and gives the application full control over how SharePoint content becomes retrieval records. In this model, Azure AI Search is the target index, not the built-in SharePoint crawler. The source-facing layer usually reads files and metadata through [Microsoft Graph drives and driveItems](https://learn.microsoft.com/graph/api/resources/driveitem?view=graph-rest-1.0), then uses a custom pipeline to shape retrieval-ready records.
+
+That distinction matters operationally: this is not the low-code connector path configured only through Azure AI Search objects. It usually means application code or an ingestion workflow owned by the team, for example in Azure Functions, Logic Apps, Data Factory, or another scheduled/background process.
+
+The high-level workflow looks like this:
+
+```mermaid
+flowchart LR
+    SP["SharePoint Online"]
+    GR["Microsoft Graph<br/>files + metadata + permissions"]
+    PIPE["Ingestion pipeline"]
+    CH["Chunk documents"]
+    EMB["Generate embeddings"]
+    IDX["Azure AI Search<br/>chunks + metadata + ACL fields"]
+    APP["Chat/search application"]
+
+    SP --> GR
+    GR --> PIPE
+    PIPE --> CH
+    CH --> EMB
+    CH --> IDX
+    EMB --> IDX
+    IDX --> APP
+```
+
+In this model, the ingestion pipeline can:
+
+- read files and metadata through Microsoft Graph
+- extract text from Office documents, PDFs, and other supported formats
+- split long documents into chunk-level retrieval records
+- generate embeddings for those chunks
+- write metadata, vectors, and security fields into Azure AI Search
+
+One minimal Python shape for the source-facing layer is an application identity that requests a Microsoft Graph token and calls the REST API directly:
+
+```python
+import requests
+from azure.identity import DefaultAzureCredential
+
+GRAPH_SCOPE = "https://graph.microsoft.com/.default"
+GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
+
+
+def get_graph_headers() -> dict[str, str]:
+    credential = DefaultAzureCredential()
+    token = credential.get_token(GRAPH_SCOPE)
+    return {
+        "Authorization": f"Bearer {token.token}",
+        "Accept": "application/json",
+    }
+
+
+def list_drive_items(site_id: str, drive_id: str) -> dict:
+    response = requests.get(
+        f"{GRAPH_ROOT}/sites/{site_id}/drives/{drive_id}/root/children",
+        headers=get_graph_headers(),
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()
+```
+
+The authentication boundary is the important part of that example:
+
+- `DefaultAzureCredential` resolves the local developer identity or the hosted managed identity
+- the token scope is `https://graph.microsoft.com/.default`
+- the Microsoft Entra application identity still needs the required Microsoft Graph application permissions for the SharePoint data being read
+
+The example uses direct REST calls to keep the authentication and URL shape explicit. A typed client path is also available through the [Microsoft Graph Python SDK](https://github.com/microsoftgraph/msgraph-sdk-python). That SDK fits the same identity model, but the article keeps the REST example because it makes the request flow easier to inspect when building a custom ingestion pipeline.
+
+From that starting point, the ingestion code can continue with site discovery, drive traversal, file download, metadata reads, delta queries, and permission extraction.
+
+For update flow, the same architecture often uses [Microsoft Graph delta queries](https://learn.microsoft.com/graph/delta-query-overview) or [change notifications](https://learn.microsoft.com/graph/change-notifications-overview) so the search index can follow SharePoint changes without full recrawls.
+
+Typical fields in the final index shape include:
+
+- `documentId`
+- `siteId`
+- `driveId`
+- `itemId`
+- `title`
+- `path` or source URL
+- `lastModifiedDateTime`
+- `author`
+- `content`
+- `chunkText`
+- `embedding`
+- permission or group identifier fields used for filtering
+
+This shape is commonly used when the retrieval layer needs custom chunking, near-real-time synchronization, cross-source aggregation, or explicit security trimming logic.
+
+### Security and permissions
+
+The main design boundary is authorization continuity between SharePoint and the retrieval index.
+
+If the application must return only documents that the caller can access in SharePoint, the ingestion path has to carry that security model into Azure AI Search. In practice, that usually means:
+
+- reading ACL or group membership information from SharePoint or Microsoft Graph
+- storing principal or group identifiers in the index
+- applying query-time filters based on the authenticated user
+
+```mermaid
+flowchart LR
+    SP["SharePoint item"]
+    GR["Microsoft Graph<br/>permissions + group membership"]
+    MAP["Ingestion mapping<br/>allowedUsers / allowedGroups"]
+    IDX["Azure AI Search document<br/>content + metadata + ACL fields"]
+    APP["Application query"]
+    USER["Authenticated user<br/>userId + groupIds"]
+    FILT["Query-time security filter"]
+
+    SP --> GR
+    GR --> MAP
+    MAP --> IDX
+    USER --> APP
+    APP --> FILT
+    FILT --> IDX
+```
+
+The retrieval layer should not assume that SharePoint permissions automatically carry into Azure AI Search unless the chosen connector explicitly supports that exact security model. For the custom path, the relevant boundary is usually the application of [Microsoft Graph permissions data](https://learn.microsoft.com/graph/permissions-selected-overview) or related membership information during indexing and query-time filtering.
+
+### Practical retrieval shape for SharePoint-backed RAG
+
+For a chat or RAG application, the common logical structure stays the same as the blob-based flow earlier in the article:
+
+- SharePoint remains the source of truth for files
+- the ingestion layer produces searchable chunk records
+- Azure AI Search stores chunk text, vectors, metadata, and security fields
+- the application queries with [hybrid retrieval](https://learn.microsoft.com/azure/search/hybrid-search-overview) and can add [semantic ranking](https://learn.microsoft.com/azure/search/semantic-search-overview)
+- citations point back to the original SharePoint URL
+
+That keeps the application runtime contract unchanged even though the source system is different: retrieve records, build context, answer, and return citations.
