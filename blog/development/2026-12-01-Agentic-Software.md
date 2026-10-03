@@ -116,7 +116,7 @@ Systems can use LLMs in two broad ways:
 
 An agent does not need an LLM by definition, but most current agentic systems use one for non-deterministic decision steps.
 
-## Agent Runtime Control
+### Agent Runtime Control
 
 An agent runtime needs explicit control boundaries. Without them, the agent loop becomes expensive, slow, and difficult to validate.
 
@@ -150,7 +150,7 @@ flowchart TD
     DONE -->|yes| FINAL[Final response or stop]
 ```
 
-## Sub-Agents
+### Sub-Agents
 
 The same hierarchical decomposition used for software components also applies to agentic components. An agent can depend on subcomponents that are either deterministic components or other agents, often called sub-agents.
 
@@ -190,7 +190,7 @@ Feeding an agent with data is different from pretraining or fine-tuning:
 2. Fine-tuning may need anything from small to large datasets, depending on the task and method. It is not defined by one dataset size threshold.
 3. Even a fine-tuned model still needs access to current task data when the problem depends on up-to-date or user-specific information.
 
-## Exposing Structured Data to Agents
+### Exposing Structured Data to Agents
 
 Tools are the main mechanism for exposing structured data to agents. When the data has a schema, the agent can often access it through SQL, APIs, or query-oriented service interfaces.
 
@@ -207,7 +207,7 @@ Large binary payloads such as images, archives, or generated reports should rema
 
 Structured tool interfaces usually exchange JSON. That makes validation, schema checking, and post-processing deterministic. Tool calls and tool arguments can be validated before execution, and tool results can be normalized before the agent sees them.
 
-## Exposing Textual Data to Agents
+### Exposing Textual Data to Agents
 
 Text is the natural medium of LLMs, but large text corpora still need preprocessing and retrieval design. Raw document dumps do not scale.
 
@@ -255,7 +255,7 @@ flowchart LR
     end
 ```
 
-## Caching Data
+### Caching Data
 
 Context windows are scarce, so tool outputs should not automatically remain in long chat history. Agents can reissue retrieval steps when needed, and deterministic code can cache results below the model layer.
 
@@ -268,7 +268,7 @@ Caching can exist at several levels:
 
 Cache design needs explicit invalidation rules. Cached data depends on source freshness, tenant scope, access rights, prompt shape, model version, and tool version. A cache that ignores these dimensions produces stale or cross-scope results.
 
-## Managing LLM Session History
+### Managing LLM Session History
 
 Most frameworks provide helpers for maintaining chat history. In production systems, history handling usually needs explicit control instead of blind accumulation.
 
@@ -408,7 +408,9 @@ Large retrieval results do not always need to be stored inline in the audit trai
 
 Auditing hidden model reasoning is neither complete nor reliable as a control mechanism. The durable artifacts should instead be explicit rationale summaries, decision traces, validation results, and recorded state transitions that the system can inspect later.
 
-### Agents as Distributed Systems
+The audit trail captures what happened. The surrounding execution model still needs to account for the fact that most agentic systems operate across remote service boundaries.
+
+## Agents as Distributed Systems
 
 Agentic systems are distributed systems. LLM endpoints are usually remote network services. Databases, search indexes, APIs, queues, object stores, and workflow engines are also remote boundaries in most deployments.
 
