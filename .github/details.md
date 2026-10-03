@@ -47,7 +47,7 @@ The script warns about invalid dates and relative Markdown links that escape `bl
 - YouTube embeds are allowed with `<iframe>` only for `https://www.youtube.com/embed/...` and `https://www.youtube-nocookie.com/embed/...` URLs. The target video itself must also allow embedding, otherwise YouTube will show that the video is unavailable in the embedded player.
 - Posts are ordered newest first. When `blog/cover.md` exists it is shown when the site opens without a hash; otherwise the newest post is shown.
 
-Regenerate the manifest after adding, removing, or renaming posts or changing their title or tags. The SPA fetches the manifest without using the browser's HTTP cache, and it fetches post Markdown with a timestamp query plus `cache: "no-store"`, so edits appear after reloading the page.
+Regenerate the manifest after adding, removing, or renaming posts or changing their title or tags. The SPA fetches `config.json`, the manifest, and post Markdown with a timestamp query plus `cache: "no-store"`, so edits appear after reloading the page.
 
 ## Site configuration
 

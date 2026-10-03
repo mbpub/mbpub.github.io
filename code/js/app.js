@@ -143,10 +143,14 @@ function blogFileUrl(path) {
   return new URL(`blog/${encodedPath(path)}`, document.baseURI);
 }
 
+function withTimestamp(url) {
+  const timestampedUrl = new URL(url);
+  timestampedUrl.searchParams.set("t", String(Date.now()));
+  return timestampedUrl;
+}
+
 function blogMarkdownUrl(path) {
-  const url = blogFileUrl(path);
-  url.searchParams.set("t", String(Date.now()));
-  return url;
+  return withTimestamp(blogFileUrl(path));
 }
 
 function decodeRoutePath(encodedPathname) {
@@ -1196,8 +1200,8 @@ async function initialize() {
   const aboutPath = "about.md";
   const coverPath = "cover.md";
   const [configResponse, manifestResponse, aboutResponse, coverResponse] = await Promise.all([
-    fetch(new URL("config.json", document.baseURI), { cache: "no-store" }),
-    fetch(new URL("blog/index.json", document.baseURI), { cache: "no-store" }),
+    fetch(withTimestamp(new URL("config.json", document.baseURI)), { cache: "no-store" }),
+    fetch(withTimestamp(new URL("blog/index.json", document.baseURI)), { cache: "no-store" }),
     fetch(blogMarkdownUrl(aboutPath), { cache: "no-store" }),
     fetch(blogMarkdownUrl(coverPath), { cache: "no-store" })
   ]);
