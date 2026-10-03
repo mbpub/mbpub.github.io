@@ -349,6 +349,13 @@ The backend can then be called by its internal Container Apps endpoint from the 
 
 The exact backend URL is environment-specific. Treat it as deployment-time configuration, not as a hardcoded string pattern.
 
+Internal ingress and private networking are related but different concepts:
+
+- **internal ingress** means the app is reachable only inside the Container Apps environment boundary
+- **private endpoint / VNet access** means the app can reach private Azure service endpoints such as Key Vault, Storage, or PostgreSQL
+
+An app can use internal ingress without using private endpoints, and it can use private endpoints even though the app itself is not exposed publicly. In this example, `backend-app` uses both: internal ingress for app-to-app traffic and private network paths for platform services.
+
 ### Custom domain and TLS
 
 For public HTTP traffic, use [custom domains and managed certificates](https://learn.microsoft.com/azure/container-apps/custom-domains-managed-certificates) or bring your own certificate. The usual flow is:
@@ -574,6 +581,13 @@ Typical cases:
 - import or export folders processed by workers
 
 The Azure Files flow is different from Blob SDK access. The share is registered on the Container Apps environment with a storage account key, and the app template mounts that registered storage by name.
+
+That split is another important boundary:
+
+- the **managed environment** stores the Azure Files registration
+- the **container app** chooses whether to mount that registered storage
+
+Registering `backendfiles` on `aca-env-demo` does not mount it into every app automatically. Each app still opts in through its own `volumes` and `volumeMounts` configuration.
 
 Example setup using the same storage account and VNet objects from the earlier storage section:
 
@@ -1261,6 +1275,110 @@ Together, the two YAML files map cleanly to the two separately deployed services
 - `frontend-app.yaml` defines the public frontend app and the backend base URL it calls
 
 The shared network, identity, storage, Key Vault, and PostgreSQL resources stay outside those per-app YAML files because they are platform resources rather than one app's template.
+
+### Azure DevOps pipeline for app image delivery
+
+For continuous delivery, a pipeline can build the application images and update the existing Container Apps without recreating the shared platform resources. In that model, Azure DevOps handles:
+
+- build the backend and frontend container images
+- push both images to ACR
+- update `backend-app` to a new backend image
+- read the backend internal FQDN
+- update `frontend-app` with the new frontend image and refreshed `BACKEND_BASE_URL`
+
+This pipeline assumes the infrastructure already exists:
+
+- `rg-aca-demo`
+- `aca-env-demo`
+- `myacrdemo123`
+- `backend-app`
+- `frontend-app`
+- `uami-aca-demo`
+
+Example `azure-pipelines.yml`:
+
+```yaml
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  azureServiceConnection: sc-aca-demo
+  acrName: myacrdemo123
+  acrLoginServer: myacrdemo123.azurecr.io
+  resourceGroup: rg-aca-demo
+  backendAppName: backend-app
+  frontendAppName: frontend-app
+  backendRepository: python-backend
+  frontendRepository: node-frontend
+  imageTag: $(Build.BuildId)
+
+stages:
+  - stage: Build
+    jobs:
+      - job: BuildImages
+        steps:
+          - task: Docker@2
+            displayName: Build and push backend image
+            inputs:
+              command: buildAndPush
+              containerRegistry: $(azureServiceConnection)
+              repository: $(backendRepository)
+              Dockerfile: backend/Dockerfile
+              buildContext: backend
+              tags: |
+                $(imageTag)
+
+          - task: Docker@2
+            displayName: Build and push frontend image
+            inputs:
+              command: buildAndPush
+              containerRegistry: $(azureServiceConnection)
+              repository: $(frontendRepository)
+              Dockerfile: frontend/Dockerfile
+              buildContext: frontend
+              tags: |
+                $(imageTag)
+
+  - stage: Deploy
+    dependsOn: Build
+    jobs:
+      - job: DeployApps
+        steps:
+          - task: AzureCLI@2
+            displayName: Update Container Apps
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az extension add --name containerapp --upgrade
+
+                az containerapp update \
+                  --resource-group "$(resourceGroup)" \
+                  --name "$(backendAppName)" \
+                  --image "$(acrLoginServer)/$(backendRepository):$(imageTag)"
+
+                BACKEND_FQDN=$(az containerapp show \
+                  --resource-group "$(resourceGroup)" \
+                  --name "$(backendAppName)" \
+                  --query properties.configuration.ingress.fqdn \
+                  --output tsv)
+
+                az containerapp update \
+                  --resource-group "$(resourceGroup)" \
+                  --name "$(frontendAppName)" \
+                  --image "$(acrLoginServer)/$(frontendRepository):$(imageTag)" \
+                  --set-env-vars BACKEND_BASE_URL="https://${BACKEND_FQDN}"
+```
+
+This keeps the application delivery path separate from the infrastructure path. The infrastructure pipeline or template creates the environment, identity, networking, storage, and database resources first. The application pipeline then updates only the container images and app-level runtime settings.
+
+The backend is updated first because the frontend configuration depends on the backend hostname. If a later deployment changes only one service, the same pattern can update just that app instead of redeploying both.
 
 ### Bicep deployment example
 
