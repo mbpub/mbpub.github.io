@@ -314,19 +314,11 @@ incus exec copilot-dev -- bash
 
 ### 2) Create a non-root user in the container
 
-In that root shell, the `dev` user can be created with a home directory, added to the `sudo` group, and configured for passwordless `sudo`:
+In that root shell, the `dev` user can be created with a home directory and an empty password. The account remains a normal non-`sudo` user for daily Copilot work:
 
 ```bash
 useradd -m dev
 passwd -d dev
-usermod -aG sudo dev
-visudo
-```
-
-Add this line in `visudo`:
-
-```bash
-dev ALL=(ALL) NOPASSWD:ALL
 ```
 
 Create the container-local `/workspace` directory and assign that directory itself to `dev`:
@@ -336,27 +328,21 @@ mkdir -p /workspace
 chown dev:dev /workspace
 ```
 
-Then start a shell as that user:
-
-```bash
-su - dev
-```
-
 ### 3) Install Node.js and base tools in the container
 
-Inside the container, install the required packages first:
+From the root shell, install the required packages first:
 
 ```bash
 apt update
 apt install -y curl git unzip build-essential ripgrep jq
 ```
 
-Then install Node.js as the `dev` user with `fnm`. The Node.js download page lists current installation routes:
+Then switch to `dev` and install Node.js in the user account with `fnm`. The Node.js download page lists current installation routes:
 
 ```bash
 su - dev
 curl -o- https://fnm.vercel.app/install | bash
-source /home/dev/.bashrc
+source ~/.bashrc
 fnm install --use 26
 ```
 
@@ -402,10 +388,10 @@ Then start Copilot CLI in that shell:
 copilot --disable-client-telemetry
 ```
 
-After the project directory is mounted, the same variables can be injected through `bash -lc` from WSL2:
+After the project directory is mounted, the same variables can be injected from WSL2 while still running Copilot CLI as `dev`:
 
 ```bash
-incus exec copilot-dev -- bash -lc 'export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/ && export COPILOT_PROVIDER_TYPE=azure && export COPILOT_PROVIDER_API_KEY=... && export COPILOT_PROVIDER_WIRE_API=responses && export COPILOT_MODEL=<deployment-id> && export COPILOT_OFFLINE=true && cd /workspace/project && copilot --disable-client-telemetry'
+incus exec copilot-dev -- su - dev -c "bash -lc 'export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/ && export COPILOT_PROVIDER_TYPE=azure && export COPILOT_PROVIDER_API_KEY=... && export COPILOT_PROVIDER_WIRE_API=responses && export COPILOT_MODEL=<deployment-id> && export COPILOT_OFFLINE=true && cd /workspace/project && copilot --disable-client-telemetry'"
 ```
 
 For repeated use, the same exports can be appended to `~/.bashrc` inside the container:
@@ -458,9 +444,9 @@ incus start copilot-dev
 incus exec copilot-dev -- su - dev
 ```
 
-When the project directory is mounted from `/mnt/c/...`, restoring the snapshot resets the container root filesystem and container configuration, but it does not revert changes made in the mounted project directory on the host filesystem. For a clean working tree on a mounted repository, the repository itself also needs to be reset separately. That can be done with Git inside the mounted project or by keeping the repository inside the container filesystem instead of on a Windows-backed mount.
+When the project directory is mounted from `/mnt/c/...`, restoring the snapshot resets the container root filesystem and container configuration, but it does not revert changes made in the mounted project directory on the host filesystem. If the `/workspace/project` disk device was added after the snapshot was created, add that device again from WSL2 before returning to the mounted repository. For a clean working tree on a mounted repository, the repository itself also needs to be reset separately. That can be done with Git inside the mounted project or by keeping the repository inside the container filesystem instead of on a Windows-backed mount.
 
-> If we need to re-create base image:
+> If the saved base state needs to be replaced:
 > `incus stop copilot-dev --force && incus snapshot delete copilot-dev clean-base && incus snapshot create copilot-dev clean-base`
 
 ### 7) Mount the project folder into the container
@@ -693,9 +679,10 @@ Then inside the container:
 ```bash
 useradd -m dev
 passwd -d dev
-usermod -aG sudo dev
 mkdir -p /workspace
 chown dev:dev /workspace
+apt update
+apt install -y curl git unzip build-essential ripgrep jq
 su - dev
 curl -o- https://fnm.vercel.app/install | bash
 source /home/dev/.bashrc
