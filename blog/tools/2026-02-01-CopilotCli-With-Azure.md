@@ -39,7 +39,7 @@ The `$HOME/.copilot/providers.json` [file](https://docs.github.com/en/copilot/re
 		{
 			"name": "my-provider",
 			"type": "azure",
-			"baseUrl": "https://<your-hub-id>.services.ai.azure.com/openai/v1/",
+			"baseUrl": "https://<your-resource>.services.ai.azure.com/openai/v1/",
 			"apiKeyCommand": "sh -lc 'printf %s \"$MY_AZURE_COPILOT_API_KEY\"'",
 			"wireApi": "responses"
 		}
@@ -73,7 +73,7 @@ Select the model with `--model my-provider/my-model` on the command line or with
 Environment variables can configure the same connection for a single model. This covers the basic settings but not the full `providers.json` surface:
 
 ```bash
-export COPILOT_PROVIDER_BASE_URL=https://<your-hub-id>.services.ai.azure.com/
+export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
 export COPILOT_PROVIDER_TYPE=azure
 export COPILOT_PROVIDER_API_KEY=...
 export COPILOT_PROVIDER_WIRE_API=responses
@@ -101,7 +101,7 @@ The following `~/.bashrc` helper functions wrap the same settings for Git Bash o
 ```bash
 cop1() {
 
-export COPILOT_PROVIDER_BASE_URL=https://<your-hub-id>.services.ai.azure.com/
+export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
 export COPILOT_PROVIDER_TYPE=azure
 export COPILOT_PROVIDER_API_KEY="..."
 export COPILOT_PROVIDER_WIRE_API=responses
@@ -228,7 +228,7 @@ sbx run --env-file /path/to/copilot.env copilot
 With the local model server disabled, Copilot uses the provider configuration passed into the sandbox. For Azure Foundry, the same environment variables from the earlier section can be placed in an env file and then injected with `--env-file`:
 
 ```bash
-COPILOT_PROVIDER_BASE_URL=https://<your-hub-id>.services.ai.azure.com/
+COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
 COPILOT_PROVIDER_TYPE=azure
 COPILOT_PROVIDER_API_KEY=...
 COPILOT_PROVIDER_WIRE_API=responses
