@@ -121,7 +121,7 @@ Typical cases:
 
 Example with a Node.js Express container and a sidecar:
 
-The YAML snippets in this post are usually **Container Apps resource fragments**, not standalone files. Read them as the `properties`, `configuration`, or `template` parts of a Container App definition. They show shape and field placement first, then the later deployment section shows one complete file that can be passed to Azure CLI.
+> The YAML snippets in this post are usually **Container Apps resource fragments**, not standalone files. Read them as the `properties`, `configuration`, or `template` parts of a Container App definition. They show shape and field placement first, then the later deployment section shows one complete file that can be passed to Azure CLI.
 
 ```yaml
 properties:
