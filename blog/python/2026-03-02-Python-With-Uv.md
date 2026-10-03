@@ -309,40 +309,79 @@ Typical roles:
 
 For many containerized deployments, running plain Uvicorn is also acceptable if the environment already handles process supervision.
 
-## Minimal Dockerfile
+## Dockerfile
 
-A small [Docker](https://www.docker.com/) file for a Python project managed with `uv` can include the dependency sync step, the local `.venv`, a non-root runtime user, and an exported application port.
+A [Docker](https://www.docker.com/) file for a Python project managed with `uv` can combine dependency-layer caching, a copied virtual environment, a non-root runtime user, and direct execution from the virtual environment.
 
 ```dockerfile
-FROM python:3.12-slim
+FROM python:3.12-slim AS builder
 WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
 
 COPY pyproject.toml uv.lock ./
 RUN pip install --no-cache-dir uv && uv sync --frozen --no-dev --no-install-project
 
+FROM python:3.12-slim
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:$PATH"
+
+COPY --from=builder /app/.venv /app/.venv
 COPY app ./app
 
-RUN addgroup --system appuser && adduser --system --ingroup appuser --home /home/appuser appuser
-RUN chown -R appuser:appuser /app
+RUN addgroup --system appuser && adduser --system --ingroup appuser --home /home/appuser appuser \
+    && chown -R appuser:appuser /app
 
 USER appuser
 EXPOSE 8000
 
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
 In this image:
 
-- `uv sync ...` creates the project environment in `/app/.venv`
-- Docker starts the `CMD` instruction when the container starts
-- `uv run ...` is the part that selects `/app/.venv` and runs the command inside that environment without a separate activation step
+- the builder stage installs `uv` and runs `uv sync ...` only once for the dependency layer
+- `COPY pyproject.toml uv.lock ./` happens before application-source copies, so Docker can reuse the dependency layer when only `app/` changes
+- the runtime stage copies only `/app/.venv` and the application code, so build-only tools do not need to stay in the final command path
+- `ENV PYTHONDONTWRITEBYTECODE=1` disables writing `.pyc` bytecode files to `__pycache__` directories, which avoids extra cache-file writes inside the container filesystem when those files are not meant to be persisted or inspected
+- `ENV PYTHONUNBUFFERED=1` disables standard output and standard error buffering so logs are emitted immediately, which makes `docker logs`, container platforms, and orchestrator log collection show Python output without delay
+- `ENV PATH="/app/.venv/bin:$PATH"` makes `python`, `pip`, `uvicorn`, and other installed commands resolve from `/app/.venv` without shell activation or `uv run`
 - `USER appuser` runs the application as a non-root user
 - `EXPOSE 8000` declares the container port used by Uvicorn
+- the JSON-array `CMD [...]` form starts the server without an extra shell layer, which keeps signal handling and shutdown behavior aligned with the container process
+
+The same variables can also be passed at container start instead of being baked into the image:
+
+```bash
+docker run --rm -it -p 8000:8000 \
+  -e PYTHONDONTWRITEBYTECODE=1 \
+  -e PYTHONUNBUFFERED=1 \
+  hello-uv
+```
+
+Inside Python, `PYTHONDONTWRITEBYTECODE=1` has the same effect as running Python with `-B`, and `PYTHONUNBUFFERED=1` has the same effect as running Python with `-u`.
+
+These settings are common in container images because the container usually exists to run the application process, not to keep Python bytecode caches between runs, and because operational logs are normally read from the container's standard output stream. They are not mandatory, but they match the common runtime expectations for Docker-based Python services.
+
+A matching `.dockerignore` file keeps local environments and tool caches out of the build context:
+
+```text
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.git/
+```
 
 If the container should run [Gunicorn](https://gunicorn.org/) with Uvicorn workers instead, ensure `gunicorn` is installed in the synced environment first, then the command can look like this:
 
 ```dockerfile
-CMD ["uv", "run", "gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-w", "2", "-b", "0.0.0.0:8000"]
+CMD ["gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-w", "2", "-b", "0.0.0.0:8000"]
 ```
 
 That pattern is common when the container itself is responsible for running multiple worker processes.
@@ -357,12 +396,13 @@ Inside the container:
 
 ```bash
 ls /app/.venv/bin/python
-uv run python -c "import sys; print(sys.executable)"
+python -c "import sys; print(sys.executable)"
+uvicorn --version
 . /app/.venv/bin/activate
 python -c "import sys; print(sys.executable)"
 ```
 
-There is no automatic shell-style activation during normal container startup. Docker starts the `CMD`, and `uv run ...` resolves the Python executable from `/app/.venv` directly. For an interactive shell session inside the running container, activation is manual: run `. /app/.venv/bin/activate` after `docker run --rm -it hello-uv /bin/sh`. That updates the current shell so `python`, `pip`, and related commands resolve from `/app/.venv/bin/`.
+There is still no shell-style activation step during normal container startup. Docker starts the `CMD`, and `PATH="/app/.venv/bin:$PATH"` makes the virtual-environment executables resolve directly. For an interactive shell session inside the running container, manual activation is optional. Running `. /app/.venv/bin/activate` updates the current shell state and prompt, but `python`, `pip`, and related commands already resolve from `/app/.venv/bin/` because `PATH` was set in the image.
 
 Build the image:
 
