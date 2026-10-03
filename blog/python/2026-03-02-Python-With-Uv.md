@@ -21,6 +21,7 @@ This page shows a `uv` setup for a small Python web project, including:
 - installing and selecting Python versions with `uv`
 - creating a project with a virtual environment
 - understanding the project `pyproject.toml`
+- loading local configuration from a `.env` file
 - running the app with [Uvicorn](https://www.uvicorn.org/) and [Gunicorn](https://gunicorn.org/)
 - a minimal [Docker](https://www.docker.com/) file
 - a small but complete project structure
@@ -348,6 +349,40 @@ settings = Settings()
 ```
 
 This is small, but already enough for a real service skeleton.
+
+## Using a `.env` file with `load_dotenv`
+
+The earlier `pydantic-settings` example reads `.env` directly through `SettingsConfigDict`. Another common pattern is to load `.env` into the process environment first and then read values through `os.environ` or `os.getenv()`.
+
+Install [`python-dotenv`](https://pypi.org/project/python-dotenv/) into the project:
+
+```bash
+uv add python-dotenv
+```
+
+Create a `.env` file in the project root:
+
+```dotenv
+APP_NAME=hello-uv
+APP_PORT=8000
+```
+
+Then load that file before reading environment variables:
+
+```python
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+
+APP_NAME = os.getenv("APP_NAME", "hello-uv")
+APP_PORT = int(os.getenv("APP_PORT", "8000"))
+```
+
+After `load_dotenv(...)` runs, the values from `.env` are available through the normal environment-variable APIs for the current Python process. This pattern is typically placed in the startup module or in a settings module that is imported before application code reads configuration values.
 
 ## Running with Uvicorn
 
