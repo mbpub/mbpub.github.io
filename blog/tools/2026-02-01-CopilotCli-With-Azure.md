@@ -278,3 +278,272 @@ For files outside the initial project directory, Docker `sbx` documents two rele
 1. The first workspace passed to `sbx run` is the primary workspace and the agent starts there. Additional directories can be mounted alongside it, optionally read-only, and can be assigned a different target path inside the sandbox.
 2. The `sbxenv.yaml` format documented by Docker exposes the same idea through `workspace` and `additionalWorkspaces`, and Docker documents keeping that file outside mounted directories unless it is intentionally shared read-only from the workspace root.
 
+## Appendix: Incus in WSL2 from a VS Code Terminal
+
+[Incus](https://linuxcontainers.org/incus/docs/main/) can provide a Linux container runtime while VS Code remains the editor and terminal frontend on Windows. In this layout, Incus runs inside WSL2, the project directory is mounted into the container, and Copilot CLI runs inside that container.
+
+When the source tree is stored on the Windows filesystem, the container can mount the WSL view of that path, for example `/mnt/c/Users/you/project`. Access through `/mnt/c/...` is typically slower than the native Linux filesystem, but the mount path still works when the repository must remain on Windows storage.
+
+### 1) Launch a container in WSL2
+
+From a WSL2 shell:
+
+```bash
+incus launch images:ubuntu/24.04 copilot-dev
+```
+
+Open a shell in the container:
+
+```bash
+incus exec copilot-dev -- bash
+```
+
+### 2) Mount the project folder into the container
+
+For a Windows path such as `C:\Users\you\project`, the corresponding WSL2 path is `/mnt/c/Users/you/project`.
+
+Add the mount from WSL2:
+
+```bash
+incus config device add copilot-dev project disk source=/mnt/c/Users/you/project path=/workspace/project
+```
+
+Verify that the files are visible:
+
+```bash
+incus exec copilot-dev -- ls -la /workspace/project
+```
+
+### 3) Install Node.js and base tools in the container
+
+Inside the container, install the required packages first:
+
+```bash
+apt update
+apt install -y curl git unzip build-essential
+```
+
+Then install Node.js. One route is NodeSource:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+apt install -y nodejs
+```
+
+Verify the runtime:
+
+```bash
+node -v
+npm -v
+```
+
+### 4) Install GitHub Copilot CLI
+
+The current npm package shown in the GitHub installation documentation is:
+
+```bash
+npm install -g @github/copilot
+```
+
+Then start the CLI with:
+
+```bash
+copilot
+```
+
+If a specific environment needs a different install route, check the current GitHub Copilot CLI installation documentation for that platform.
+
+### 5) Export Copilot CLI environment variables inside the container
+
+The same Azure provider variables from the earlier sections can be exported inside the Incus container before starting Copilot CLI:
+
+```bash
+export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
+export COPILOT_PROVIDER_TYPE=azure
+export COPILOT_PROVIDER_API_KEY=...
+export COPILOT_PROVIDER_WIRE_API=responses
+export COPILOT_MODEL=<deployment-id>
+export COPILOT_OFFLINE=true
+```
+
+Then start Copilot CLI in that shell:
+
+```bash
+copilot --disable-client-telemetry
+```
+
+For a one-shot command from WSL2, the same variables can be injected through `bash -lc`:
+
+```bash
+incus exec copilot-dev -- bash -lc 'export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/ && export COPILOT_PROVIDER_TYPE=azure && export COPILOT_PROVIDER_API_KEY=... && export COPILOT_PROVIDER_WIRE_API=responses && export COPILOT_MODEL=<deployment-id> && export COPILOT_OFFLINE=true && cd /workspace/project && copilot --disable-client-telemetry'
+```
+
+For repeated use, the same exports can be appended to `~/.bashrc` inside the container:
+
+```bash
+cat >> ~/.bashrc <<'"'"'EOF'"'"'
+export COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/
+export COPILOT_PROVIDER_TYPE=azure
+export COPILOT_PROVIDER_API_KEY=...
+export COPILOT_PROVIDER_WIRE_API=responses
+export COPILOT_MODEL=<deployment-id>
+export COPILOT_OFFLINE=true
+EOF
+```
+
+After reloading the shell, Copilot CLI starts with the same provider settings from any shell in that container.
+
+`COPILOT_OFFLINE=true` is included here because it is part of the earlier examples in this post. In Copilot CLI documentation, that setting disables GitHub sign-in and related GitHub-side features when used with a local provider. The Azure Foundry provider configuration shown here still targets the Azure endpoint defined by `COPILOT_PROVIDER_BASE_URL`.
+
+### 6) Use the container from the VS Code terminal
+
+Two terminal flows are common from VS Code.
+
+#### Option A: VS Code connected to WSL2
+
+Open VS Code on Windows, connect with the Remote - WSL extension, open the WSL workspace, and run:
+
+```bash
+incus exec copilot-dev -- bash
+cd /workspace/project
+copilot
+```
+
+#### Option B: Open a shell directly as the container user
+
+From the VS Code WSL terminal:
+
+```bash
+incus exec copilot-dev -- su -l root
+cd /workspace/project
+```
+
+A normal user account inside the container avoids staying on the root account for regular development commands.
+
+### 7) Create a non-root user in the container
+
+Inside the container:
+
+```bash
+adduser dev
+usermod -aG sudo dev
+mkdir -p /workspace
+chown -R dev:dev /workspace
+```
+
+Then start a shell as that user:
+
+```bash
+incus exec copilot-dev -- su - dev
+cd /workspace/project
+```
+
+When `/workspace/project` points at Windows-backed files, ownership and permission behavior can still reflect the mounted filesystem rather than standard Linux ownership.
+
+### 8) Add a helper alias in WSL2
+
+In the WSL2 shell:
+
+```bash
+alias cdev='incus exec copilot-dev -- su - dev'
+```
+
+Then enter the container and work in the mounted project:
+
+```bash
+cdev
+cd /workspace/project
+copilot
+```
+
+The same pattern also works as a one-shot command:
+
+```bash
+incus exec copilot-dev -- su - dev -c 'cd /workspace/project && copilot'
+```
+
+### 9) Create a named snapshot and restore a clean container
+
+Incus snapshots capture the container state. A named snapshot can be created after the base packages, Node.js, and Copilot CLI are installed, and then restored later to return the container to that state.
+
+Create a named snapshot from WSL2:
+
+```bash
+incus snapshot create copilot-dev clean-base
+```
+
+List snapshots:
+
+```bash
+incus snapshot list copilot-dev
+```
+
+Work in the container with Copilot:
+
+```bash
+incus exec copilot-dev -- su - dev -c 'cd /workspace/project && copilot'
+```
+
+Restore the named snapshot when the container filesystem needs to return to the saved state:
+
+```bash
+incus snapshot restore copilot-dev clean-base
+```
+
+Start the container again if needed and reopen the shell:
+
+```bash
+incus start copilot-dev
+incus exec copilot-dev -- su - dev
+```
+
+When the project directory is mounted from `/mnt/c/...`, restoring the snapshot resets the container root filesystem and container configuration, but it does not revert changes made in the mounted project directory on the host filesystem. For a clean working tree on a mounted repository, the repository itself also needs to be reset separately. That can be done with Git inside the mounted project or by keeping the repository inside the container filesystem instead of on a Windows-backed mount.
+
+### 10) Common problems
+
+The main failure cases in this layout are npm global install permissions, Windows-backed filesystem performance, mount-driven file permission differences, and terminal-only authentication flows.
+
+#### npm global install permission errors
+
+If `npm install -g` fails with permission errors, installation can run as root, or npm can use a user-scoped prefix:
+
+```bash
+mkdir -p ~/.npm-global
+npm config set prefix '~/.npm-global'
+echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+Then retry the installation.
+
+#### Windows-mounted path is slow
+
+This is expected for `/mnt/c/...` compared with the native Linux filesystem.
+
+#### File permissions look unusual
+
+This is also expected on Windows-backed paths mounted into Linux environments.
+
+#### Copilot authentication fails in a pure terminal flow
+
+Authentication may require browser-based GitHub login, device code flow, or prior GitHub CLI authentication.
+
+### 11) Minimal command set
+
+Replace `you` and the project path as needed:
+
+```bash
+incus launch images:ubuntu/24.04 copilot-dev
+incus config device add copilot-dev project disk source=/mnt/c/Users/you/project path=/workspace/project
+incus exec copilot-dev -- bash -lc 'apt update && apt install -y curl git build-essential && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt install -y nodejs'
+incus exec copilot-dev -- bash
+```
+
+Then inside the container:
+
+```bash
+npm install -g @github/copilot
+cd /workspace/project
+copilot
+```
+
