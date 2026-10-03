@@ -292,6 +292,23 @@ flowchart TD
 | Feedback signals | reveals whether the operating model is producing the intended outcomes |
 | Culture and behavior | affects whether information moves early, directly, and without distortion |
 
+## Appendix: Leadership topic quick reference
+
+The table below keeps the main leadership areas and their practical focus in one place.
+
+| Topic | Quick reference |
+| --- | --- |
+| Leadership principles | tradeoff rules, escalation model, operating expectations |
+| Team design and ownership | accountability boundaries, service ownership, response speed |
+| Architecture and standards | coherence, reuse, decision quality, risk control |
+| Planning and prioritization | sequencing, scope pressure, work in progress |
+| Delivery execution | dependency handling, release flow, predictability |
+| Quality and release controls | test expectations, release confidence, defect escape rate |
+| Reliability and operations | production ownership, telemetry, incident follow-through |
+| Stakeholder alignment | translation, tradeoff visibility, decision support |
+| Feedback signals | metrics, incidents, delays, repeated blockers |
+| Culture and behavior | early risk visibility, feedback quality, consistency under pressure |
+
 ## Closing view
 
 Engineering leadership changes software outcomes by shaping the system around teams. Architecture, delivery, reliability, ownership, and culture do not operate as separate topics. They form one operating model with shared tradeoffs and shared signals. When that model is explicit, teams usually spend less time absorbing avoidable friction and more time moving through planned work with visible constraints and visible ownership.

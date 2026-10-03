@@ -186,6 +186,20 @@ flowchart TD
 | Action and follow-through | keep progress and commitments visible |
 | Feedback | bring results and new conditions back into the next decision cycle |
 
+## Appendix: Audience quick reference
+
+The compact table below keeps the main audiences and the information they usually need most.
+
+| Audience | What they usually need to hear |
+| --- | --- |
+| Executives and senior leadership | business effect, main risk, confidence level, decision needed |
+| Product and business functions | scope impact, timing implications, customer effect, tradeoff |
+| Engineers and technical leads | constraints, assumptions, dependencies, rationale, failure modes |
+| Operations and platform functions | ownership, operability, rollout effect, support implications |
+| Security, compliance, legal, and privacy functions | exposure, controls, obligations, exception ownership |
+| Data functions | definitions, contracts, trust level, measurement impact |
+| Customer-facing teams | customer effect, limitation, incident status, roadmap implication |
+
 ## Closing view
 
 Stakeholder communication improves software delivery when it keeps different groups anchored in the same reality. It does not require everyone to agree on every priority. It requires enough clarity that tradeoffs, risks, ownership, and next actions are visible to the people who need to decide. In that sense, communication is not separate from execution. It is one of the main ways execution becomes coordinated at all.
