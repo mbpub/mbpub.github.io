@@ -540,6 +540,59 @@ That setup provides:
 - optional mypy diagnostics through the Mypy extension
 - Ruff integration in the editor
 
+## VS Code dev container setup
+
+A dev container moves the Python runtime, `uv`, and editor tooling into the container while the project files stay mounted from the host workspace. In that layout, Visual Studio Code attaches to the container, `uv` runs inside the Linux container environment, and the selected interpreter path changes from the host `.venv` layout to the container `.venv` layout.
+
+The host side needs:
+
+- a local Docker engine such as [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- the **[Dev Containers](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)** extension (`ms-vscode-remote.remote-containers`) in Visual Studio Code
+
+Add a `.devcontainer/devcontainer.json` file:
+
+```json
+{
+  "name": "hello-uv",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "postCreateCommand": "uv sync --dev",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "charliermarsh.ruff"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+        "python.terminal.activateEnvironment": true,
+        "editor.formatOnSave": true,
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff"
+        }
+      }
+    }
+  }
+}
+```
+
+Add a matching `.devcontainer/Dockerfile`:
+
+```dockerfile
+FROM mcr.microsoft.com/devcontainers/python:1-3.12-bookworm
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:latest /uvx /usr/local/bin/uvx
+
+ENV UV_LINK_MODE=copy
+```
+
+After those files exist, the workspace can be opened with the **Dev Containers: Reopen in Container** command from the Visual Studio Code command palette. The container build installs `uv`, the first container start runs `uv sync --dev`, and the Python extension points at `${workspaceFolder}/.venv/bin/python` inside the container.
+
+This container layout keeps the development workflow on Linux paths such as `.venv/bin/python` and `uv run pytest`, even when the host machine is Windows. The `.venv` created in that workspace is therefore a container-side Linux environment and is meant to be used from the dev container session rather than from a host terminal outside the container.
+
 ## Minimal end-to-end project flow
 
 From an empty folder:
