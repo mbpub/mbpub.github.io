@@ -1706,6 +1706,57 @@ The Redis version keeps the same key design and invalidation idea, but the cache
 
 For larger query surfaces, cache keys often include more than one dimension, for example `users:list:tenant=acme:page=2:sort=name`.
 
+The two cache levels can also be combined in one layered lookup: process memory first, Redis second, database third.
+
+```python
+import json
+import time
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+user_cache: dict[str, tuple[float, UserRead]] = {}
+redis = Redis.from_url("redis://localhost:6379/0", decode_responses=True)
+CACHE_TTL_SECONDS = 30
+
+async def get_user_cached_layered(user_id: int, db: AsyncSession) -> UserRead | None:
+    cache_key = f"user:{user_id}"
+    now = time.time()
+
+    # Level 1: in-process memory cache.
+    memory_cached = user_cache.get(cache_key)
+    if memory_cached is not None:
+        expires_at, dto = memory_cached
+        if expires_at > now:
+            return dto
+
+    # Level 2: shared Redis cache.
+    redis_cached = await redis.get(cache_key)
+    if redis_cached is not None:
+        dto = UserRead.model_validate_json(redis_cached)
+        # Promote the Redis hit into the faster in-process cache.
+        user_cache[cache_key] = (now + CACHE_TTL_SECONDS, dto)
+        return dto
+
+    # Level 3: database lookup.
+    user = await db.get(User, user_id)
+    if user is None:
+        return None
+
+    dto = UserRead.model_validate(user)
+
+    # Populate both cache layers after the DB read.
+    user_cache[cache_key] = (now + CACHE_TTL_SECONDS, dto)
+    await redis.set(cache_key, dto.model_dump_json(), ex=CACHE_TTL_SECONDS)
+    return dto
+
+async def invalidate_user_cache_layered(user_id: int) -> None:
+    cache_key = f"user:{user_id}"
+    user_cache.pop(cache_key, None)
+    await redis.delete(cache_key)
+```
+
+This layered pattern keeps the fastest reads inside the current process, while Redis still shares cached values across workers and hosts. The same invalidation key is removed from both layers after writes.
+
 ### Running PostgreSQL locally
 
 A quick [Docker](https://docs.docker.com/) example:
