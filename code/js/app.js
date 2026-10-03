@@ -21,6 +21,7 @@ let aboutPage = null;
 let coverPage = null;
 let blogBasePath = "";
 let renderSequence = 0;
+let mermaidRenderSequence = 0;
 let hasRenderedRoute = false;
 let loadingIndicatorTimer = 0;
 
@@ -100,6 +101,57 @@ function setTheme(theme, persist = false) {
       console.warn("Could not save the theme preference.", error);
     }
   }
+}
+
+function themeColor(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function mermaidThemeVariables() {
+  return {
+    background: themeColor("--mermaid-background", themeColor("--surface", "#fff")),
+    primaryColor: themeColor("--mermaid-primary", "#e8eef9"),
+    primaryTextColor: themeColor("--mermaid-primary-text", themeColor("--text", "#202020")),
+    primaryBorderColor: themeColor("--mermaid-primary-border", themeColor("--accent", "#185abc")),
+    secondaryColor: themeColor("--mermaid-secondary", "#eef3fb"),
+    secondaryTextColor: themeColor("--mermaid-secondary-text", themeColor("--text", "#202020")),
+    secondaryBorderColor: themeColor("--mermaid-secondary-border", themeColor("--border", "#d7d7d7")),
+    tertiaryColor: themeColor("--mermaid-tertiary", "#f6f8fc"),
+    tertiaryTextColor: themeColor("--mermaid-tertiary-text", themeColor("--text", "#202020")),
+    tertiaryBorderColor: themeColor("--mermaid-tertiary-border", themeColor("--border", "#d7d7d7")),
+    lineColor: themeColor("--mermaid-line", themeColor("--border", "#d7d7d7")),
+    textColor: themeColor("--mermaid-text", themeColor("--text", "#202020")),
+    mainBkg: themeColor("--mermaid-node", themeColor("--surface", "#fff")),
+    secondBkg: themeColor("--mermaid-secondary", "#eef3fb"),
+    tertiaryBkg: themeColor("--mermaid-tertiary", "#f6f8fc"),
+    clusterBkg: themeColor("--mermaid-cluster", themeColor("--mermaid-tertiary", "#f6f8fc")),
+    clusterBorder: themeColor("--mermaid-cluster-border", themeColor("--mermaid-primary-border", themeColor("--accent", "#185abc"))),
+    defaultLinkColor: themeColor("--mermaid-link", themeColor("--mermaid-line", themeColor("--border", "#d7d7d7"))),
+    edgeLabelBackground: themeColor("--mermaid-label-background", themeColor("--page", "#f6f6f6")),
+    actorBkg: themeColor("--mermaid-node", themeColor("--surface", "#fff")),
+    actorBorder: themeColor("--mermaid-primary-border", themeColor("--accent", "#185abc")),
+    actorTextColor: themeColor("--mermaid-text", themeColor("--text", "#202020")),
+    actorLineColor: themeColor("--mermaid-line", themeColor("--border", "#d7d7d7")),
+    signalColor: themeColor("--mermaid-line", themeColor("--border", "#d7d7d7")),
+    signalTextColor: themeColor("--mermaid-text", themeColor("--text", "#202020")),
+    labelBoxBkgColor: themeColor("--mermaid-label-background", themeColor("--page", "#f6f6f6")),
+    labelBoxBorderColor: themeColor("--mermaid-secondary-border", themeColor("--border", "#d7d7d7")),
+    labelTextColor: themeColor("--mermaid-text", themeColor("--text", "#202020")),
+    loopTextColor: themeColor("--mermaid-text", themeColor("--text", "#202020")),
+    noteBkgColor: themeColor("--mermaid-note", themeColor("--mermaid-secondary", "#eef3fb")),
+    noteBorderColor: themeColor("--mermaid-note-border", themeColor("--mermaid-secondary-border", themeColor("--border", "#d7d7d7"))),
+    noteTextColor: themeColor("--mermaid-text", themeColor("--text", "#202020")),
+    activationBorderColor: themeColor("--mermaid-primary-border", themeColor("--accent", "#185abc")),
+    activationBkgColor: themeColor("--mermaid-secondary", "#eef3fb"),
+    sequenceNumberColor: themeColor("--mermaid-primary-text", themeColor("--text", "#202020")),
+    sectionBkgColor: themeColor("--mermaid-tertiary", "#f6f8fc"),
+    altSectionBkgColor: themeColor("--mermaid-secondary", "#eef3fb"),
+    gridColor: themeColor("--mermaid-line", themeColor("--border", "#d7d7d7")),
+    cScale0: themeColor("--mermaid-scale-0", themeColor("--mermaid-primary", "#e8eef9")),
+    cScale1: themeColor("--mermaid-scale-1", themeColor("--mermaid-secondary", "#eef3fb")),
+    cScale2: themeColor("--mermaid-scale-2", themeColor("--mermaid-tertiary", "#f6f8fc"))
+  };
 }
 
 function validBlogPath(path) {
@@ -887,6 +939,120 @@ function openMermaidImage(button, svgElement) {
   }, 1500);
 }
 
+function createMermaidControls(diagram, source) {
+  const controls = document.createElement("div");
+  controls.className = "code-block-controls";
+
+  const openButton = document.createElement("button");
+  openButton.type = "button";
+  openButton.className = "code-copy-button mermaid-open-button";
+  openButton.textContent = "↗";
+  openButton.dataset.originalIcon = openButton.textContent;
+  openButton.disabled = true;
+  openButton.setAttribute("aria-label", "Open Mermaid image");
+  openButton.title = "Open Mermaid image";
+  openButton.addEventListener("click", () => {
+    openMermaidImage(openButton, diagram.querySelector("svg"));
+  });
+
+  const sourceCode = document.createElement("code");
+  sourceCode.textContent = source;
+
+  const copyButton = document.createElement("button");
+  copyButton.type = "button";
+  copyButton.className = "code-copy-button";
+  copyButton.textContent = "⧉";
+  copyButton.setAttribute("aria-label", "Copy Mermaid source");
+  copyButton.title = "Copy Mermaid source";
+  copyButton.addEventListener("click", () => {
+    void copyCodeBlock(copyButton, sourceCode);
+  });
+
+  controls.append(openButton, copyButton);
+  return { controls, openButton };
+}
+
+async function renderMermaidBlocks(blocks) {
+  if (blocks.length === 0) {
+    return;
+  }
+
+  const sequence = ++mermaidRenderSequence;
+  window.mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: "base",
+    themeVariables: mermaidThemeVariables()
+  });
+
+  for (const [index, block] of blocks.entries()) {
+    const { source, wrapper, diagram, openButton } = block;
+    wrapper.classList.remove("mermaid-block-error");
+    openButton.disabled = true;
+    openButton.setAttribute("aria-label", "Open Mermaid image");
+    openButton.title = "Open Mermaid image";
+
+    try {
+      const renderId = `mermaid-${Date.now()}-${sequence}-${index}`;
+      const { svg, bindFunctions } = await window.mermaid.render(renderId, source);
+
+      if (sequence !== mermaidRenderSequence) {
+        return;
+      }
+
+      const parser = new DOMParser();
+      const svgDocument = parser.parseFromString(svg, "image/svg+xml");
+      const svgElement = svgDocument.documentElement;
+
+      if (svgElement?.tagName?.toLowerCase() !== "svg") {
+        throw new Error("Mermaid did not return a valid SVG document.");
+      }
+
+      diagram.replaceChildren(document.importNode(svgElement, true));
+      openButton.disabled = false;
+      if (typeof bindFunctions === "function") {
+        bindFunctions(diagram);
+      }
+    } catch (error) {
+      if (sequence !== mermaidRenderSequence) {
+        return;
+      }
+
+      wrapper.classList.add("mermaid-block-error");
+      openButton.disabled = true;
+      openButton.setAttribute("aria-label", "Open Mermaid image unavailable");
+      openButton.title = "Open Mermaid image unavailable";
+      const fallback = document.createElement("pre");
+      fallback.className = "mermaid-error-source";
+      fallback.textContent = source;
+      const message = document.createElement("p");
+      message.className = "mermaid-error-message";
+      message.textContent = `Mermaid render error: ${error instanceof Error ? error.message : String(error)}`;
+      diagram.replaceChildren(message, fallback);
+    }
+  }
+}
+
+function refreshMermaidDiagrams(container = content) {
+  const blocks = [...container.querySelectorAll(".mermaid-block[data-mermaid-source]")].map((wrapper) => {
+    const diagram = wrapper.querySelector(".mermaid-diagram");
+    const openButton = wrapper.querySelector(".mermaid-open-button");
+
+    if (!(diagram instanceof HTMLElement) || !(openButton instanceof HTMLButtonElement)) {
+      return null;
+    }
+
+    return {
+      source: wrapper.dataset.mermaidSource || "",
+      wrapper,
+      diagram,
+      openButton
+    };
+  }).filter(Boolean);
+
+  return renderMermaidBlocks(blocks);
+}
+
 function toggleCodeWrap(button, wrapper) {
   const wrapped = wrapper.classList.toggle("code-block-wrapped");
   button.textContent = wrapped ? "↩" : "↔";
@@ -963,81 +1129,24 @@ async function appendHighlighting(container) {
     return;
   }
 
-  window.mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: "strict",
-    theme: document.documentElement.dataset.theme === "dark" ? "dark" : "default"
-  });
-
   for (const [index, block] of mermaidBlocks.entries()) {
     const source = block.code.textContent || "";
     const wrapper = document.createElement("div");
     wrapper.className = "mermaid-block";
+    wrapper.dataset.mermaidSource = source;
 
     const diagram = document.createElement("div");
     diagram.className = "mermaid-diagram";
     diagram.setAttribute("role", "img");
     diagram.setAttribute("aria-label", "Mermaid diagram");
 
-    const controls = document.createElement("div");
-    controls.className = "code-block-controls";
-
-    const openButton = document.createElement("button");
-    openButton.type = "button";
-    openButton.className = "code-copy-button mermaid-open-button";
-    openButton.textContent = "↗";
-    openButton.dataset.originalIcon = openButton.textContent;
-    openButton.disabled = true;
-    openButton.setAttribute("aria-label", "Open Mermaid image");
-    openButton.title = "Open Mermaid image";
-    openButton.addEventListener("click", () => {
-      openMermaidImage(openButton, diagram.querySelector("svg"));
-    });
-
-    const copyButton = document.createElement("button");
-    copyButton.type = "button";
-    copyButton.className = "code-copy-button";
-    copyButton.textContent = "⧉";
-    copyButton.setAttribute("aria-label", "Copy Mermaid source");
-    copyButton.title = "Copy Mermaid source";
-    copyButton.addEventListener("click", () => {
-      void copyCodeBlock(copyButton, block.code);
-    });
-
-    controls.append(openButton, copyButton);
+    const { controls, openButton } = createMermaidControls(diagram, source);
     wrapper.append(diagram, controls);
     block.pre.replaceWith(wrapper);
-
-    try {
-      const renderId = `mermaid-${Date.now()}-${index}`;
-      const { svg, bindFunctions } = await window.mermaid.render(renderId, source);
-      const parser = new DOMParser();
-      const svgDocument = parser.parseFromString(svg, "image/svg+xml");
-      const svgElement = svgDocument.documentElement;
-
-      if (svgElement?.tagName?.toLowerCase() !== "svg") {
-        throw new Error("Mermaid did not return a valid SVG document.");
-      }
-
-      diagram.replaceChildren(document.importNode(svgElement, true));
-      openButton.disabled = false;
-      if (typeof bindFunctions === "function") {
-        bindFunctions(diagram);
-      }
-    } catch (error) {
-      wrapper.classList.add("mermaid-block-error");
-      openButton.disabled = true;
-      openButton.setAttribute("aria-label", "Open Mermaid image unavailable");
-      openButton.title = "Open Mermaid image unavailable";
-      const fallback = document.createElement("pre");
-      fallback.className = "mermaid-error-source";
-      fallback.textContent = source;
-      const message = document.createElement("p");
-      message.className = "mermaid-error-message";
-      message.textContent = `Mermaid render error: ${error instanceof Error ? error.message : String(error)}`;
-      wrapper.replaceChildren(message, fallback, controls);
-    }
+    mermaidBlocks[index] = { source, wrapper, diagram, openButton };
   }
+
+  await renderMermaidBlocks(mermaidBlocks);
 }
 
 function renderArchive({ page = 1, year = "", query = "", tag = "" } = {}) {
@@ -1468,6 +1577,7 @@ async function initialize() {
   themeToggle.addEventListener("click", () => {
     const nextTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     setTheme(nextTheme, true);
+    void refreshMermaidDiagrams();
   });
   footerTopControl.addEventListener("click", (event) => {
     event.preventDefault();
