@@ -15,6 +15,8 @@ The examples use current `Microsoft.Extensions.AI` patterns and keep provider-sp
 
 ## Setup and configuration
 
+Base setup of the solution.
+
 ### Packages
 
 A minimal setup can use these packages:
@@ -75,6 +77,8 @@ The console app can keep model definitions in `appsettings.json`.
 The provider names are application-level values. The app maps them to concrete SDK clients.
 
 ## Chat and embeddings
+
+Chat handling with `Microsoft.Extensions.AI`.
 
 ### Multi-provider chat client factory
 
@@ -290,6 +294,8 @@ public static class EmbeddingFactory
 ```
 
 ## Local RAG pipeline
+
+Handling **Retrieval-Augmented Generation (RAG)** for document files. 
 
 ### Local RAG storage model
 
@@ -578,6 +584,10 @@ Screenshots, diagrams, and scanned images become searchable through the same ret
 
 ## Tools and MCP integration
 
+This section explains how to provide LLM with tools to invoke as needed. 
+
+LLMs have limits how many tools you can expose per request. Usually, there is some pre-tool that decides what tools to expose to LLM in each call. 
+
 ### LLM tools and MCP support
 
 The same console can also expose tools to the model. In the .NET AI stack, tool calling is represented through `AITool`. A model that supports tools can decide when to call one of those functions, and the application can dispatch the call and return the result back into the conversation.
@@ -729,6 +739,8 @@ The same pattern works whether the tool is:
 - an MCP-backed tool discovered from an external server
 
 ## Console usage and notes
+
+Various implementation notes.
 
 ### Console commands
 
