@@ -472,12 +472,12 @@ button {
 
 .post-content th,
 .post-content td {
-  min-width: 8rem;
+  min-width: clamp(5.5rem, 14vw, 8rem);
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
   text-align: start;
   vertical-align: top;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   word-break: normal;
 }
 
