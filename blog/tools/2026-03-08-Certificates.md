@@ -37,7 +37,7 @@ The practical connection is:
 [DER binary] -> optionally wrapped as -> [PEM text]
 ```
 
-So a certificate is not literally "CSR plus a CA signature". A CSR and a certificate both contain a public key and identity-related fields, but they are different ASN.1 structures with different purposes. The CSR is signed by the requester's private key to prove possession of that key. The certificate is signed by the issuer's private key to bind the subject identity and public key into an X.509 certificate that others can verify.
+A CSR and a certificate both contain a public key and identity-related fields, but they are different ASN.1 structures with different purposes. The CSR is signed by the requester's private key to prove possession of that key. The certificate is signed by the issuer's private key to bind the subject identity and public key into an X.509 certificate that others can verify.
 
 ## Example filenames used in this article
 
