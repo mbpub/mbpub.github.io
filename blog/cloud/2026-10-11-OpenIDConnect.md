@@ -77,6 +77,88 @@ A common validation-related URL is the [JWKS](https://www.rfc-editor.org/rfc/rfc
 
 In practice, clients should usually read the discovery document first instead of hardcoding every endpoint.
 
+### Concrete provider example: Microsoft Entra ID app registration
+
+Microsoft Entra ID exposes OIDC metadata and endpoints through the tenant-based Microsoft identity platform URLs. For a tenant-specific web application, the main issuer shape is:
+
+- `https://login.microsoftonline.com/<tenant-id>/v2.0`
+
+The corresponding discovery URL is:
+
+- `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`
+
+The discovery document resolves the concrete endpoint values used by the web app. Common values in that document include:
+
+| Metadata field | Typical Entra ID value shape |
+|---|---|
+| `issuer` | `https://login.microsoftonline.com/<tenant-id>/v2.0` |
+| `authorization_endpoint` | `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize` |
+| `token_endpoint` | `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token` |
+| `jwks_uri` | `https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys` |
+| `end_session_endpoint` | `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/logout` |
+
+An Entra ID web-app setup usually has these pieces:
+
+1. create an **App registration**
+2. record the **Application (client) ID**
+3. add a **Web** platform redirect URI such as `https://app.example.com/callback`
+4. create a **client secret** if the app is treated as a confidential server-side web app
+5. use tenant-specific authority and issuer values in token validation
+
+The app registration makes the OIDC client identity concrete:
+
+- **client ID**: the Application (client) ID from the app registration
+- **issuer / authority**: tenant-specific Entra ID URL
+- **redirect URI**: exact callback URL configured on the Web platform entry
+- **client secret**: backend-held secret for confidential-client token requests
+
+For a server-side web app, a typical authorization request to Entra ID looks like:
+
+```text
+GET https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize?
+  client_id=<application-client-id>&
+  response_type=code&
+  redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&
+  response_mode=query&
+  scope=openid%20profile%20email&
+  state=af0ifjsldkj&
+  nonce=n-0S6_WzA2Mj&
+  code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&
+  code_challenge_method=S256
+```
+
+The matching token request goes to the tenant token endpoint:
+
+```text
+POST https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=authorization_code&
+client_id=<application-client-id>&
+client_secret=<client-secret-if-used>&
+code=<authorization-code>&
+redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&
+code_verifier=<original-pkce-verifier>
+```
+
+Two Entra ID details make configuration more concrete:
+
+- the **tenant** can be a GUID tenant ID or a verified tenant domain
+- the **`common`**, **`organizations`**, and **`consumers`** paths can be used at sign-in time for broader account selection, but token validation for a single-tenant application still needs the expected issuer value
+
+Example tenant forms:
+
+- `https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0`
+- `https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0`
+- `https://login.microsoftonline.com/common/v2.0`
+
+In a Python application, the generic placeholders from the later examples map to Entra ID like this:
+
+- `OIDC_CONFIG_URL` → `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`
+- `CLIENT_ID` → Application (client) ID from the app registration
+- `CLIENT_SECRET` → client secret value from the app registration, if the app uses one
+- `REDIRECT_URI` → callback URI configured under the Web platform in the app registration
+
 ### Typical authorization request
 
 The browser is redirected to the provider with parameters like these:
