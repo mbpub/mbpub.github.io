@@ -747,6 +747,62 @@ A common pattern is:
 
 The pipeline YAML stays minimal while governance moves to the environment configuration.
 
+## Retaining a YAML pipeline run
+
+Classic release pipelines and YAML pipelines do not expose the same retention boundary.
+
+In a YAML pipeline, a stage is part of one pipeline run. Retention is applied to the **run**, not to an individual stage. A stage can trigger the retention action, but it does not become a separately retained unit.
+
+If a specific deployment stage must keep the current run beyond the normal retention policy, add a step in that stage that creates a **retention lease** for the current run by using the Azure DevOps Build REST API. A lease valid for more than 36500 days is shown by Azure DevOps as retaining the run indefinitely.
+
+Example:
+
+```yaml
+- stage: DeployProd
+  dependsOn: DeployDev
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+  jobs:
+    - deployment: DeployToProd
+      environment: prod
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - download: current
+                artifact: webapp
+
+              - task: AzureWebApp@1
+                inputs:
+                  azureSubscription: my-service-connection
+                  appType: webAppLinux
+                  appName: my-prod-app-service
+                  package: $(Pipeline.Workspace)/webapp/webapp.zip
+
+              - pwsh: |
+                  $uri = "$(System.CollectionUri)$(System.TeamProject)/_apis/build/retention/leases?api-version=7.1"
+                  $body = @(
+                    @{
+                      definitionId = [int]"$(System.DefinitionId)"
+                      runId = [int]"$(Build.BuildId)"
+                      daysValid = 36501
+                      ownerId = "deploy-prod"
+                      protectPipeline = $false
+                    }
+                  ) | ConvertTo-Json -Depth 5
+
+                  Invoke-RestMethod `
+                    -Uri $uri `
+                    -Method Post `
+                    -Headers @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" } `
+                    -ContentType "application/json" `
+                    -Body $body
+                displayName: Retain current run
+                env:
+                  SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+```
+
+This pattern keeps the entire pipeline run, including its logs, metadata, and artifacts that belong to that run. It does not retain only the `DeployProd` stage in isolation.
+
 ### Common reading path
 
 When reading an unfamiliar Azure DevOps pipeline:
