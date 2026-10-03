@@ -1,7 +1,7 @@
 [
+  {"path":"cloud/2026-11-09-Azure-DevOps-Pipelines.md","title":"Azure DevOps Pipelines","date":"2026-11-09","tags":["azure","azure-devops"]},
   {"path":"cloud/2026-11-08-Azure-Bicep.md","title":"Azure Bicep","date":"2026-11-08","tags":["azure","bicep","devops","iac"]},
   {"path":"cloud/2026-11-07-AWS-CloudFormation.md","title":"AWS CloudFormation","date":"2026-11-07","tags":["aws","cloudformation","devops","iac"]},
-  {"path":"cloud/2026-11-01-Azure-DevOps-Pipelines.md","title":"Azure DevOps Pipelines","date":"2026-11-01","tags":["azure","azure-devops"]},
   {"path":"cloud/2026-10-13-AWS-Cognito.md","title":"AWS Cognito with FastAPI and Vue SPA","date":"2026-10-13","tags":["aws","cognito","python","fastapi","vue"]},
   {"path":"cloud/2026-10-12-Azure-Entra-ID-Apps.md","title":"Azure Entra ID App Registrations","date":"2026-10-12","tags":["azure","iam","python"]},
   {"path":"cloud/2026-10-11-OpenIDConnect.md","title":"OpenID Connect for web apps: authorization code flow","date":"2026-10-11","tags":["oidc","iam","python"]},

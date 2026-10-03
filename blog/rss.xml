@@ -6,6 +6,12 @@
   <description>mbpub latest posts</description>
   <lastBuildDate>Thu, 10 Dec 2026 00:00:00 UTC</lastBuildDate>
   <item>
+    <title>Azure DevOps Pipelines</title>
+    <link>https://mbpub.github.io/#blog/cloud/2026-11-09-Azure-DevOps-Pipelines.md</link>
+    <guid>https://mbpub.github.io/#blog/cloud/2026-11-09-Azure-DevOps-Pipelines.md</guid>
+    <pubDate>Mon, 09 Nov 2026 00:00:00 UTC</pubDate>
+  </item>
+  <item>
     <title>Azure Bicep</title>
     <link>https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md</link>
     <guid>https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md</guid>
@@ -16,12 +22,6 @@
     <link>https://mbpub.github.io/#blog/cloud/2026-11-07-AWS-CloudFormation.md</link>
     <guid>https://mbpub.github.io/#blog/cloud/2026-11-07-AWS-CloudFormation.md</guid>
     <pubDate>Sat, 07 Nov 2026 00:00:00 UTC</pubDate>
-  </item>
-  <item>
-    <title>Azure DevOps Pipelines</title>
-    <link>https://mbpub.github.io/#blog/cloud/2026-11-01-Azure-DevOps-Pipelines.md</link>
-    <guid>https://mbpub.github.io/#blog/cloud/2026-11-01-Azure-DevOps-Pipelines.md</guid>
-    <pubDate>Sun, 01 Nov 2026 00:00:00 UTC</pubDate>
   </item>
   <item>
     <title>AWS Cognito with FastAPI and Vue SPA</title>

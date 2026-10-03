@@ -6,6 +6,12 @@
   <link href="https://mbpub.github.io/blog/atom.xml" rel="self" />
   <updated>2026-12-10T00:00:00Z</updated>
   <entry>
+    <title>Azure DevOps Pipelines</title>
+    <id>https://mbpub.github.io/#blog/cloud/2026-11-09-Azure-DevOps-Pipelines.md</id>
+    <link href="https://mbpub.github.io/#blog/cloud/2026-11-09-Azure-DevOps-Pipelines.md" />
+    <updated>2026-11-09T00:00:00Z</updated>
+  </entry>
+  <entry>
     <title>Azure Bicep</title>
     <id>https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md</id>
     <link href="https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md" />
@@ -16,12 +22,6 @@
     <id>https://mbpub.github.io/#blog/cloud/2026-11-07-AWS-CloudFormation.md</id>
     <link href="https://mbpub.github.io/#blog/cloud/2026-11-07-AWS-CloudFormation.md" />
     <updated>2026-11-07T00:00:00Z</updated>
-  </entry>
-  <entry>
-    <title>Azure DevOps Pipelines</title>
-    <id>https://mbpub.github.io/#blog/cloud/2026-11-01-Azure-DevOps-Pipelines.md</id>
-    <link href="https://mbpub.github.io/#blog/cloud/2026-11-01-Azure-DevOps-Pipelines.md" />
-    <updated>2026-11-01T00:00:00Z</updated>
   </entry>
   <entry>
     <title>AWS Cognito with FastAPI and Vue SPA</title>
