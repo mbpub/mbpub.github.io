@@ -2,7 +2,7 @@
 
 # Using GitHub Copilot CLI with Azure Foundry Models
 
-Azure Foundry can expose both of the following endpoint forms:
+[Azure Foundry](https://learn.microsoft.com/azure/ai-foundry/) can expose both of the following endpoint forms:
 
 ```
 https://<your-hub-id>.services.ai.azure.com/
