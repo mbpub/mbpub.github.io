@@ -183,12 +183,14 @@ function mermaidThemeCss() {
     .edgePath path,
     .flowchart-link,
     .relationshipLine,
+    .actor-line,
     .messageLine0,
     .messageLine1,
     .loopLine,
     .activation0,
-    .activation1,
-    .sequenceNumber {
+    .activation1 {
+      stroke: currentColor !important;
+      stroke-opacity: 1 !important;
     }
 
     text.nodeLabel,
@@ -1178,17 +1180,39 @@ function scheduleInitialMermaidRefresh() {
   }
 
   initialMermaidRefreshScheduled = true;
+  let started = false;
 
   const rerender = () => {
+    if (started) {
+      return;
+    }
+
+    started = true;
+
     if (!content.querySelector(".mermaid-block[data-mermaid-source]")) {
       return;
     }
 
-    window.setTimeout(() => {
-      void refreshMermaidDiagrams().catch((error) => {
-        console.warn("Could not refresh Mermaid diagrams after the initial page load.", error);
-      });
-    }, 180);
+    void (async () => {
+      for (const delay of [0, 90, 240]) {
+        if (delay > 0) {
+          await new Promise((resolve) => {
+            window.setTimeout(resolve, delay);
+          });
+        }
+
+        if (!content.querySelector(".mermaid-block[data-mermaid-source]")) {
+          return;
+        }
+
+        try {
+          await refreshMermaidDiagrams();
+        } catch (error) {
+          console.warn("Could not refresh Mermaid diagrams after the initial page load.", error);
+          return;
+        }
+      }
+    })();
   };
 
   requestAnimationFrame(rerender);
