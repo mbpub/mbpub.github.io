@@ -1,106 +1,157 @@
 <!-- tags: azure, architecture -->
 
-# Azure Well Architected Framework Parts
+# Reading an Azure architecture through the Well-Architected Framework
 
 ![](./images/azure-well-architected.jpg)
 
-The diagram shows a sample Azure landing zone and workload layout aligned with the [Azure Well-Architected Framework](https://learn.microsoft.com/azure/well-architected/). The image can be read as six component groups: shared platform services, application workloads, data services, security and operations, connectivity and edge entry points, and legacy integration.
+The image above shows a sample Azure landing zone and workload layout that can be read through the [Azure Well-Architected Framework](https://learn.microsoft.com/azure/well-architected/). A useful way to read this kind of diagram is not as a list of Azure services, but as a set of design decisions: where governance sits, where workloads run, how data is separated, how traffic enters, and how operations and security apply across the whole estate.
 
-Each section below expands one labeled area from the image into concrete Azure services.
+The same architecture can therefore be viewed through six decision areas:
 
-## Component map from the diagram
+- shared platform foundation
+- workload runtime
+- data and messaging
+- security and operations
+- connectivity and edge
+- legacy or external integration
 
-Main Azure components used in architecture layer.
+## How to read the diagram
 
-### Shared platform services
+The diagram becomes easier to understand when each area is read in terms of responsibility.
 
-This area represents the cross-workload foundation that sits behind multiple applications and subscriptions.
+The shared platform foundation defines identity, governance, policy, secrets, and baseline observability for multiple subscriptions and workloads. The workload layer contains the application runtimes that serve users or process events. The data layer holds the stateful services that those runtimes depend on. The connectivity layer controls how traffic enters, leaves, and crosses network boundaries. Security and operations apply across all of those layers. Legacy integration marks the systems that still participate in the end-to-end flow without being fully inside the target landing-zone model.
 
-- [Microsoft Entra ID](https://learn.microsoft.com/entra/fundamentals/whatis) for workforce identity, application registrations, and tenant-wide access control.
-- [Management groups](https://learn.microsoft.com/azure/governance/management-groups/overview) and [subscriptions](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/azure-best-practices/initial-subscriptions) for governance and billing boundaries.
-- [Azure Policy](https://learn.microsoft.com/azure/governance/policy/overview) and [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) for allowed configuration and authorization scope.
-- [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview) and [Log Analytics workspaces](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview) for shared observability.
-- [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview) for shared secrets, keys, and certificates.
-- [Hub-and-spoke virtual network patterns](https://learn.microsoft.com/azure/architecture/reference-architectures/hybrid-networking/hub-spoke), often paired with [Azure Firewall](https://learn.microsoft.com/azure/firewall/overview), [Private DNS](https://learn.microsoft.com/azure/dns/private-dns-privatednszone), and central routing.
+This view matters because Azure architecture diagrams are usually about dependency boundaries as much as they are about individual services.
 
-In the diagram, this layer is the platform boundary that the rest of the application estate depends on.
+## A simple interaction view
 
-### Application workloads
+The diagram below shows one simplified way the main areas interact. It is not intended as a full deployment blueprint. It shows how governance, traffic flow, workloads, data services, and operational controls typically connect in a multi-workload Azure environment.
 
-This area represents the workload-specific runtime components that serve users or process business actions.
+```mermaid
+flowchart TD
+    ID[Identity and governance]
+    EDGE[Connectivity and edge]
+    RUN[Application workloads]
+    DATA[Data and messaging]
+    OPS[Security and operations]
+    LEG[Legacy and external integration]
 
-- [App Service](https://learn.microsoft.com/azure/app-service/overview) for web apps and APIs.
-- [Azure Kubernetes Service (AKS)](https://learn.microsoft.com/azure/aks/what-is-aks) and [Azure Container Apps](https://learn.microsoft.com/azure/container-apps/overview) for containerized workloads.
-- [Azure Functions](https://learn.microsoft.com/azure/azure-functions/functions-overview) for event-driven background work.
-- [Virtual Machines](https://learn.microsoft.com/azure/virtual-machines/overview) and [Virtual Machine Scale Sets](https://learn.microsoft.com/azure/virtual-machine-scale-sets/overview) for workloads that remain VM-based.
-- [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview), [Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), or internal routing components in front of the runtime tier.
+    ID --> RUN
+    ID --> DATA
+    EDGE --> RUN
+    RUN --> DATA
+    LEG --> EDGE
+    LEG --> DATA
+    OPS --> ID
+    OPS --> EDGE
+    OPS --> RUN
+    OPS --> DATA
+```
 
-This is the part of the image where scaling, release flow, runtime isolation, and fault handling are visible as workload concerns rather than platform concerns.
+## Decision area 1: shared platform foundation
 
-### Data services
+This part of the architecture defines the control plane and baseline rules that the workloads inherit.
 
-This area represents the stateful services attached to the workloads.
+- [Microsoft Entra ID](https://learn.microsoft.com/entra/fundamentals/whatis) establishes identity for users, groups, and applications.
+- [Management groups](https://learn.microsoft.com/azure/governance/management-groups/overview) and [subscriptions](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/azure-best-practices/initial-subscriptions) define governance and billing boundaries.
+- [Azure Policy](https://learn.microsoft.com/azure/governance/policy/overview) and [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) determine what can be deployed and who can manage it.
+- [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview) centralizes secrets, keys, and certificates.
+- [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview) and [Log Analytics workspaces](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview) provide baseline telemetry and shared query capability.
+- [Hub-and-spoke virtual network patterns](https://learn.microsoft.com/azure/architecture/reference-architectures/hybrid-networking/hub-spoke), often combined with [Azure Firewall](https://learn.microsoft.com/azure/firewall/overview), [Private DNS](https://learn.microsoft.com/azure/dns/private-dns-privatednszone), and central routing, define the baseline network shape.
 
-- [Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/sql-database-paas-overview) and [SQL Managed Instance](https://learn.microsoft.com/azure/azure-sql/managed-instance/sql-managed-instance-paas-overview) for relational data.
-- [Azure Database for PostgreSQL flexible server](https://learn.microsoft.com/azure/postgresql/flexible-server/overview) and [Azure Database for MySQL flexible server](https://learn.microsoft.com/azure/mysql/flexible-server/overview) for open-source relational engines.
-- [Storage accounts](https://learn.microsoft.com/azure/storage/common/storage-account-overview) with [Blob Storage](https://learn.microsoft.com/azure/storage/blobs/storage-blobs-introduction), [Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction), or [Queues](https://learn.microsoft.com/azure/storage/queues/storage-queues-introduction).
-- [Azure Cache for Redis](https://learn.microsoft.com/azure/azure-cache-for-redis/cache-overview) for distributed caching.
-- [Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview) and [Event Hubs](https://learn.microsoft.com/azure/event-hubs/event-hubs-about) for asynchronous messaging and event ingestion.
-- [Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/introduction) where globally distributed document or key-value patterns are part of the design.
+In Well-Architected terms, this area mainly affects security, operational excellence, and cost control because it determines inheritance, visibility, and reuse across workloads.
 
-In the diagram, this layer is separate from the runtime layer so storage, messaging, and data protection boundaries stay explicit.
+## Decision area 2: workload runtime
 
-### Security and operations
+This part of the architecture determines where the application code runs and how runtime isolation, scaling, and release flow are handled.
 
-This area represents the controls that observe, protect, and operate the environment.
+- [App Service](https://learn.microsoft.com/azure/app-service/overview) provides managed web app and API hosting.
+- [Azure Kubernetes Service (AKS)](https://learn.microsoft.com/azure/aks/what-is-aks) and [Azure Container Apps](https://learn.microsoft.com/azure/container-apps/overview) provide container-based runtime models.
+- [Azure Functions](https://learn.microsoft.com/azure/azure-functions/functions-overview) provides event-driven execution for background or reactive workloads.
+- [Virtual Machines](https://learn.microsoft.com/azure/virtual-machines/overview) and [Virtual Machine Scale Sets](https://learn.microsoft.com/azure/virtual-machine-scale-sets/overview) support VM-based workloads that remain outside a fully managed platform model.
+- [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview), [Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), or internal routing components direct traffic to the runtime tier.
 
-- [Microsoft Defender for Cloud](https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction) for posture management and workload protection.
-- [Microsoft Sentinel](https://learn.microsoft.com/azure/sentinel/overview) for SIEM and SOAR scenarios.
-- [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), and [Log Analytics](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview) for telemetry, traces, and alerts.
-- [Azure Backup](https://learn.microsoft.com/azure/backup/backup-overview) and [Azure Site Recovery](https://learn.microsoft.com/azure/site-recovery/site-recovery-overview) for data protection and recovery workflows.
-- [Azure Update Manager](https://learn.microsoft.com/azure/update-manager/overview) and [Azure Automation](https://learn.microsoft.com/azure/automation/overview) for patching and operational tasks.
+This area is where performance efficiency, reliability, release safety, and operational ownership become visible as workload concerns.
 
-This part of the image exists across the other layers rather than inside only one workload.
+## Decision area 3: data and messaging
 
-### Connectivity and edge entry points
+This part of the architecture defines how state, cache, storage, and asynchronous communication are handled.
 
-This area represents ingress, egress, and hybrid connectivity paths.
+- [Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/sql-database-paas-overview) and [SQL Managed Instance](https://learn.microsoft.com/azure/azure-sql/managed-instance/sql-managed-instance-paas-overview) provide managed relational data services.
+- [Azure Database for PostgreSQL flexible server](https://learn.microsoft.com/azure/postgresql/flexible-server/overview) and [Azure Database for MySQL flexible server](https://learn.microsoft.com/azure/mysql/flexible-server/overview) provide open-source relational engines.
+- [Storage accounts](https://learn.microsoft.com/azure/storage/common/storage-account-overview) with [Blob Storage](https://learn.microsoft.com/azure/storage/blobs/storage-blobs-introduction), [Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction), or [Queues](https://learn.microsoft.com/azure/storage/queues/storage-queues-introduction) separate storage patterns by access model.
+- [Azure Cache for Redis](https://learn.microsoft.com/azure/azure-cache-for-redis/cache-overview) provides low-latency caching.
+- [Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview) and [Event Hubs](https://learn.microsoft.com/azure/event-hubs/event-hubs-about) provide asynchronous messaging and event ingestion.
+- [Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/introduction) supports globally distributed document or key-value patterns.
 
-- [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/front-door-overview) for global entry, edge acceleration, and WAF integration.
-- [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) and [Web Application Firewall](https://learn.microsoft.com/azure/web-application-firewall/overview) for regional HTTP ingress.
-- [Azure Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview) for layer 4 traffic distribution.
-- [Azure DDoS Protection](https://learn.microsoft.com/azure/ddos-protection/ddos-protection-overview) for public endpoint protection.
-- [VPN Gateway](https://learn.microsoft.com/azure/vpn-gateway/vpn-gateway-about-vpngateways), [ExpressRoute](https://learn.microsoft.com/azure/expressroute/expressroute-introduction), and [Virtual WAN](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-about) for private and branch connectivity.
-- [Private Link](https://learn.microsoft.com/azure/private-link/private-link-overview) for private access to platform services.
+This area is easier to reason about when it stays explicit in the diagram because data protection, consistency, throughput, retention, and recovery all follow different rules from stateless compute.
 
-In the diagram, this is the boundary where public traffic, private traffic, and cross-network trust relationships are separated.
+## Decision area 4: security and operations
 
-### Legacy integration
+This area crosses the rest of the architecture instead of sitting inside only one box. Its purpose is to observe, protect, patch, and recover the environment.
 
-This area represents systems that remain outside the target landing-zone model but still participate in end-to-end flows.
+- [Microsoft Defender for Cloud](https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction) provides posture management and workload protection.
+- [Microsoft Sentinel](https://learn.microsoft.com/azure/sentinel/overview) provides SIEM and SOAR capabilities.
+- [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), and [Log Analytics](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview) provide metrics, traces, alerts, and central log analysis.
+- [Azure Backup](https://learn.microsoft.com/azure/backup/backup-overview) and [Azure Site Recovery](https://learn.microsoft.com/azure/site-recovery/site-recovery-overview) provide data protection and recovery orchestration.
+- [Azure Update Manager](https://learn.microsoft.com/azure/update-manager/overview) and [Azure Automation](https://learn.microsoft.com/azure/automation/overview) support patching and operational tasks.
+
+This part of the architecture is where reliability, security, and operational excellence overlap. Telemetry, incident handling, patching, and recovery boundaries all depend on it.
+
+## Decision area 5: connectivity and edge
+
+This area determines how requests enter the environment, how network trust is enforced, and how hybrid paths reach Azure services.
+
+- [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/front-door-overview) provides global entry, acceleration, and edge routing with WAF integration.
+- [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) and [Web Application Firewall](https://learn.microsoft.com/azure/web-application-firewall/overview) provide regional HTTP ingress and application-layer inspection.
+- [Azure Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview) provides layer 4 traffic distribution.
+- [Azure DDoS Protection](https://learn.microsoft.com/azure/ddos-protection/ddos-protection-overview) protects public endpoints.
+- [VPN Gateway](https://learn.microsoft.com/azure/vpn-gateway/vpn-gateway-about-vpngateways), [ExpressRoute](https://learn.microsoft.com/azure/expressroute/expressroute-introduction), and [Virtual WAN](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-about) provide private and branch connectivity patterns.
+- [Private Link](https://learn.microsoft.com/azure/private-link/private-link-overview) provides private access to platform services.
+
+This area is important because many architecture decisions that appear to be about application design are actually constrained by ingress, private access, segmentation, and hybrid connectivity choices.
+
+## Decision area 6: legacy and external integration
+
+Many real architectures include systems that still participate in the flow without fitting neatly into the target landing-zone model.
+
+Typical examples include:
 
 - existing virtual machine estates
 - older line-of-business systems
 - on-premises dependencies connected through [VPN Gateway](https://learn.microsoft.com/azure/vpn-gateway/vpn-gateway-about-vpngateways) or [ExpressRoute](https://learn.microsoft.com/azure/expressroute/expressroute-introduction)
 - controlled interfaces exposed through APIs, queues, or integration services such as [Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview)
 
-In the image, this area marks a boundary between the modernized Azure platform layout and the systems that still need staged migration or constrained integration.
+This area matters because migration state affects security boundaries, operational responsibility, and failure handling. In many architectures, the main complexity comes less from the cloud-native part than from the systems that remain partially outside it.
 
-## Mapping the diagram to Azure Well-Architected pillars
+## Compact mapping table
 
-The same image can also be read through the Azure Well-Architected pillars.
+The table below keeps the same architecture readable as a quick reference.
 
-| Pillar | What the diagram shows | Typical Azure services in that part of the design |
+| Decision area | Main concern in the architecture | Typical Azure services |
 | --- | --- | --- |
-| Reliability | workload isolation, separate data tier, controlled dependencies, recovery boundaries | [Azure Backup](https://learn.microsoft.com/azure/backup/backup-overview), [Site Recovery](https://learn.microsoft.com/azure/site-recovery/site-recovery-overview), [Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), [AKS](https://learn.microsoft.com/azure/aks/what-is-aks) |
-| Security | segmented networks, identity boundaries, central policy, private access paths | [Microsoft Entra ID](https://learn.microsoft.com/entra/fundamentals/whatis), [Azure Policy](https://learn.microsoft.com/azure/governance/policy/overview), [Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), [Private Link](https://learn.microsoft.com/azure/private-link/private-link-overview), [Defender for Cloud](https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction) |
-| Cost optimization | separation between shared baseline services and workload-specific services | [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview), [App Service](https://learn.microsoft.com/azure/app-service/overview), [Container Apps](https://learn.microsoft.com/azure/container-apps/overview), [Storage accounts](https://learn.microsoft.com/azure/storage/common/storage-account-overview) |
-| Operational excellence | shared monitoring, governance, deployment boundaries, and incident visibility | [Log Analytics](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), [Azure Automation](https://learn.microsoft.com/azure/automation/overview), [Update Manager](https://learn.microsoft.com/azure/update-manager/overview) |
-| Performance efficiency | edge routing, runtime scaling, and fit-for-purpose data services | [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/front-door-overview), [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview), [AKS](https://learn.microsoft.com/azure/aks/what-is-aks), [Azure Cache for Redis](https://learn.microsoft.com/azure/azure-cache-for-redis/cache-overview), [Event Hubs](https://learn.microsoft.com/azure/event-hubs/event-hubs-about) |
+| Shared platform foundation | identity, governance, policy, secrets, baseline telemetry | [Microsoft Entra ID](https://learn.microsoft.com/entra/fundamentals/whatis), [Management groups](https://learn.microsoft.com/azure/governance/management-groups/overview), [Subscriptions](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/azure-best-practices/initial-subscriptions), [Azure Policy](https://learn.microsoft.com/azure/governance/policy/overview), [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview), [Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview) |
+| Workload runtime | application hosting, scaling, release, runtime isolation | [App Service](https://learn.microsoft.com/azure/app-service/overview), [AKS](https://learn.microsoft.com/azure/aks/what-is-aks), [Azure Container Apps](https://learn.microsoft.com/azure/container-apps/overview), [Azure Functions](https://learn.microsoft.com/azure/azure-functions/functions-overview), [Virtual Machines](https://learn.microsoft.com/azure/virtual-machines/overview) |
+| Data and messaging | relational data, storage, cache, queues, event ingestion | [Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/sql-database-paas-overview), [SQL Managed Instance](https://learn.microsoft.com/azure/azure-sql/managed-instance/sql-managed-instance-paas-overview), [Azure Database for PostgreSQL](https://learn.microsoft.com/azure/postgresql/flexible-server/overview), [Azure Database for MySQL](https://learn.microsoft.com/azure/mysql/flexible-server/overview), [Storage accounts](https://learn.microsoft.com/azure/storage/common/storage-account-overview), [Azure Cache for Redis](https://learn.microsoft.com/azure/azure-cache-for-redis/cache-overview), [Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview), [Event Hubs](https://learn.microsoft.com/azure/event-hubs/event-hubs-about), [Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/introduction) |
+| Security and operations | posture, telemetry, alerting, patching, recovery | [Defender for Cloud](https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction), [Microsoft Sentinel](https://learn.microsoft.com/azure/sentinel/overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), [Log Analytics](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview), [Azure Backup](https://learn.microsoft.com/azure/backup/backup-overview), [Site Recovery](https://learn.microsoft.com/azure/site-recovery/site-recovery-overview), [Update Manager](https://learn.microsoft.com/azure/update-manager/overview), [Azure Automation](https://learn.microsoft.com/azure/automation/overview) |
+| Connectivity and edge | ingress, segmentation, private access, hybrid connectivity | [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/front-door-overview), [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview), [Web Application Firewall](https://learn.microsoft.com/azure/web-application-firewall/overview), [Azure Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), [Azure DDoS Protection](https://learn.microsoft.com/azure/ddos-protection/ddos-protection-overview), [VPN Gateway](https://learn.microsoft.com/azure/vpn-gateway/vpn-gateway-about-vpngateways), [ExpressRoute](https://learn.microsoft.com/azure/expressroute/expressroute-introduction), [Virtual WAN](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-about), [Private Link](https://learn.microsoft.com/azure/private-link/private-link-overview) |
+| Legacy and external integration | staged migration, hybrid dependencies, constrained interfaces | [VPN Gateway](https://learn.microsoft.com/azure/vpn-gateway/vpn-gateway-about-vpngateways), [ExpressRoute](https://learn.microsoft.com/azure/expressroute/expressroute-introduction), [Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview) |
 
-## Network zones visible in the diagram
+## Mapping the architecture to Well-Architected pillars
 
-The diagram also implies a layered network split. In Azure terms, those zones often map to these subnet or connectivity boundaries:
+The same diagram also maps cleanly to the main Azure Well-Architected pillars.
+
+| Pillar | How it appears in the architecture | Typical Azure services in that concern area |
+| --- | --- | --- |
+| Reliability | workload isolation, dependency boundaries, recovery mechanisms, controlled ingress | [Azure Backup](https://learn.microsoft.com/azure/backup/backup-overview), [Site Recovery](https://learn.microsoft.com/azure/site-recovery/site-recovery-overview), [Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), [AKS](https://learn.microsoft.com/azure/aks/what-is-aks) |
+| Security | identity boundaries, policy inheritance, secrets handling, private access paths | [Microsoft Entra ID](https://learn.microsoft.com/entra/fundamentals/whatis), [Azure Policy](https://learn.microsoft.com/azure/governance/policy/overview), [Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), [Private Link](https://learn.microsoft.com/azure/private-link/private-link-overview), [Defender for Cloud](https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction) |
+| Cost optimization | separation of shared services from workload-specific services, fit-for-purpose runtime choice | [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview), [App Service](https://learn.microsoft.com/azure/app-service/overview), [Azure Container Apps](https://learn.microsoft.com/azure/container-apps/overview), [Storage accounts](https://learn.microsoft.com/azure/storage/common/storage-account-overview) |
+| Operational excellence | central telemetry, governance, patching, recovery, incident visibility | [Log Analytics](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), [Azure Automation](https://learn.microsoft.com/azure/automation/overview), [Update Manager](https://learn.microsoft.com/azure/update-manager/overview) |
+| Performance efficiency | edge routing, workload scaling, cache and messaging choices, data-service fit | [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/front-door-overview), [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview), [AKS](https://learn.microsoft.com/azure/aks/what-is-aks), [Azure Cache for Redis](https://learn.microsoft.com/azure/azure-cache-for-redis/cache-overview), [Event Hubs](https://learn.microsoft.com/azure/event-hubs/event-hubs-about) |
+
+## Network zones implied by the diagram
+
+The architecture also suggests a layered network model. In Azure terms, those boundaries often map to subnet or connectivity areas such as:
 
 - `AzureFirewallSubnet` for central inspection with [Azure Firewall](https://learn.microsoft.com/azure/firewall/overview)
 - `GatewaySubnet` for [VPN Gateway](https://learn.microsoft.com/azure/vpn-gateway/vpn-gateway-about-vpngateways) or [ExpressRoute Gateway](https://learn.microsoft.com/azure/expressroute/expressroute-about-virtual-network-gateways)
@@ -108,3 +159,7 @@ The diagram also implies a layered network split. In Azure terms, those zones of
 - workload subnets for web, API, worker, or cluster node traffic
 - private endpoint subnets for storage, SQL, Key Vault, and other platform services reached through [Private Link](https://learn.microsoft.com/azure/private-link/private-link-overview)
 - management subnets for bastion, automation, or operations tooling
+
+## Closing view
+
+An Azure architecture diagram becomes more useful when it is read as a set of interacting design decisions rather than as a static inventory of services. The shared platform foundation sets the rules, the connectivity layer controls trust boundaries, the workloads run inside those boundaries, the data layer holds state and message flow, and security and operations span all of them. That is the point at which the Well-Architected Framework becomes practical: the pillars stop being abstract categories and become visible design constraints inside the diagram itself.
