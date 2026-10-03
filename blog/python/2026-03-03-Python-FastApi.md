@@ -311,9 +311,9 @@ class UserRead(UserData):
 
 async def create_user(payload: UserData, db: AsyncSession) -> UserRead:
     # Copy matching DTO fields into the ORM model.
-    user = User(**payload.model_dump())
-    db.add(user)
-    await db.commit()
+    async with db.begin():
+        user = User(**payload.model_dump())
+        db.add(user)
     await db.refresh(user)
     # Convert the ORM object back into the response DTO.
     return UserRead.model_validate(user)
@@ -363,8 +363,8 @@ engine = create_engine("sqlite:///app.db")
 def create_user(payload: User) -> User:
     # The same model type is used for input data and for the DB row.
     with Session(engine) as session:
-        session.add(payload)
-        session.commit()
+        with session.begin():
+            session.add(payload)
         session.refresh(payload)
         return payload
 ```
@@ -568,9 +568,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 router = APIRouter(prefix="/users", tags=["users"])
 @router.post("/", response_model=UserRead)
 async def create_user(payload: UserCreate, db: AsyncSession = Depends(get_db)):
-    user = User(**payload.model_dump())
-    db.add(user)
-    await db.commit()
+    async with db.begin():
+        user = User(**payload.model_dump())
+        db.add(user)
     await db.refresh(user)
     return UserRead.model_validate(user)
 ```
@@ -627,7 +627,8 @@ class UserService:
     async def get_user_email(self, user_id: int) -> str | None:
         # Service code uses its injected dependencies instead of
         # reading globals directly inside business logic.
-        user = await self.db.get(User, user_id)
+        async with self.db.begin():
+            user = await self.db.get(User, user_id)
         if user is None:
             return None
         return user.email
@@ -862,7 +863,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
             # Middleware opens and closes its own DB session because
             # FastAPI route dependencies are not available here.
-            async with self.session_factory() as db:
+            async with self.session_factory.begin() as db:
                 # Load any extra user data needed later in the request.
                 user = await load_user_by_id(db, auth.user_id)
 
@@ -1038,7 +1039,7 @@ class RequestAuditMiddleware(BaseHTTPMiddleware):
                 except json.JSONDecodeError:
                     response_body_json = raw_response_body.decode("utf-8", errors="replace")
 
-        async with self.session_factory() as db:
+        async with self.session_factory.begin() as db:
             db.add(
                 RequestAuditEvent(
                     method=request.method,
@@ -1053,7 +1054,6 @@ class RequestAuditMiddleware(BaseHTTPMiddleware):
                     response_body_json=response_body_json,
                 )
             )
-            await db.commit()
 
         return response
 ```
@@ -1099,9 +1099,9 @@ class UserService:
     def __init__(self, db: AsyncSession):
         self.db = db
     async def create_user(self, payload: UserCreate) -> User:
-        user = User(**payload.model_dump())
-        self.db.add(user)
-        await self.db.commit()
+        async with self.db.begin():
+            user = User(**payload.model_dump())
+            self.db.add(user)
         await self.db.refresh(user)
         return user
 ```
@@ -1135,8 +1135,9 @@ from sqlalchemy import select
 
 @router.get("/", response_model=list[UserRead])
 async def list_users(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(User).order_by(User.id))
-    users = result.scalars().all()
+    async with db.begin():
+        result = await db.execute(select(User).order_by(User.id))
+        users = result.scalars().all()
     return [UserRead.model_validate(user) for user in users]
 ```
 
@@ -1344,7 +1345,7 @@ async def background_worker(app: FastAPI) -> None:
 
     try:
         while True:
-            async with session_factory() as db:
+            async with session_factory.begin() as db:
                 await run_background_step(db=db, http_client=http_client)
             await asyncio.sleep(30)
     except asyncio.CancelledError:
@@ -1498,30 +1499,30 @@ async def upload_raw_file_to_db(
     filename = request.headers.get("X-Filename", "incoming.bin")
     content_type = request.headers.get("Content-Type", "application/octet-stream")
 
-    file_row = StoredFile(filename=filename, content_type=content_type, total_bytes=0)
-    db.add(file_row)
-    await db.flush()
+    async with db.begin():
+        file_row = StoredFile(filename=filename, content_type=content_type, total_bytes=0)
+        db.add(file_row)
+        await db.flush()
 
-    total_bytes = 0
-    chunk_index = 0
+        total_bytes = 0
+        chunk_index = 0
 
-    # Read the HTTP body as a stream and insert one DB row per chunk.
-    async for chunk in request.stream():
-        if not chunk:
-            continue
+        # Read the HTTP body as a stream and insert one DB row per chunk.
+        async for chunk in request.stream():
+            if not chunk:
+                continue
 
-        total_bytes += len(chunk)
-        db.add(
-            StoredFileChunk(
-                file_id=file_row.id,
-                chunk_index=chunk_index,
-                data=chunk,
+            total_bytes += len(chunk)
+            db.add(
+                StoredFileChunk(
+                    file_id=file_row.id,
+                    chunk_index=chunk_index,
+                    data=chunk,
+                )
             )
-        )
-        chunk_index += 1
+            chunk_index += 1
 
-    file_row.total_bytes = total_bytes
-    await db.commit()
+        file_row.total_bytes = total_bytes
 
     return {"file_id": file_row.id, "filename": filename, "bytes_written": total_bytes}
 ```
@@ -1574,17 +1575,19 @@ async def iter_db_file_range(
     first_chunk = start // chunk_size
     last_chunk = end // chunk_size
 
-    result = await db.execute(
-        select(StoredFileChunk)
-        .where(
-            StoredFileChunk.file_id == file_id,
-            StoredFileChunk.chunk_index >= first_chunk,
-            StoredFileChunk.chunk_index <= last_chunk,
+    async with db.begin():
+        result = await db.execute(
+            select(StoredFileChunk)
+            .where(
+                StoredFileChunk.file_id == file_id,
+                StoredFileChunk.chunk_index >= first_chunk,
+                StoredFileChunk.chunk_index <= last_chunk,
+            )
+            .order_by(StoredFileChunk.chunk_index)
         )
-        .order_by(StoredFileChunk.chunk_index)
-    )
+        rows = result.scalars().all()
 
-    for row in result.scalars():
+    for row in rows:
         chunk_start = row.chunk_index * chunk_size
         chunk_end = chunk_start + len(row.data) - 1
 
@@ -1598,7 +1601,8 @@ async def download_raw_file_from_db(
     range_header: str | None = Header(default=None, alias="Range"),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    file_row = await db.get(StoredFile, file_id)
+    async with db.begin():
+        file_row = await db.get(StoredFile, file_id)
     if file_row is None:
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -1929,16 +1933,17 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 @router.post("/", response_model=UserRead)
 async def create_user(payload: UserCreate, db: AsyncSession = Depends(get_db)):
-    user = User(**payload.model_dump())
-    db.add(user)
-    await db.commit()
+    async with db.begin():
+        user = User(**payload.model_dump())
+        db.add(user)
     await db.refresh(user)
     return UserRead.model_validate(user)
 
 @router.get("/", response_model=list[UserRead])
 async def list_users(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(User).order_by(User.id))
-    users = result.scalars().all()
+    async with db.begin():
+        result = await db.execute(select(User).order_by(User.id))
+        users = result.scalars().all()
     return [UserRead.model_validate(user) for user in users]
 
 app = FastAPI(title="FastAPI sample")
@@ -2224,7 +2229,8 @@ async def get_user_cached(user_id: int, db: AsyncSession) -> UserRead | None:
             return cached_value
 
     # Cache miss: load from the database.
-    user = await db.get(User, user_id)
+    async with db.begin():
+        user = await db.get(User, user_id)
     if user is None:
         return None
 
@@ -2278,7 +2284,8 @@ async def get_user_cached_redis(user_id: int, db: AsyncSession) -> UserRead | No
         return UserRead.model_validate_json(cached_json)
 
     # Cache miss: load from the database.
-    user = await db.get(User, user_id)
+    async with db.begin():
+        user = await db.get(User, user_id)
     if user is None:
         return None
 
@@ -2332,7 +2339,8 @@ async def get_user_cached_layered(user_id: int, db: AsyncSession) -> UserRead | 
         return dto
 
     # Level 3: database lookup.
-    user = await db.get(User, user_id)
+    async with db.begin():
+        user = await db.get(User, user_id)
     if user is None:
         return None
 
@@ -2501,19 +2509,21 @@ def on_startup() -> None:
 @app.post("/users/", response_model=UserRead)
 def create_user(payload: UserCreate, session: Session = Depends(get_session)) -> User:
     user = User.model_validate(payload)
-    session.add(user)
-    session.commit()
+    with session.begin():
+        session.add(user)
     session.refresh(user)
     return user
 
 @app.get("/users/", response_model=list[UserRead])
 def list_users(session: Session = Depends(get_session)) -> list[User]:
-    users = session.exec(select(User).order_by(User.id)).all()
+    with session.begin():
+        users = session.exec(select(User).order_by(User.id)).all()
     return users
 
 @app.get("/users/{user_id}", response_model=UserRead)
 def get_user(user_id: int, session: Session = Depends(get_session)) -> User:
-    user = session.get(User, user_id)
+    with session.begin():
+        user = session.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return user
