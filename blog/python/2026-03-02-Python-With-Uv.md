@@ -311,18 +311,33 @@ For many containerized deployments, running plain Uvicorn is also acceptable if 
 
 ## Minimal Dockerfile
 
-A small [Docker](https://www.docker.com/) file for a Python project managed with `uv` can stay minimal.
+A small [Docker](https://www.docker.com/) file for a Python project managed with `uv` can include the dependency sync step, the local `.venv`, a non-root runtime user, and an exported application port.
 
 ```dockerfile
 FROM python:3.12-slim
 WORKDIR /app
+
 COPY pyproject.toml uv.lock ./
 RUN pip install --no-cache-dir uv && uv sync --frozen --no-dev --no-install-project
+
 COPY app ./app
+
+RUN addgroup --system appuser && adduser --system --ingroup appuser --home /home/appuser appuser
+RUN chown -R appuser:appuser /app
+
+USER appuser
+EXPOSE 8000
+
 CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-This is intentionally minimal.
+In this image:
+
+- `uv sync ...` creates the project environment in `/app/.venv`
+- Docker starts the `CMD` instruction when the container starts
+- `uv run ...` is the part that selects `/app/.venv` and runs the command inside that environment without a separate activation step
+- `USER appuser` runs the application as a non-root user
+- `EXPOSE 8000` declares the container port used by Uvicorn
 
 If the container should run [Gunicorn](https://gunicorn.org/) with Uvicorn workers instead, ensure `gunicorn` is installed in the synced environment first, then the command can look like this:
 
@@ -332,12 +347,47 @@ CMD ["uv", "run", "gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWork
 
 That pattern is common when the container itself is responsible for running multiple worker processes.
 
+If the running container is opened with an interactive shell, the `uv` virtual environment can be seen directly:
+
+```bash
+docker run --rm -it hello-uv /bin/sh
+```
+
+Inside the container:
+
+```bash
+ls /app/.venv/bin/python
+uv run python -c "import sys; print(sys.executable)"
+. /app/.venv/bin/activate
+python -c "import sys; print(sys.executable)"
+```
+
+There is no automatic shell-style activation during normal container startup. Docker starts the `CMD`, and `uv run ...` resolves the Python executable from `/app/.venv` directly. For an interactive shell session inside the running container, activation is manual: run `. /app/.venv/bin/activate` after `docker run --rm -it hello-uv /bin/sh`. That updates the current shell so `python`, `pip`, and related commands resolve from `/app/.venv/bin/`.
+
+Build the image:
+
+```bash
+docker build -t hello-uv .
+```
+
+Run it interactively with local port mapping:
+
+```bash
+docker run --rm -it -p 8000:8000 hello-uv
+```
+
+Then the application is reachable at:
+
+```text
+http://127.0.0.1:8000
+```
+
 For larger projects, common additions are:
 
-- copy more source files in cache-friendly layers
-- use Docker layer caching more carefully
-- possibly use a multi-stage build
-- run as a non-root user
+- copy the remaining source and config files in cache-friendly layers
+- separate build and runtime work with a multi-stage image
+- keep build-only tools out of the final runtime image
+- add environment variables, entrypoint scripts, or health checks when required
 
 ## Linting, formatting, and typing
 
