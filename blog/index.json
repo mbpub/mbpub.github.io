@@ -22,6 +22,7 @@
   {"path":"cloud/2026-04-04-Argo-CD.md","title":"Argo CD on AWS EKS with Azure DevOps Git Repo","date":"2026-04-04","tags":["argocd","kubernetes","aws","azure-devops"]},
   {"path":"cloud/2026-04-03-Terraform.md","title":"Terraform on AWS","date":"2026-04-03","tags":["cloud","terraform","aws","iac"]},
   {"path":"cloud/2026-04-02-K8s.md","title":"Kubernetes Fundamentals","date":"2026-04-02","tags":["cloud","kubernetes","containers"]},
+  {"path":"cloud/2026-03-10-Azure-AWS.md","title":"Azure and AWS service mapping","date":"2026-03-10","tags":["azure","aws"]},
   {"path":"cloud/2026-03-02-Docker.md","title":"Docker Commands and Dockerfile Basics","date":"2026-03-02","tags":["cloud","docker","containers"]},
   {"path":"cloud/2026-03-01-Yaml-Primer.md","title":"YAML syntax primer","date":"2026-03-01","tags":["languages"]},
   {"path":"tools/2026-02-28-Using-GoPass.md","title":"Using GoPass with Git Bash on Windows","date":"2026-02-28","tags":["tool","secrets"]},

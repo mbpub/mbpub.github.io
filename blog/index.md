@@ -49,6 +49,7 @@
 
 ### March
 
+- 2026-03-10 - [Azure and AWS service mapping](<cloud/2026-03-10-Azure-AWS.md>)
 - 2026-03-02 - [Docker Commands and Dockerfile Basics](<cloud/2026-03-02-Docker.md>)
 - 2026-03-01 - [YAML syntax primer](<cloud/2026-03-01-Yaml-Primer.md>)
 
