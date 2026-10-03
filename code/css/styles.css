@@ -663,10 +663,13 @@ button {
 
 .hljs-string,
 .hljs-title,
-.hljs-attr,
 .hljs-template-tag,
 .hljs-template-variable {
   color: #22863a;
+}
+
+.hljs-attr {
+  color: #6f42c1;
 }
 
 .hljs-number,
@@ -686,10 +689,13 @@ button {
 
 :root[data-theme="dark"] .hljs-string,
 :root[data-theme="dark"] .hljs-title,
-:root[data-theme="dark"] .hljs-attr,
 :root[data-theme="dark"] .hljs-template-tag,
 :root[data-theme="dark"] .hljs-template-variable {
   color: #7ee787;
+}
+
+:root[data-theme="dark"] .hljs-attr {
+  color: #d2a8ff;
 }
 
 :root[data-theme="dark"] .hljs-number,
