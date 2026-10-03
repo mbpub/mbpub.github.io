@@ -193,7 +193,7 @@ AKS and EKS therefore reuse the same `Deployment`, `Service`, `Gateway`, and `HT
 
 `templates/_helpers.tpl`
 
-```gotemplate
+```yaml
 {{- define "python-app.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}

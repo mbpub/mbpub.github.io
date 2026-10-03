@@ -36,9 +36,6 @@
 - 2026-05-22 - [Using Packer to build VM images on AWS and Azure](<cloud/2026-05-22-Using-Packer.md>)
 - 2026-05-20 - [Reading an Azure architecture through the Well-Architected Framework](<cloud/2026-05-20-Azure-Well-Architected.md>)
 - 2026-05-10 - [Azure and AWS service mapping](<cloud/2026-05-10-Azure-AWS.md>)
-- 2026-05-04 - [Engineering leadership in practice](<software/2026-05-04-Engineering-Leadership-Topics.md>)
-- 2026-05-03 - [Stakeholder communication in software delivery](<software/2026-05-03-Stakeholder-Communication.md>)
-- 2026-05-02 - [Software stakeholders in delivery systems](<software/2026-05-02-Software-Stakeholders.md>)
 
 ### April
 
@@ -60,12 +57,15 @@
 - 2026-02-16 - [MongoDB BSON dump and restore in ASP.NET](<development/2026-02-16-MongoDB-Dump.md>)
 - 2026-02-15 - [Durable-style orchestration with ASP.NET Core and MongoDB](<development/2026-02-15-Durable-Functions-With-MongoDB.md>)
 - 2026-02-14 - [MongoDB aggregations for time series](<development/2026-02-14-MongoDB-Aggregations-For-TimeSeries.md>)
+- 2026-02-13 - [Multi-Temporal Time Series in SQL](<development/2026-02-13-Multi-Temporal-TimeSeries.md>)
 - 2026-02-12 - [Multi-model chat and local RAG with Microsoft.Extensions.AI](<development/2026-02-12-LLM-Chat-With-RAG.md>)
 - 2026-02-02 - [Vue SPA in the Browser Without Node.js](<development/2026-02-02-Vue-in-Browser.md>)
 
 ### January
 
-- 2026-01-10 - [Multi-Temporal Time Series in SQL](<development/2026-01-10-Multi-Temporal-TimeSeries.md>)
+- 2026-01-04 - [Engineering leadership in practice](<software/2026-01-04-Engineering-Leadership-Topics.md>)
+- 2026-01-03 - [Stakeholder communication in software delivery](<software/2026-01-03-Stakeholder-Communication.md>)
+- 2026-01-02 - [Software stakeholders in delivery systems](<software/2026-01-02-Software-Stakeholders.md>)
 
 ## 2025
 
