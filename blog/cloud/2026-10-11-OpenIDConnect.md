@@ -235,6 +235,32 @@ The same Entra ID values can also be wired into a server-side FastAPI sign-in fl
 
 This example uses `OIDC_CONFIG_URL` for discovery, redirects the browser to the Entra ID authorization endpoint, stores `state`, `nonce`, and `code_verifier` in the session, and exchanges the authorization code on the callback route.
 
+The sequence below maps the redirect flow to the helper and route names used in the sample:
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant FastAPI as FastAPI app
+    participant Entra as Entra ID
+
+    Browser->>FastAPI: GET /login
+    FastAPI->>FastAPI: fetch_oidc_config()
+    FastAPI->>FastAPI: create_code_verifier()
+    FastAPI->>FastAPI: create_code_challenge(verifier)
+    FastAPI->>FastAPI: store state, nonce, code_verifier in request.session["oidc"]
+    FastAPI-->>Browser: RedirectResponse(authorization_endpoint + params)
+    Browser->>Entra: Authorization request
+    Entra-->>Browser: Redirect to /callback?code=...&state=...
+    Browser->>FastAPI: GET /callback?code=...&state=...
+    FastAPI->>FastAPI: compare state with request.session["oidc"]
+    FastAPI->>Entra: POST token endpoint with code + code_verifier
+    Entra-->>FastAPI: id_token + access_token
+    FastAPI->>FastAPI: decode_jwt_payload(id_token)
+    FastAPI->>FastAPI: compare nonce with request.session["oidc"]
+    FastAPI->>FastAPI: store user and access_token in request.session
+    FastAPI-->>Browser: JSON response
+```
+
 ```python
 import base64
 import hashlib
@@ -567,6 +593,32 @@ In the placeholders used below:
 - `<api-app-id>` is the API Application ID URI suffix used in the scope value and is often the API app registration client ID when the default `api://<client-id>` form is used
 
 A more complete Vue setup can use [`@azure/msal-browser`](https://www.npmjs.com/package/@azure/msal-browser) to start sign-in, restore login state on startup, and acquire tokens for a protected API.
+
+The sequence below maps the browser-side and API-side steps to the main methods shown in the Vue and FastAPI examples:
+
+```mermaid
+sequenceDiagram
+    participant Browser as Vue SPA
+    participant MSAL as MSAL in browser
+    participant Entra as Entra ID
+    participant API as FastAPI API
+
+    Browser->>MSAL: ensureMsal()
+    MSAL->>MSAL: initialize()
+    MSAL->>MSAL: handleRedirectPromise()
+    Browser->>MSAL: signIn() -> loginPopup(loginRequest)
+    MSAL->>Entra: Authorization code flow with PKCE
+    Entra-->>MSAL: Authentication result with account + idToken
+    MSAL-->>Browser: active account and idTokenClaims
+    Browser->>MSAL: getAccessToken() -> acquireTokenSilent(apiTokenRequest)
+    MSAL->>Entra: Request access token for api://<api-app-id>/access_as_user
+    Entra-->>MSAL: accessToken for the API audience
+    MSAL-->>Browser: result.accessToken
+    Browser->>API: fetch(/messages, Authorization: Bearer accessToken)
+    API->>API: extract_bearer_token()
+    API->>API: validate_api_access_token()
+    API-->>Browser: API response
+```
 
 The MSAL calls return the token strings directly:
 
