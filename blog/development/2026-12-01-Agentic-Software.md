@@ -134,7 +134,7 @@ These controls belong in deterministic runtime code, not only in prompts. Prompt
 An agent loop is only one part of the runtime. The runtime assembles context, exposes tools, enforces budgets, validates output, and decides whether an action is allowed to execute:
 
 ```mermaid
-flowchart TD
+flowchart LR
     INPUT[Input or event] --> CTX[Context assembly]
     CTX --> LOOP[LLM decision loop]
     LOOP -->|tool call| TOOLS[Tool surface]
@@ -142,8 +142,8 @@ flowchart TD
     LOOP --> OUT[Proposed output or action]
     OUT --> VALIDATE[Deterministic validation]
     VALIDATE -->|approved| EXEC[Execute side effect]
-    VALIDATE -->|rejected| REPAIR[Return error or retry]
     EXEC --> STATE[Update state]
+    VALIDATE -->|rejected| REPAIR[Return error or retry]
     STATE --> DONE{Goal met or budget exhausted?}
     REPAIR --> DONE
     DONE -->|no| CTX
