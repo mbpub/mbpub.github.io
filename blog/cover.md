@@ -8,3 +8,7 @@ A collection of software and cloud notes, kept primarily as a personal technical
 
 <!-- last -->
 
+<div></div>
+
+To refresh pages use `Ctrl+F5` or `Ctrl+Shift+R`.
+
