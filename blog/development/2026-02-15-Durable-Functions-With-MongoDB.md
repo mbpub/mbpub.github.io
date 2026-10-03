@@ -274,7 +274,7 @@ The durable state is the MongoDB document itself.
 After the initial insert, the runtime can be restarted and the task record still exists with:
 
 - `Started`, `Success`, or `Failure`
-- the original input
+- the input payload
 - the latest heartbeat time
 - the final output when completed
 
@@ -649,7 +649,7 @@ When reading this runtime design:
 
 ### Notes on payload handling
 
-The original implementation also supports protected payload storage for queued input. The core durable pattern does not depend on that detail. The essential part is that the runtime stores enough request data in MongoDB to resume polling and to complete the background task update.
+Queued input can also be stored in protected form. The core durable pattern does not depend on that detail. The essential part is that the runtime stores enough request data in MongoDB to resume polling and to complete the background task update.
 
 ## Summary
 

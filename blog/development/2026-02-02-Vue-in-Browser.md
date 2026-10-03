@@ -224,11 +224,11 @@ This routing model has several characteristics:
 
 The route names above match the links used later in the `records/detail.html` template, so the page module and router sample describe the same application shape.
 
-The original router also clears previous error state before navigation and updates the page title from route metadata.
+The router can also clear previous error state before navigation and update the page title from route metadata.
 
 ### Login state and shared session data in the store
 
-The store is initialized asynchronously and persists session data outside the component tree. In the referenced implementation, the state layer is split into two parts:
+The store is initialized asynchronously and persists session data outside the component tree. In this pattern, the state layer is split into two parts:
 
 - `store.js` defines the Vuex store, getters, mutations, and actions
 - `storeState.js` handles persistence and cross-tab synchronization
@@ -532,7 +532,7 @@ The important parts are:
 - the token is sent in a custom `apiKey` header
 - a shared request context is attached automatically
 - mutation calls clear cached read results first
-- binary downloads use `XMLHttpRequest` in the original code so blobs and download flows can be handled separately
+- binary downloads use `XMLHttpRequest` so blobs and download flows can be handled separately
 
 ### In-memory caching for repeated reads
 
