@@ -454,7 +454,18 @@ incus exec copilot-dev -- su - dev
 When the project directory is mounted from `/mnt/c/...`, restoring the snapshot resets the container root filesystem and container configuration, but it does not revert changes made in the mounted project directory on the host filesystem. If the `/workspace/project` disk device was added after the snapshot was created, add that device again from WSL2 before returning to the mounted repository. For a clean working tree on a mounted repository, the repository itself also needs to be reset separately. That can be done with Git inside the mounted project or by keeping the repository inside the container filesystem instead of on a Windows-backed mount.
 
 > If the saved base state needs to be replaced:
-> `incus stop copilot-dev --force && incus snapshot delete copilot-dev clean-base && incus snapshot create copilot-dev clean-base`
+>
+> ```bash
+> incus config device remove copilot-dev project
+> incus exec copilot-dev -- su - dev
+> incus stop copilot-dev --force && incus snapshot delete copilot-dev clean-base && incus snapshot create copilot-dev clean-base
+> ```
+
+To view space used in disk by incus images use in WSL:
+
+```bash
+sudo du -sh /var/lib/incus/storage-pools
+```
 
 ### 7) Mount the project folder into the container
 
