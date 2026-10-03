@@ -373,6 +373,56 @@ az identity show \
  --query id -o tsv
 ```
 
+### Attach managed identities to App Service and Function App
+
+The next step after creating a managed identity is attaching it to a workload. [Azure App Service](https://learn.microsoft.com/azure/app-service/overview) and [Azure Functions](https://learn.microsoft.com/azure/azure-functions/functions-overview) support both system-assigned and user-assigned managed identities.
+
+### Enable a system-assigned identity on App Service
+
+This enables a system-assigned managed identity on the web app resource. Azure creates and manages the backing service principal for that app.
+
+```bash
+az webapp identity assign \
+ --name "your-app-name" \
+ --resource-group "your-resource-group"
+```
+
+### Enable a system-assigned identity on Function App
+
+This enables a system-assigned managed identity on the function app resource. The identity lifecycle is tied to that function app.
+
+```bash
+az functionapp identity assign \
+ --name "your-function-name" \
+ --resource-group "your-resource-group"
+```
+
+### Attach a user-assigned identity to App Service
+
+This attaches an existing user-assigned managed identity to an App Service app. The identity resource is created separately and then referenced by its resource ID.
+
+```bash
+az identity create \
+ --name "search-app-identity" \
+ --resource-group "your-resource-group"
+
+az webapp identity assign \
+ --name "your-app-name" \
+ --resource-group "your-resource-group" \
+ --identities "/subscriptions/{subscription-id}/resourceGroups/{resource-group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/search-app-identity"
+```
+
+### Attach a user-assigned identity to Function App
+
+This uses the same user-assigned managed identity pattern for a Function App. A single user-assigned identity can be attached to multiple supported Azure resources.
+
+```bash
+az functionapp identity assign \
+ --name "your-function-name" \
+ --resource-group "your-resource-group" \
+ --identities "/subscriptions/{subscription-id}/resourceGroups/{resource-group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/search-app-identity"
+```
+
 ### Assign a role to UAMI
 
 This grants a data-plane role to the managed identity at resource group scope through [`az role assignment create`](https://learn.microsoft.com/cli/azure/role/assignment?view=azure-cli-latest#az-role-assignment-create). This pattern appears in storage, [Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), and other service access.
@@ -480,7 +530,131 @@ APP_ID=$(az ad app list --display-name "my-app" --query "[0].appId" -o tsv)
 az ad sp create --id "$APP_ID"
 ```
 
-## 9. FastAPI app: use `client_id` and `client_secret` for Azure access
+## 9. Python `azure.identity` credential patterns
+
+Python Azure SDK clients accept a credential object from [`azure.identity`](https://learn.microsoft.com/python/api/overview/azure/identity-readme?view=azure-python). The credential determines which identity gets a token and how that token is obtained.
+
+### `DefaultAzureCredential`
+
+`DefaultAzureCredential` is a chained credential. It tries multiple authentication sources in order, such as environment-based service principal configuration, local developer sign-in sources such as Azure CLI, and managed identity when the same code runs on a supported Azure resource.
+
+```python
+from azure.identity import DefaultAzureCredential
+from azure.storage.blob import BlobServiceClient
+
+credential = DefaultAzureCredential()
+
+blob_service = BlobServiceClient(
+    account_url="https://mystorageaccount.blob.core.windows.net",
+    credential=credential,
+)
+
+token = credential.get_token("https://storage.azure.com/.default")
+```
+
+For a user-assigned managed identity, the managed identity client ID can be pinned so the chain selects that identity on the Azure host:
+
+```python
+import os
+
+from azure.identity import DefaultAzureCredential
+
+credential = DefaultAzureCredential(
+    managed_identity_client_id=os.environ["AZURE_CLIENT_ID"]
+)
+```
+
+### `InteractiveBrowserCredential`
+
+`InteractiveBrowserCredential` signs in a user through the browser. It is typically used from a developer workstation or another interactive environment where a person is present to complete the sign-in flow.
+
+```python
+from azure.identity import InteractiveBrowserCredential
+from azure.storage.blob import BlobServiceClient
+
+credential = InteractiveBrowserCredential()
+
+blob_service = BlobServiceClient(
+    account_url="https://mystorageaccount.blob.core.windows.net",
+    credential=credential,
+)
+
+containers = [item["name"] for item in blob_service.list_containers()]
+```
+
+### `ClientSecretCredential`
+
+`ClientSecretCredential` authenticates a service principal with tenant ID, client ID, and client secret. This is a non-interactive application pattern for environments where managed identity is not available.
+
+```python
+import os
+
+from azure.identity import ClientSecretCredential
+
+credential = ClientSecretCredential(
+    tenant_id=os.environ["AZURE_TENANT_ID"],
+    client_id=os.environ["AZURE_CLIENT_ID"],
+    client_secret=os.environ["AZURE_CLIENT_SECRET"],
+)
+
+token = credential.get_token("https://storage.azure.com/.default")
+```
+
+The FastAPI example later in this page expands this pattern for Blob Storage, Azure Files, and Azure Database for PostgreSQL.
+
+### `CertificateCredential`
+
+`CertificateCredential` authenticates a service principal with a certificate instead of a client secret. The principal still comes from an app registration or service principal, but the credential material is the certificate private key rather than a shared secret.
+
+```python
+import os
+
+from azure.identity import CertificateCredential
+
+credential = CertificateCredential(
+    tenant_id=os.environ["AZURE_TENANT_ID"],
+    client_id=os.environ["AZURE_CLIENT_ID"],
+    certificate_path="/path/to/certificate.pem",
+)
+
+token = credential.get_token("https://management.azure.com/.default")
+```
+
+### `ManagedIdentityCredential`
+
+`ManagedIdentityCredential` gets tokens from the managed identity endpoint exposed to a supported Azure resource. With a system-assigned identity, the resource's own identity is used. With a user-assigned identity, the target identity is selected by client ID.
+
+System-assigned managed identity:
+
+```python
+from azure.identity import ManagedIdentityCredential
+from azure.storage.blob import BlobServiceClient
+
+credential = ManagedIdentityCredential()
+
+blob_service = BlobServiceClient(
+    account_url="https://mystorageaccount.blob.core.windows.net",
+    credential=credential,
+)
+```
+
+User-assigned managed identity:
+
+```python
+import os
+
+from azure.identity import ManagedIdentityCredential
+
+credential = ManagedIdentityCredential(
+    client_id=os.environ["AZURE_CLIENT_ID"]
+)
+
+token = credential.get_token("https://storage.azure.com/.default")
+```
+
+The managed identity must already be enabled on the Azure resource, and the identity must already have the required Azure RBAC or service-specific permissions.
+
+## 10. FastAPI app: use `client_id` and `client_secret` for Azure access
 
 A Python FastAPI app can use a [service principal](https://learn.microsoft.com/entra/identity-platform/app-objects-and-service-principals) together with [`ClientSecretCredential`](https://learn.microsoft.com/python/api/azure-identity/azure.identity.clientsecretcredential?view=azure-python) to get tokens for Azure resources. The app uses the tenant ID, client ID, and client secret issued for the app registration or service principal.
 
@@ -619,7 +793,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "my-app-sp";
 
 The FastAPI app then uses the Entra access token from `ClientSecretCredential` as the PostgreSQL password, as shown in the Python example above.
 
-## 10. ID lookups
+## 11. ID lookups
 
 These lookups retrieve IDs used in scripts and identity or [RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) troubleshooting.
 
@@ -648,7 +822,7 @@ az account show
 az ad signed-in-user show
 ```
 
-## 11. Clean up examples
+## 12. Clean up examples
 
 Cleanup commands remove identities and objects that were created for testing or validation through the same [Azure CLI](https://learn.microsoft.com/cli/azure/) command surface.
 
