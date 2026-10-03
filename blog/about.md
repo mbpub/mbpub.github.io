@@ -9,7 +9,7 @@ This web site contains technical notes and reference pages on software, cloud, a
 - [My Experience Profile](./projects/experience.md)
 - [JS Book](https://github.com/mbpub/jsbook)
 
-## Reference pages
+## References
 
 - [Using Engina-MD](./engina/2025-01-10-How-To-Use-Engina-MD.md)
 - [Markdown Sample](./engina/2025-01-11-Markdown-Sample.md)
