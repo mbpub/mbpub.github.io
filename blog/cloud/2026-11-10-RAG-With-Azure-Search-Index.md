@@ -1573,6 +1573,62 @@ If the later PostgreSQL history extension is enabled, the same streaming pattern
 
 That keeps the stored history consistent with what the UI received. If the stream is interrupted, the application can choose whether to store a partial assistant message or discard that turn.
 
+### Main Azure AI Search Python SDK objects
+
+The Python example above uses only the runtime query client, but the [Azure AI Search Python SDK](https://learn.microsoft.com/python/api/overview/azure/search-documents-readme) exposes several separate clients because index management, ingestion, and querying are different operations.
+
+The main object map looks like this:
+
+```mermaid
+flowchart LR
+    SVC["Azure AI Search service"]
+    IDXDEF["SearchIndex<br/>schema definition"]
+    DS["Search data source"]
+    SK["Search skillset"]
+    IXR["Search indexer"]
+    DOCS["Indexed documents"]
+
+    SIC["SearchIndexClient"]
+    SIXC["SearchIndexerClient"]
+    SC["SearchClient"]
+
+    SVC --> IDXDEF
+    SVC --> DS
+    SVC --> SK
+    SVC --> IXR
+    IDXDEF --> DOCS
+    DS --> IXR
+    SK --> IXR
+    IXR --> DOCS
+
+    SIC --> IDXDEF
+    SIXC --> DS
+    SIXC --> SK
+    SIXC --> IXR
+    SC --> DOCS
+```
+
+The role split is:
+
+- `SearchIndexClient`: manages index schemas such as fields, vector configuration, and semantic settings
+- `SearchIndexerClient`: manages ingestion-side objects such as data sources, skillsets, and indexers
+- `SearchClient`: queries one existing index and can also upload or merge documents directly in push-based ingestion flows
+
+The most common SDK model types around those clients are:
+
+- `SearchIndex`: the Python object that represents an index definition
+- `SearchField`: one field inside that index definition
+- `VectorizedQuery`: a vector query sent through `SearchClient`
+- `SemanticSearch` and related semantic configuration objects: semantic ranking settings attached to the index definition
+
+In practical terms:
+
+- use `SearchIndexClient` when defining or changing the retrieval schema
+- use `SearchIndexerClient` when wiring Blob Storage, SharePoint, skillsets, or indexers
+- use `SearchClient` inside the application runtime when searching the already populated index
+
+That is why the FastAPI sample above only needs `SearchClient`: the schema and ingestion path are created earlier, while the runtime API only reads from the finished index.
+
 ### Local run
 
 Sign in locally so `DefaultAzureCredential` can read Key Vault:
