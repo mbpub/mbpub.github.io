@@ -1206,6 +1206,67 @@ Range: bytes=0-1048575
 
 That returns only the requested byte interval from the DB-backed file. When no `Range` header is present, the route streams the whole object.
 
+### Reading a raw stream directly from another HTTP server
+
+Another pattern is to act as a streaming pass-through: the FastAPI route makes an outbound HTTP call, receives the upstream response body as a stream, and writes that same stream directly into the client response body without buffering the full content in memory.
+
+Example:
+
+```python
+from collections.abc import AsyncIterator
+import httpx
+from fastapi import HTTPException
+from fastapi.responses import StreamingResponse
+
+http_client = httpx.AsyncClient(timeout=30.0)
+
+async def iter_upstream_chunks(upstream: httpx.Response) -> AsyncIterator[bytes]:
+    try:
+        async for chunk in upstream.aiter_bytes():
+            yield chunk
+    finally:
+        # Close the upstream response after the downstream stream finishes.
+        await upstream.aclose()
+
+@app.get("/files/proxy/{file_id}")
+async def proxy_remote_file(file_id: str) -> StreamingResponse:
+    request = http_client.build_request(
+        "GET",
+        f"https://files.example.com/api/files/{file_id}",
+    )
+    # `stream=True` returns once response headers are available.
+    # The client does not wait for the full upstream body to be read.
+    upstream = await http_client.send(request, stream=True)
+
+    if upstream.status_code == 404:
+        await upstream.aclose()
+        raise HTTPException(status_code=404, detail="Remote file not found")
+
+    if upstream.status_code >= 400:
+        await upstream.aclose()
+        raise HTTPException(status_code=502, detail="Upstream file service error")
+
+    content_type = upstream.headers.get("Content-Type", "application/octet-stream")
+    content_disposition = upstream.headers.get("Content-Disposition")
+
+    headers = {
+        # Disable downstream caching of the proxied stream.
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+        "Pragma": "no-cache",
+        "Expires": "0",
+    }
+    if content_disposition:
+        headers["Content-Disposition"] = content_disposition
+
+    return StreamingResponse(
+        iter_upstream_chunks(upstream),
+        media_type=content_type,
+        headers=headers,
+    )
+```
+
+In that flow, `httpx` returns the upstream response as soon as the response headers are available, not after the whole body has been downloaded. FastAPI does not cache the returned stream and does not materialize the full upstream body into one local `bytes` object. It forwards the upstream chunks as they arrive and closes the upstream HTTP response when the downstream response ends.
+
 ### Multipart form-data uploads
 
 Browser file uploads commonly use `multipart/form-data`, where one request contains both text fields and file parts. FastAPI maps those parts to `Form(...)` and `UploadFile`.
