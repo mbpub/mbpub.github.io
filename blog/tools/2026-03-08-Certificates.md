@@ -1347,6 +1347,48 @@ curl --cacert demo-ca.crt \
   -H "Host: app.example.com"
 ```
 
+### TCP TLS passthrough with SNI
+
+Nginx can also work below HTTP at the TCP layer with the `stream` module. In that mode, Nginx can inspect the TLS ClientHello, read the SNI host name, and route the TCP connection to different upstream servers without terminating TLS itself.
+
+Example:
+
+```nginx
+stream {
+    map $ssl_preread_server_name $backend {
+        api.example.com   api_backend;
+        app.example.com   app_backend;
+        default           default_backend;
+    }
+
+    upstream api_backend {
+        server 10.0.0.11:443;
+    }
+
+    upstream app_backend {
+        server 10.0.0.12:443;
+    }
+
+    upstream default_backend {
+        server 10.0.0.13:443;
+    }
+
+    server {
+        listen 443;
+        proxy_pass $backend;
+        ssl_preread on;
+    }
+}
+```
+
+In that configuration:
+
+- the traffic is proxied as raw TCP
+- Nginx reads the SNI host name from the TLS handshake
+- the backend server, not Nginx, presents the certificate and completes the TLS session
+
+This is TLS passthrough traffic for TCP with SNI-based routing. It is Layer 4 proxying, not normal HTTP reverse proxying, because Nginx does not decrypt the HTTPS request and cannot inspect HTTP headers, paths, or methods in that mode.
+
 ### DNS SRV records for host and port
 
 Standard DNS `A` and `AAAA` records map a name to an IP address only. They do not publish a TCP or UDP port.
