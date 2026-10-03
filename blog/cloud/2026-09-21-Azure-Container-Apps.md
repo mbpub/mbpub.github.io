@@ -40,6 +40,33 @@ The relation is:
 
 That means the environment is the shared platform layer, while each app still has its own image, revision history, scaling settings, secrets, identity, and ingress rules.
 
+```mermaid
+flowchart TD
+    Env[managed environment: aca-env-demo] --> Frontend[container app: frontend-app]
+    Env --> Backend[container app: backend-app]
+
+    Frontend --> FrontendRev[revision: frontend-app rev 1]
+    Backend --> BackendRev[revision: backend-app rev 7]
+
+    FrontendRev --> FrontendReplica1[replica]
+    FrontendRev --> FrontendReplica2[replica]
+    BackendRev --> BackendReplica[replica]
+
+    FrontendReplica1 --> FrontendMain[container: frontend]
+    BackendReplica --> InitContainer[init container: db migration or setup]
+    BackendReplica --> BackendMain[container: backend]
+    BackendReplica --> Sidecar[sidecar container: proxy or helper]
+```
+
+Read the diagram as containment and execution scope:
+
+- the **environment** is the shared hosting boundary
+- each **app** has its own revision history
+- each **revision** can have one or more replicas
+- each **replica** runs the containers defined for that app template
+
+If an app uses more than one container, those containers run together inside each replica of that app. If the app defines an init container, it runs as part of that app startup sequence rather than as a separate app.
+
 Read the scaling model as:
 
 1. deploy a container app
@@ -70,6 +97,28 @@ Apps in the same environment do **not** automatically share:
 - replica count
 - ingress exposure
 
+```mermaid
+flowchart TD
+    Env[managed environment: aca-env-demo]
+
+    Env --> SharedVnet[shared VNet attachment]
+    Env --> SharedLogs[shared Log Analytics destination]
+    Env --> SharedBoundary[shared internal service boundary]
+
+    Env --> Frontend[container app: frontend-app]
+    Env --> Backend[container app: backend-app]
+
+    Frontend --> FrontendIngress[its own ingress settings]
+    Frontend --> FrontendIdentity[its own identity]
+    Frontend --> FrontendSecrets[its own secrets]
+    Frontend --> FrontendRevisions[its own revisions and scale]
+
+    Backend --> BackendIngress[its own ingress settings]
+    Backend --> BackendIdentity[its own identity]
+    Backend --> BackendSecrets[its own secrets]
+    Backend --> BackendRevisions[its own revisions and scale]
+```
+
 This is why `frontend-app` and `backend-app` can live in the same environment and VNet boundary, while still keeping separate ingress, separate scaling, and separate configuration.
 
 ### Request flow in one view
@@ -80,6 +129,16 @@ For the frontend/backend example:
 2. the frontend calls the backend through the backend app's internal ingress address
 3. the backend uses managed identity and private networking for Key Vault, Storage, and PostgreSQL
 4. workers process background tasks without public ingress
+
+```mermaid
+flowchart LR
+    Browser[browser] --> Frontend[frontend-app external ingress]
+    Frontend --> Backend[backend-app internal ingress]
+    Backend --> KeyVault[Key Vault]
+    Backend --> Storage[Azure Storage]
+    Backend --> Postgres[PostgreSQL]
+    Worker[worker-app no public ingress] --> Backend
+```
 
 The public boundary is the frontend ingress. Database and secret access stay behind the backend and worker boundaries.
 
@@ -99,16 +158,6 @@ In [Azure Container Apps environments](https://learn.microsoft.com/azure/contain
 
 When the environment is VNet-integrated, that VNet attachment is shared by all apps in that environment. The apps do not each attach to the VNet separately. Instead, the environment is the network anchor, and the apps inherit that shared network reachability through the environment.
 
-### One service per app as the default
-
-The normal starting point is:
-
-- one HTTP entry service per container app
-- one background worker per container app
-- one sidecar only when it must stay in the same replica as the main container
-
-That default keeps scaling, identity, and revision behavior easier to reason about.
-
 ### Reading a Container App YAML definition
 
 The YAML snippets in this post are usually **Container Apps resource fragments**, not standalone files. Read them as the `properties`, `configuration`, or `template` parts of a Container App definition. The official YAML shape is documented in Microsoft Learn for [Container Apps resource definitions](https://learn.microsoft.com/azure/container-apps/azure-resource-manager-api-spec).
@@ -122,7 +171,17 @@ In practice, one complete Container App YAML definition usually contains:
 
 One such YAML file defines **one Container App resource**. It can contain several **containers** inside `template.containers`, but it does not usually define several different Container Apps at once. If the deployment has `frontend-app`, `backend-app`, and `worker-app`, that normally means three app definitions, whether those are stored as three YAML files or generated from a larger infrastructure template.
 
-For readers coming from Kubernetes, the inner workload shape looks familiar in the places where containers are described: image, environment variables, probes, resources, and volume mounts are still attached to container entries. The main difference is where the variability points sit. In Kubernetes, those concerns are usually spread across several resource types such as `Deployment`, `Service`, `Ingress`, `Secret`, and sometimes `HorizontalPodAutoscaler`. In Container Apps, more of that app-level behavior is gathered into one resource definition under `configuration` and `template`, while the shared environment, private networking, and some storage registration stay outside the app definition.
+* The inner workload shape looks familiar to **Kubernetes** in the places where containers are described: image, environment variables, probes, resources, and volume mounts are still attached to container entries. The main difference is where the variability points sit. In Kubernetes, those concerns are usually spread across several resource types such as `Deployment`, `Service`, `Ingress`, `Secret`, and sometimes `HorizontalPodAutoscaler`. In Container Apps, more of that app-level behavior is gathered into one resource definition under `configuration` and `template`, while the shared environment, private networking, and some storage registration stay outside the app definition.
+
+### One service per app as the default
+
+The normal starting point is:
+
+- one HTTP entry service per container app
+- one background worker per container app
+- one sidecar only when it must stay in the same replica as the main container
+
+That default keeps scaling, identity, and revision behavior easier to reason about.
 
 ### One app with more than one container
 
@@ -190,6 +249,34 @@ The frontend stays public while the backend stays reachable only inside the envi
 ## Platform integration
 
 This section covers the Azure services that usually sit around the apps themselves: image registry access, secret storage, private networking to platform services, shared file storage, and database connectivity.
+
+```mermaid
+flowchart LR
+    ACR[Azure Container Registry]
+    Env[Container Apps environment]
+    Frontend[frontend-app]
+    Backend[backend-app]
+    Worker[worker-app]
+    KV[Key Vault]
+    Storage[Azure Storage]
+    PG[PostgreSQL]
+    Logs[Log Analytics]
+
+    ACR --> Frontend
+    ACR --> Backend
+    ACR --> Worker
+
+    Env --> Frontend
+    Env --> Backend
+    Env --> Worker
+    Env --> Logs
+
+    Backend --> KV
+    Backend --> Storage
+    Backend --> PG
+    Worker --> Storage
+    Worker --> PG
+```
 
 ### Images in Azure Container Registry
 
