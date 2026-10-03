@@ -31,31 +31,25 @@ gshow() {
 }
 ```
 
-### `EDITOR=vim`
+Where:
 
-`gopass edit` opens entries in [`vim`](https://www.vim.org/).
+* `gopass edit` opens entries in [`vim`](https://www.vim.org/), via `EDITOR=vim`.
 
-### `GPG_TTY=$(tty)`
+* `GPG_TTY=$(tty)` binds [GPG](https://gnupg.org/documentation/) to the current terminal. In [Git Bash](https://gitforwindows.org/) this is important because GPG needs to know which terminal session should receive the prompt.
 
-This binds [GPG](https://gnupg.org/documentation/) to the current terminal. In [Git Bash](https://gitforwindows.org/) this is important because GPG needs to know which terminal session should receive the prompt.
+* `gpg-unlock` helper triggers a small signing operation:
 
-### `gpg-unlock`
+    ```bash
+    echo test | gpg --clearsign >/dev/null 2>&1
+    ```
 
-This helper triggers a small signing operation:
+    If the key is locked, GPG asks for the passphrase. After that, cached credentials can be reused by later `gopass` commands.
 
-```bash
-echo test | gpg --clearsign >/dev/null 2>&1
-```
+* `gshow` helper unlocks GPG first and then runs `gopass show`:
 
-If the key is locked, GPG asks for the passphrase. After that, cached credentials can be reused by later `gopass` commands.
-
-### `gshow`
-
-This helper unlocks GPG first and then runs `gopass show`:
-
-```bash
-gshow path/to/secret
-```
+    ```bash
+    gshow path/to/secret
+    ```
 
 Reading a secret does not require a separate manual unlock step.
 
@@ -187,5 +181,5 @@ A short working flow looks like this:
 - [`gopass`](https://www.gopass.pw/) depends on a working [GPG](https://gnupg.org/documentation/) setup, so most failures are really GPG prompt or agent issues.
 - `GPG_TTY=$(tty)` matters in Git Bash sessions.
 - Loopback mode is a practical shell-based path for Git Bash sessions on Windows.
-- Gpg4win can still be installed on the machine, but it is not part of the active flow here.
+- [Gpg4win](https://www.gpg4win.org/) can still be installed on the machine, but it is not part of the active flow here.
 

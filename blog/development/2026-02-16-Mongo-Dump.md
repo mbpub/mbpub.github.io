@@ -28,6 +28,8 @@ The data path below focuses only on the binary BSON dump and restore flow.
 
 ## Dump
 
+Dumping MongoDB data fast.
+
 ### Dump endpoint
 
 The controller accepts a request with a study or tenant identifier, a collection name, and an optional filter object. The response body is streamed as `application/octet-stream`.
@@ -218,6 +220,8 @@ $$
 Each BSON document begins with a 32-bit little-endian length field, as defined by the [BSON specification](https://bsonspec.org/spec.html). That header makes the stream self-delimiting. The restore side can read 4 bytes, determine the document length, then read exactly the remaining bytes for that document.
 
 ## Restore
+
+Restoring MongoDB data fast with minimal memory.
 
 ### Restore endpoint
 

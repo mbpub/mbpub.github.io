@@ -25,6 +25,8 @@ code/
 
 ## Application bootstrap
 
+Vue.Js without Node.js.
+
 ### Loading Vue modules in `index.html`
 
 The application shell can load Vue and related libraries from local files or fixed URLs by using an [import map](https://developer.mozilla.org/docs/Web/HTML/Element/script/type/importmap). The page then starts the application by loading one module entry point.
@@ -148,6 +150,8 @@ export default new Utils()
 The `Date.now()` query string forces a fresh template fetch during development. Without that, the browser may reuse an older cached HTML fragment.
 
 ## Routing and state
+
+This section explains how client-side routing works with authentication. 
 
 ### Routing with lazy-loaded page modules
 
@@ -321,6 +325,8 @@ This arrangement supports two separate goals:
 In the referenced code, messages such as `new_tab`, `session_data`, and `logout` are used to copy session state into a newly opened tab and to clear state consistently when a logout happens.
 
 ## Pages and API access
+
+Modeling pages in Vue.Js.
 
 ### Loading page templates from separate HTML files
 
@@ -540,9 +546,7 @@ class Cache {
 
 This cache is intentionally small and local to the browser tab. It reduces repeated reads for stable endpoints without introducing service workers or a larger client-side data layer.
 
-## Summary of the pattern
-
-### Pattern summary
+## Summary
 
 A browser-only Vue SPA can stay modular without a Node.js toolchain when it uses:
 

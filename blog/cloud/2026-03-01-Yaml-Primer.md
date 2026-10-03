@@ -427,7 +427,7 @@ features:
 ```
 
 ### Common rules
-- use 2 spaces for indentation
+- use `2` spaces for indentation
 - never use tabs
 - quote values with `:`, `#`, or ambiguous words like `on`, `yes`, `no`
 - use `|` for scripts/certs
