@@ -89,6 +89,8 @@ Typical cases:
 
 Example with a Node.js Express container and a sidecar:
 
+The YAML snippets in this post are usually **Container Apps resource fragments**, not standalone files. Read them as the `properties`, `configuration`, or `template` parts of a Container App definition. They show shape and field placement first, then the later deployment section shows one complete file that can be passed to Azure CLI.
+
 ```yaml
 properties:
   managedEnvironmentId: /subscriptions/.../resourceGroups/rg-app/providers/Microsoft.App/managedEnvironments/aca-env
@@ -152,10 +154,57 @@ Example registry section:
 configuration:
   registries:
     - server: myacr.azurecr.io
-      identity: system
+      identity: /subscriptions/.../resourceGroups/rg-app/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uami-aca-demo
 ```
 
 The container app identity then needs the `AcrPull` role on the registry.
+
+For a self-contained deployment, create the user-assigned identity first, grant it the required roles, and then attach that identity to each app. In the example below, the same `uami-aca-demo` identity is used for both ACR pulls and Key Vault secret resolution.
+
+Example role assignment flow for the same shared identity used later by `frontend-app` and `backend-app`:
+
+```bash
+az identity create \
+  --name uami-aca-demo \
+  --resource-group rg-aca-demo \
+  --location westeurope
+
+APP_IDENTITY_ID=$(az identity show \
+  --name uami-aca-demo \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+APP_IDENTITY_PRINCIPAL_ID=$(az identity show \
+  --name uami-aca-demo \
+  --resource-group rg-aca-demo \
+  --query principalId \
+  --output tsv)
+
+ACR_ID=$(az acr show \
+  --name myacrdemo123 \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+KEY_VAULT_ID=$(az keyvault show \
+  --name my-kv \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+az role assignment create \
+  --assignee-object-id "$APP_IDENTITY_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role AcrPull \
+  --scope "$ACR_ID"
+
+az role assignment create \
+  --assignee-object-id "$APP_IDENTITY_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role "Key Vault Secrets User" \
+  --scope "$KEY_VAULT_ID"
+```
 
 ## Application examples
 
@@ -207,6 +256,50 @@ For a frontend/backend split:
 - keep database and private endpoints in private subnets
 - use private DNS for private platform endpoints when needed
 
+For this example, the VNet layout is:
+
+- `vnet-aca-demo`: shared virtual network for the application platform
+- `snet-aca-infra`: subnet delegated to the Container Apps environment infrastructure
+- `snet-private-endpoints`: subnet for private endpoints such as Key Vault and Storage
+- `snet-postgres`: delegated subnet for PostgreSQL private access
+
+The separation matters because the Container Apps environment and private endpoints are different networking objects. The environment needs its own infrastructure subnet, while private endpoints for Key Vault, Blob, or Files are placed in a private-endpoints subnet in the same VNet.
+
+The first VNet example creates only the subnets needed to explain the environment and private endpoint split. The later end-to-end deployment example adds `snet-postgres` to the same VNet when the PostgreSQL server is introduced.
+
+Example VNet setup:
+
+```bash
+az network vnet create \
+  --resource-group rg-aca-demo \
+  --name vnet-aca-demo \
+  --location westeurope \
+  --address-prefixes 10.20.0.0/16 \
+  --subnet-name snet-aca-infra \
+  --subnet-prefixes 10.20.0.0/23
+
+az network vnet subnet create \
+  --resource-group rg-aca-demo \
+  --vnet-name vnet-aca-demo \
+  --name snet-private-endpoints \
+  --address-prefixes 10.20.2.0/24
+
+az network vnet subnet update \
+  --resource-group rg-aca-demo \
+  --vnet-name vnet-aca-demo \
+  --name snet-private-endpoints \
+  --disable-private-endpoint-network-policies true
+
+ACA_INFRA_SUBNET_ID=$(az network vnet subnet show \
+  --resource-group rg-aca-demo \
+  --vnet-name vnet-aca-demo \
+  --name snet-aca-infra \
+  --query id \
+  --output tsv)
+```
+
+The Container Apps environment can then be created on `snet-aca-infra`, while later private endpoint examples use `snet-private-endpoints` and PostgreSQL private access uses `snet-postgres`.
+
 Example ingress settings:
 
 ```yaml
@@ -242,7 +335,64 @@ Typical DNS records:
 - `TXT` record for domain validation
 - apex-domain handling through supported DNS patterns or a fronting service when needed
 
-If multiple public apps share one entry point, place [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/front-door-overview) or [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) in front and route by host or path.
+For an uploaded certificate on the public `frontend-app`, a practical flow is:
+
+1. read the default Container Apps hostname for `frontend-app`
+2. create the public DNS records for `app.example.com`
+3. upload the certificate into `aca-env-demo`
+4. bind the hostname and certificate to `frontend-app`
+
+Example Azure CLI flow with a `.pfx` certificate:
+
+```bash
+FRONTEND_FQDN=$(az containerapp show \
+  --name frontend-app \
+  --resource-group rg-aca-demo \
+  --query properties.configuration.ingress.fqdn \
+  --output tsv)
+
+az network dns record-set cname set-record \
+  --resource-group rg-dns-demo \
+  --zone-name example.com \
+  --record-set-name app \
+  --cname "$FRONTEND_FQDN"
+
+az network dns record-set txt add-record \
+  --resource-group rg-dns-demo \
+  --zone-name example.com \
+  --record-set-name asuid.app \
+  --value "<domain-validation-id>"
+
+az containerapp env certificate upload \
+  --resource-group rg-aca-demo \
+  --name aca-env-demo \
+  --certificate-file .\certs\app-example-com.pfx \
+  --certificate-password "<pfx-password>"
+
+az containerapp hostname bind \
+  --resource-group rg-aca-demo \
+  --name frontend-app \
+  --hostname app.example.com \
+  --environment aca-env-demo \
+  --certificate app-example-com
+```
+
+In this flow, the uploaded certificate lives on the Container Apps environment and the hostname binding lives on the app. The DNS records point the public name at the app ingress, while the certificate provides the TLS material used for that hostname.
+
+If multiple public apps share one entry point, place [Azure Front Door](https://learn.microsoft.com/azure/frontdoor/front-door-overview) or [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) in front and let that edge layer decide which Container App receives the request.
+
+Typical patterns:
+
+- **host-based routing**: `app.example.com` goes to `frontend-app`, while `api.example.com` goes to another public app
+- **path-based routing**: `example.com/` goes to `frontend-app`, while `example.com/api/*` goes to a public API app
+
+That pattern is useful when:
+
+- several public apps should appear under one domain family
+- TLS certificates and WAF policy should be managed at one shared edge
+- the Container Apps stay as independent backends while the edge service owns the public routing table
+
+In that topology, Front Door or Application Gateway becomes the public entry point. Each public Container App stays a backend target, and direct app hostnames can be left as platform hostnames or used only for validation and operations.
 
 ### Access to Key Vault
 
@@ -250,18 +400,49 @@ Use a [managed identity](https://learn.microsoft.com/azure/container-apps/manage
 
 Typical pattern:
 
-- enable system-assigned or user-assigned identity
+- precreate a user-assigned identity or enable a system-assigned identity
 - grant `Key Vault Secrets User` or equivalent data-plane access
 - reference secrets from Key Vault or fetch them in application code
+
+The usual setup flow is:
+
+1. create or choose the managed identity
+2. grant that identity access to the vault
+3. store the secret in Key Vault
+4. reference the secret from the container app configuration
+
+The same shared user-assigned identity can be used for both ACR pulls and Key Vault references when both apps need the same access boundary.
+
+Example with the `uami-aca-demo` identity:
+
+```bash
+APP_IDENTITY_ID=$(az identity show \
+  --name uami-aca-demo \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+az keyvault secret set \
+  --vault-name my-kv \
+  --name postgres-admin-password \
+  --value "<postgres-admin-password>"
+
+az containerapp secret set \
+  --name backend-app \
+  --resource-group rg-aca-demo \
+  --secrets postgres-admin-password="keyvaultref:https://my-kv.vault.azure.net/secrets/postgres-admin-password,identityref:${APP_IDENTITY_ID}"
+```
+
+With this pattern, the secret value stays in Key Vault. The container app stores a reference to the secret URI plus the user-assigned identity resource ID to use when resolving it.
 
 Example secret reference:
 
 ```yaml
 configuration:
   secrets:
-    - name: db-password
-      keyVaultUrl: https://my-kv.vault.azure.net/secrets/db-password
-      identity: system
+    - name: postgres-admin-password
+      keyVaultUrl: https://my-kv.vault.azure.net/secrets/postgres-admin-password
+      identity: /subscriptions/.../resourceGroups/rg-app/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uami-aca-demo
 ```
 
 ### Access to Azure Storage
@@ -278,6 +459,80 @@ When storage must stay private:
 - link the required [private DNS zone](https://learn.microsoft.com/azure/private-link/private-endpoint-dns)
 - place the Container Apps environment in a VNet that can resolve and reach that endpoint
 
+The same private endpoint model also applies to Key Vault. The Container Apps environment stays in a VNet, the target service gets a private endpoint in that network, and a private DNS zone resolves the public service hostname to the private IP.
+
+Example setup for Key Vault and Blob Storage private access:
+
+```bash
+az network private-dns zone create \
+  --resource-group rg-aca-demo \
+  --name privatelink.vaultcore.azure.net
+
+az network private-dns zone create \
+  --resource-group rg-aca-demo \
+  --name privatelink.blob.core.windows.net
+
+az network private-dns link vnet create \
+  --resource-group rg-aca-demo \
+  --zone-name privatelink.vaultcore.azure.net \
+  --name link-kv \
+  --virtual-network vnet-aca-demo \
+  --registration-enabled false
+
+az network private-dns link vnet create \
+  --resource-group rg-aca-demo \
+  --zone-name privatelink.blob.core.windows.net \
+  --name link-blob \
+  --virtual-network vnet-aca-demo \
+  --registration-enabled false
+
+KEY_VAULT_ID=$(az keyvault show \
+  --name my-kv \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+STORAGE_ID=$(az storage account show \
+  --name stacademo123 \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+az network private-endpoint create \
+  --resource-group rg-aca-demo \
+  --name pe-kv \
+  --vnet-name vnet-aca-demo \
+  --subnet snet-private-endpoints \
+  --private-connection-resource-id "$KEY_VAULT_ID" \
+  --group-id vault \
+  --connection-name pe-kv-conn
+
+az network private-endpoint dns-zone-group create \
+  --resource-group rg-aca-demo \
+  --endpoint-name pe-kv \
+  --name kv-zone-group \
+  --private-dns-zone privatelink.vaultcore.azure.net \
+  --zone-name kv
+
+az network private-endpoint create \
+  --resource-group rg-aca-demo \
+  --name pe-blob \
+  --vnet-name vnet-aca-demo \
+  --subnet snet-private-endpoints \
+  --private-connection-resource-id "$STORAGE_ID" \
+  --group-id blob \
+  --connection-name pe-blob-conn
+
+az network private-endpoint dns-zone-group create \
+  --resource-group rg-aca-demo \
+  --endpoint-name pe-blob \
+  --name blob-zone-group \
+  --private-dns-zone privatelink.blob.core.windows.net \
+  --zone-name blob
+```
+
+For Azure Files mounts, the storage private endpoint group changes from `blob` to `file`, and the private DNS zone changes from `privatelink.blob.core.windows.net` to `privatelink.file.core.windows.net`.
+
 ### Mount Azure Files in the backend app
 
 For shared files, use [Azure Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction) and mount the share into the backend container. In Container Apps, the storage is defined on the managed environment and then mounted by the app template.
@@ -287,6 +542,68 @@ Typical cases:
 - uploaded documents shared across replicas
 - generated reports written by the backend and read later
 - import or export folders processed by workers
+
+The Azure Files flow is different from Blob SDK access. The share is registered on the Container Apps environment with a storage account key, and the app template mounts that registered storage by name.
+
+Example setup using the same storage account and VNet objects from the earlier storage section:
+
+```bash
+az storage share-rm create \
+  --storage-account stacademo123 \
+  --resource-group rg-aca-demo \
+  --name backendfiles \
+  --quota 100
+
+az network private-dns zone create \
+  --resource-group rg-aca-demo \
+  --name privatelink.file.core.windows.net
+
+az network private-dns link vnet create \
+  --resource-group rg-aca-demo \
+  --zone-name privatelink.file.core.windows.net \
+  --name link-files \
+  --virtual-network vnet-aca-demo \
+  --registration-enabled false
+
+STORAGE_ID=$(az storage account show \
+  --name stacademo123 \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+STORAGE_KEY=$(az storage account keys list \
+  --account-name stacademo123 \
+  --resource-group rg-aca-demo \
+  --query "[0].value" \
+  --output tsv)
+
+az network private-endpoint create \
+  --resource-group rg-aca-demo \
+  --name pe-files \
+  --vnet-name vnet-aca-demo \
+  --subnet snet-private-endpoints \
+  --private-connection-resource-id "$STORAGE_ID" \
+  --group-id file \
+  --connection-name pe-files-conn
+
+az network private-endpoint dns-zone-group create \
+  --resource-group rg-aca-demo \
+  --endpoint-name pe-files \
+  --name files-zone-group \
+  --private-dns-zone privatelink.file.core.windows.net \
+  --zone-name files
+
+az containerapp env storage set \
+  --resource-group rg-aca-demo \
+  --name aca-env-demo \
+  --storage-name backendfiles \
+  --azure-file-account-name stacademo123 \
+  --azure-file-account-key "$STORAGE_KEY" \
+  --azure-file-share-name backendfiles \
+  --access-mode ReadWrite
+```
+
+After the environment storage is registered, `backend-app` can mount `backendfiles` in its template.
 
 Example mount target inside the backend container:
 
@@ -334,6 +651,61 @@ flowchart LR
 
 The frontend does not need direct database access. Only the backend identity and network path need access to PostgreSQL.
 
+In this model, PostgreSQL Flexible Server uses a delegated subnet rather than a private endpoint. The server name still looks like a normal PostgreSQL Flexible Server hostname, but the linked private DNS zone resolves it to a private address inside `vnet-aca-demo`.
+
+Example setup using the same `vnet-aca-demo` network and `backend-app` service shape:
+
+```bash
+az network vnet subnet create \
+  --resource-group rg-aca-demo \
+  --vnet-name vnet-aca-demo \
+  --name snet-postgres \
+  --address-prefixes 10.20.3.0/24 \
+  --delegations Microsoft.DBforPostgreSQL/flexibleServers
+
+az network private-dns zone create \
+  --resource-group rg-aca-demo \
+  --name aca-demo.postgres.database.azure.com
+
+az network private-dns link vnet create \
+  --resource-group rg-aca-demo \
+  --zone-name aca-demo.postgres.database.azure.com \
+  --name link-postgres \
+  --virtual-network vnet-aca-demo \
+  --registration-enabled false
+
+az postgres flexible-server create \
+  --resource-group rg-aca-demo \
+  --name pg-aca-demo \
+  --location westeurope \
+  --vnet vnet-aca-demo \
+  --subnet snet-postgres \
+  --private-dns-zone aca-demo.postgres.database.azure.com \
+  --tier Burstable \
+  --sku-name Standard_B1ms \
+  --storage-size 32 \
+  --version 16 \
+  --admin-user acaadmin \
+  --admin-password "<postgres-admin-password>"
+
+az postgres flexible-server db create \
+  --resource-group rg-aca-demo \
+  --server-name pg-aca-demo \
+  --database-name appdb
+
+az keyvault secret set \
+  --vault-name my-kv \
+  --name postgres-admin-password \
+  --value "<postgres-admin-password>"
+```
+
+The backend app can then read:
+
+- host: `pg-aca-demo.postgres.database.azure.com`
+- database: `appdb`
+- user: `acaadmin`
+- password: Key Vault reference such as `postgres-admin-password` or another secret source
+
 ## Runtime and operations
 
 ### Internal service discovery
@@ -349,6 +721,16 @@ env:
 ```
 
 The exact internal hostname depends on the environment and app name. Keep it in configuration or deployment outputs rather than hardcoding it in code.
+
+After `backend-app` is deployed, the internal FQDN can be read with Azure CLI and passed into `frontend-app`:
+
+```bash
+BACKEND_FQDN=$(az containerapp show \
+  --name backend-app \
+  --resource-group rg-aca-demo \
+  --query properties.configuration.ingress.fqdn \
+  --output tsv)
+```
 
 ### Revisions and deployment flow
 
@@ -400,90 +782,557 @@ For workers:
 
 ## Deployment examples
 
+Before running the deployment example, sign in with `az login`, select the target subscription if needed, install the Container Apps extension, and register the required resource providers.
+
+```bash
+az extension add --name containerapp --upgrade
+az provider register --namespace Microsoft.App
+az provider register --namespace Microsoft.OperationalInsights
+az provider register --namespace Microsoft.ContainerRegistry
+az provider register --namespace Microsoft.KeyVault
+az provider register --namespace Microsoft.Storage
+az provider register --namespace Microsoft.DBforPostgreSQL
+```
+
 ### Azure CLI deployment example
 
 A minimal [Azure CLI](https://learn.microsoft.com/cli/azure/what-is-azure-cli) flow for the frontend/backend split is:
+
+The command order follows the dependency chain:
+
+1. create the shared platform resources, network, and shared user-assigned identity
+2. grant that identity ACR and Key Vault access
+3. create private DNS zones, private endpoints, and PostgreSQL
+4. deploy `backend-app` first with the shared identity so its internal FQDN can be read
+5. deploy `frontend-app` with the same identity and `BACKEND_BASE_URL`
 
 ```bash
 az group create -n rg-aca-demo -l westeurope
 az acr create -n myacrdemo123 -g rg-aca-demo --sku Basic
 az monitor log-analytics workspace create -g rg-aca-demo -n log-aca-demo
+az keyvault create \
+  --name my-kv \
+  --resource-group rg-aca-demo \
+  --location westeurope \
+  --enable-rbac-authorization true
+az identity create \
+  --name uami-aca-demo \
+  --resource-group rg-aca-demo \
+  --location westeurope
+
+WORKSPACE_ID=$(az monitor log-analytics workspace show \
+  -g rg-aca-demo \
+  -n log-aca-demo \
+  --query customerId \
+  --output tsv)
+WORKSPACE_KEY=$(az monitor log-analytics workspace get-shared-keys \
+  -g rg-aca-demo \
+  -n log-aca-demo \
+  --query primarySharedKey \
+  --output tsv)
+APP_IDENTITY_ID=$(az identity show \
+  --name uami-aca-demo \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+APP_IDENTITY_PRINCIPAL_ID=$(az identity show \
+  --name uami-aca-demo \
+  --resource-group rg-aca-demo \
+  --query principalId \
+  --output tsv)
+ACR_ID=$(az acr show \
+  --name myacrdemo123 \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+KEY_VAULT_ID=$(az keyvault show \
+  --name my-kv \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+az role assignment create \
+  --assignee-object-id "$APP_IDENTITY_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role AcrPull \
+  --scope "$ACR_ID"
+
+az role assignment create \
+  --assignee-object-id "$APP_IDENTITY_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role "Key Vault Secrets User" \
+  --scope "$KEY_VAULT_ID"
+
+az network vnet create \
+  -g rg-aca-demo \
+  -n vnet-aca-demo \
+  -l westeurope \
+  --address-prefixes 10.20.0.0/16 \
+  --subnet-name snet-aca-infra \
+  --subnet-prefixes 10.20.0.0/23
+az network vnet subnet create \
+  -g rg-aca-demo \
+  --vnet-name vnet-aca-demo \
+  -n snet-private-endpoints \
+  --address-prefixes 10.20.2.0/24
+az network vnet subnet create \
+  -g rg-aca-demo \
+  --vnet-name vnet-aca-demo \
+  -n snet-postgres \
+  --address-prefixes 10.20.3.0/24 \
+  --delegations Microsoft.DBforPostgreSQL/flexibleServers
+az network vnet subnet update \
+  -g rg-aca-demo \
+  --vnet-name vnet-aca-demo \
+  -n snet-private-endpoints \
+  --disable-private-endpoint-network-policies true
+ACA_INFRA_SUBNET_ID=$(az network vnet subnet show \
+  -g rg-aca-demo \
+  --vnet-name vnet-aca-demo \
+  -n snet-aca-infra \
+  --query id \
+  --output tsv)
 az containerapp env create \
   -g rg-aca-demo \
   -n aca-env-demo \
   -l westeurope \
-  --logs-workspace-id <workspace-id> \
-  --logs-workspace-key <workspace-key>
-
-az containerapp create \
-  -g rg-aca-demo \
-  -n frontend-app \
-  --environment aca-env-demo \
-  --image myacrdemo123.azurecr.io/node-frontend:2026-09-21 \
-  --target-port 8080 \
-  --ingress external \
-  --registry-server myacrdemo123.azurecr.io \
-  --min-replicas 2 \
-  --max-replicas 5 \
-  --env-vars BACKEND_BASE_URL=https://<backend-internal-fqdn>
+  --logs-workspace-id "$WORKSPACE_ID" \
+  --logs-workspace-key "$WORKSPACE_KEY" \
+  --infrastructure-subnet-resource-id "$ACA_INFRA_SUBNET_ID"
 
 az storage account create -n stacademo123 -g rg-aca-demo -l westeurope --sku Standard_LRS
+STORAGE_KEY=$(az storage account keys list \
+  --account-name stacademo123 \
+  --resource-group rg-aca-demo \
+  --query "[0].value" \
+  --output tsv)
 az storage share-rm create --storage-account stacademo123 -g rg-aca-demo -n backendfiles --quota 100
 az containerapp env storage set \
   -g rg-aca-demo \
   -n aca-env-demo \
   --storage-name backendfiles \
   --azure-file-account-name stacademo123 \
-  --azure-file-account-key <storage-key> \
+  --azure-file-account-key "$STORAGE_KEY" \
   --azure-file-share-name backendfiles \
   --access-mode ReadWrite
+
+az keyvault secret set \
+  --vault-name my-kv \
+  --name postgres-admin-password \
+  --value "<postgres-admin-password>"
+
+az network private-dns zone create \
+  --resource-group rg-aca-demo \
+  --name privatelink.vaultcore.azure.net
+
+az network private-dns zone create \
+  --resource-group rg-aca-demo \
+  --name privatelink.blob.core.windows.net
+
+az network private-dns zone create \
+  --resource-group rg-aca-demo \
+  --name privatelink.file.core.windows.net
+
+az network private-dns link vnet create \
+  --resource-group rg-aca-demo \
+  --zone-name privatelink.vaultcore.azure.net \
+  --name link-kv \
+  --virtual-network vnet-aca-demo \
+  --registration-enabled false
+
+az network private-dns link vnet create \
+  --resource-group rg-aca-demo \
+  --zone-name privatelink.blob.core.windows.net \
+  --name link-blob \
+  --virtual-network vnet-aca-demo \
+  --registration-enabled false
+
+az network private-dns link vnet create \
+  --resource-group rg-aca-demo \
+  --zone-name privatelink.file.core.windows.net \
+  --name link-files \
+  --virtual-network vnet-aca-demo \
+  --registration-enabled false
+
+STORAGE_ID=$(az storage account show \
+  --name stacademo123 \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
+
+az network private-endpoint create \
+  --resource-group rg-aca-demo \
+  --name pe-kv \
+  --vnet-name vnet-aca-demo \
+  --subnet snet-private-endpoints \
+  --private-connection-resource-id "$KEY_VAULT_ID" \
+  --group-id vault \
+  --connection-name pe-kv-conn
+
+az network private-endpoint dns-zone-group create \
+  --resource-group rg-aca-demo \
+  --endpoint-name pe-kv \
+  --name kv-zone-group \
+  --private-dns-zone privatelink.vaultcore.azure.net \
+  --zone-name kv
+
+az network private-endpoint create \
+  --resource-group rg-aca-demo \
+  --name pe-blob \
+  --vnet-name vnet-aca-demo \
+  --subnet snet-private-endpoints \
+  --private-connection-resource-id "$STORAGE_ID" \
+  --group-id blob \
+  --connection-name pe-blob-conn
+
+az network private-endpoint dns-zone-group create \
+  --resource-group rg-aca-demo \
+  --endpoint-name pe-blob \
+  --name blob-zone-group \
+  --private-dns-zone privatelink.blob.core.windows.net \
+  --zone-name blob
+
+az network private-endpoint create \
+  --resource-group rg-aca-demo \
+  --name pe-files \
+  --vnet-name vnet-aca-demo \
+  --subnet snet-private-endpoints \
+  --private-connection-resource-id "$STORAGE_ID" \
+  --group-id file \
+  --connection-name pe-files-conn
+
+az network private-endpoint dns-zone-group create \
+  --resource-group rg-aca-demo \
+  --endpoint-name pe-files \
+  --name files-zone-group \
+  --private-dns-zone privatelink.file.core.windows.net \
+  --zone-name files
+
+az network private-dns zone create \
+  --resource-group rg-aca-demo \
+  --name aca-demo.postgres.database.azure.com
+
+az network private-dns link vnet create \
+  --resource-group rg-aca-demo \
+  --zone-name aca-demo.postgres.database.azure.com \
+  --name link-postgres \
+  --virtual-network vnet-aca-demo \
+  --registration-enabled false
+
+az postgres flexible-server create \
+  --resource-group rg-aca-demo \
+  --name pg-aca-demo \
+  --location westeurope \
+  --vnet vnet-aca-demo \
+  --subnet snet-postgres \
+  --private-dns-zone aca-demo.postgres.database.azure.com \
+  --tier Burstable \
+  --sku-name Standard_B1ms \
+  --storage-size 32 \
+  --version 16 \
+  --admin-user acaadmin \
+  --admin-password "<postgres-admin-password>"
+
+az postgres flexible-server db create \
+  --resource-group rg-aca-demo \
+  --server-name pg-aca-demo \
+  --database-name appdb
+
+ACA_ENV_ID=$(az containerapp env show \
+  --name aca-env-demo \
+  --resource-group rg-aca-demo \
+  --query id \
+  --output tsv)
 
 az containerapp create \
   -g rg-aca-demo \
   -n backend-app \
   --environment aca-env-demo \
-  --image myacrdemo123.azurecr.io/python-backend:2026-09-21 \
-  --target-port 8080 \
-  --ingress internal \
-  --registry-server myacrdemo123.azurecr.io \
-  --min-replicas 2 \
-  --max-replicas 10 \
+  --yaml backend-app.yaml
+
+BACKEND_FQDN=$(az containerapp show \
+  --name backend-app \
+  --resource-group rg-aca-demo \
+  --query properties.configuration.ingress.fqdn \
+  --output tsv)
+
+az containerapp create \
+  -g rg-aca-demo \
+  -n frontend-app \
+  --environment aca-env-demo \
+  --yaml frontend-app.yaml
+```
+
+In this deployment shape, the platform resources are created once:
+
+- resource group
+- ACR
+- Log Analytics workspace
+- Key Vault
+- user-assigned identity
+- VNet, subnets, private DNS zones, and private endpoints
+- Container Apps environment
+- storage account, file share, and PostgreSQL server
+
+The container apps are then deployed separately:
+
+- deploy `backend-app` first because `frontend-app` needs its internal FQDN
+- deploy `frontend-app` after `BACKEND_FQDN` is known
+
+That separation keeps each app independently deployable. Later image updates can change `backend-app` or `frontend-app` without recreating the shared platform resources.
+
+One practical way to use the YAML files is to keep template copies such as `backend-app.yaml.template` and `frontend-app.yaml.template`, then replace the placeholders before running `az containerapp create`.
+
+Example PowerShell rendering step:
+
+```powershell
+(Get-Content .\backend-app.yaml.template -Raw).
+  Replace('<aca-env-id>', $ACA_ENV_ID).
+  Replace('<uami-resource-id>', $APP_IDENTITY_ID) |
+  Set-Content .\backend-app.yaml
+```
+
+`backend-app.yaml` is different from the shorter YAML fragments earlier in the post. This one is intended to be saved as a real local file, for example in the current working directory, and then applied with:
+
+```bash
+az containerapp create \
+  --resource-group rg-aca-demo \
+  --name backend-app \
+  --environment aca-env-demo \
   --yaml backend-app.yaml
 ```
 
-The backend YAML can then include the Azure Files volume mount:
+The earlier YAML blocks under ingress, secrets, and mounts show only the relevant nested sections. This file brings those pieces together into one complete Container App definition for the backend service.
+
+`backend-app.yaml` can carry the backend-specific configuration in one place:
+
+The `managedEnvironmentId` and identity resource ID are environment-specific. In the CLI flow above, `ACA_ENV_ID` and `APP_IDENTITY_ID` are read before the app is created. Those values can be pasted into the YAML file or rendered into it as part of the deployment script.
 
 ```yaml
+type: Microsoft.App/containerApps
+location: westeurope
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    <uami-resource-id>: {}
 properties:
+  managedEnvironmentId: <aca-env-id>
+  configuration:
+    ingress:
+      external: false
+      targetPort: 8080
+    registries:
+      - server: myacrdemo123.azurecr.io
+        identity: <uami-resource-id>
+    secrets:
+      - name: postgres-admin-password
+        keyVaultUrl: https://my-kv.vault.azure.net/secrets/postgres-admin-password
+        identity: <uami-resource-id>
   template:
     containers:
       - name: backend
         image: myacrdemo123.azurecr.io/python-backend:2026-09-21
+        env:
+          - name: POSTGRES_HOST
+            value: pg-aca-demo.postgres.database.azure.com
+          - name: POSTGRES_DB
+            value: appdb
+          - name: POSTGRES_USER
+            value: acaadmin
+          - name: POSTGRES_PASSWORD
+            secretRef: postgres-admin-password
         volumeMounts:
           - volumeName: shared-files
             mountPath: /mnt/shared
+        resources:
+          cpu: 0.5
+          memory: 1Gi
     volumes:
       - name: shared-files
         storageType: AzureFile
         storageName: backendfiles
+    scale:
+      minReplicas: 2
+      maxReplicas: 10
 ```
 
-For production, add managed identity, VNet integration, secrets, registry role assignments, and private endpoints before deploying the application images.
+This keeps the same objects used elsewhere in the post:
+
+- `aca-env-demo` for the managed environment
+- `uami-aca-demo` for the shared user-assigned identity
+- `my-kv` for secret resolution
+- `pg-aca-demo` for the PostgreSQL host
+- `backendfiles` for the Azure Files mount
+
+For a full deployment, the shared user-assigned identity plus the ACR and Key Vault role assignments shown above complete the platform-side access path for this YAML.
+
+`frontend-app.yaml` can be saved and applied in the same way:
+
+```powershell
+(Get-Content .\frontend-app.yaml.template -Raw).
+  Replace('<aca-env-id>', $ACA_ENV_ID).
+  Replace('<uami-resource-id>', $APP_IDENTITY_ID).
+  Replace('<backend-internal-fqdn>', $BACKEND_FQDN) |
+  Set-Content .\frontend-app.yaml
+```
+
+```bash
+az containerapp create \
+  --resource-group rg-aca-demo \
+  --name frontend-app \
+  --environment aca-env-demo \
+  --yaml frontend-app.yaml
+```
+
+This file is usually rendered after `BACKEND_FQDN` is known, because the frontend passes requests to the backend through that internal URL.
+
+```yaml
+type: Microsoft.App/containerApps
+location: westeurope
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    <uami-resource-id>: {}
+properties:
+  managedEnvironmentId: <aca-env-id>
+  configuration:
+    ingress:
+      external: true
+      targetPort: 8080
+    registries:
+      - server: myacrdemo123.azurecr.io
+        identity: <uami-resource-id>
+  template:
+    containers:
+      - name: frontend
+        image: myacrdemo123.azurecr.io/node-frontend:2026-09-21
+        env:
+          - name: BACKEND_BASE_URL
+            value: https://<backend-internal-fqdn>
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+    scale:
+      minReplicas: 2
+      maxReplicas: 5
+```
+
+Together, the two YAML files map cleanly to the two separately deployed services:
+
+- `backend-app.yaml` defines the private backend app, database settings, Key Vault secret reference, and Azure Files mount
+- `frontend-app.yaml` defines the public frontend app and the backend base URL it calls
+
+The shared network, identity, storage, Key Vault, and PostgreSQL resources stay outside those per-app YAML files because they are platform resources rather than one app's template.
 
 ### Bicep deployment example
 
-A minimal [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview) shape for one environment and two apps is:
+A minimal [Bicep](https://learn.microsoft.com/azure/azure-resource-manager/bicep/overview) shape can use the same VNet, subnet, ACR, Key Vault, storage, and PostgreSQL objects as the Azure CLI examples:
+
+The secure values stay as parameters because they normally come from a parameter file, a deployment pipeline, or another secret source rather than from the template source itself. The user-assigned identity is created inside the template so the ACR and Key Vault role assignments can be resolved before either app is deployed.
 
 ```bicep
 param location string = resourceGroup().location
 param envName string = 'aca-env-demo'
 param frontendName string = 'frontend-app'
 param backendName string = 'backend-app'
+param appIdentityName string = 'uami-aca-demo'
+param vnetName string = 'vnet-aca-demo'
+param acaInfraSubnetName string = 'snet-aca-infra'
+param privateEndpointsSubnetName string = 'snet-private-endpoints'
+param postgresSubnetName string = 'snet-postgres'
+param acrName string = 'myacrdemo123'
 param acrLoginServer string = 'myacrdemo123.azurecr.io'
+param logAnalyticsWorkspaceName string = 'log-aca-demo'
+param keyVaultName string = 'my-kv'
 param storageAccountName string = 'stacademo123'
 param fileShareName string = 'backendfiles'
+param kvPrivateDnsZoneName string = 'privatelink.vaultcore.azure.net'
+param blobPrivateDnsZoneName string = 'privatelink.blob.core.windows.net'
+param filePrivateDnsZoneName string = 'privatelink.file.core.windows.net'
+param postgresPrivateDnsZoneName string = 'aca-demo.postgres.database.azure.com'
+param postgresServerName string = 'pg-aca-demo'
+param postgresAdminUser string = 'acaadmin'
+param postgresDbName string = 'appdb'
 @secure()
-param storageAccountKey string
+param postgresAdminPassword string
+
+var acaInfraSubnetId = resourceId('Microsoft.Network/virtualNetworks/subnets', vnetName, acaInfraSubnetName)
+var privateEndpointsSubnetId = resourceId('Microsoft.Network/virtualNetworks/subnets', vnetName, privateEndpointsSubnetName)
+var postgresSubnetId = resourceId('Microsoft.Network/virtualNetworks/subnets', vnetName, postgresSubnetName)
+
+resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+  name: vnetName
+  location: location
+  properties: {
+    addressSpace: {
+      addressPrefixes: [
+        '10.20.0.0/16'
+      ]
+    }
+    subnets: [
+      {
+        name: acaInfraSubnetName
+        properties: {
+          addressPrefix: '10.20.0.0/23'
+          delegations: [
+            {
+              name: 'aca-delegation'
+              properties: {
+                serviceName: 'Microsoft.App/environments'
+              }
+            }
+          ]
+        }
+      }
+      {
+        name: privateEndpointsSubnetName
+        properties: {
+          addressPrefix: '10.20.2.0/24'
+          privateEndpointNetworkPolicies: 'Disabled'
+        }
+      }
+      {
+        name: postgresSubnetName
+        properties: {
+          addressPrefix: '10.20.3.0/24'
+          delegations: [
+            {
+              name: 'postgres-delegation'
+              properties: {
+                serviceName: 'Microsoft.DBforPostgreSQL/flexibleServers'
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+
+resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
+  name: acrName
+  location: location
+  sku: {
+    name: 'Basic'
+  }
+  properties: {}
+}
+
+resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: logAnalyticsWorkspaceName
+  location: location
+  properties: {
+    sku: {
+      name: 'PerGB2018'
+    }
+    retentionInDays: 30
+  }
+}
+
+resource appIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: appIdentityName
+  location: location
+}
 
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: storageAccountName
@@ -502,18 +1351,242 @@ resource fileShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-0
   name: '${storage.name}/default/${fileShareName}'
 }
 
+resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: keyVaultName
+  location: location
+  properties: {
+    tenantId: subscription().tenantId
+    sku: {
+      family: 'A'
+      name: 'standard'
+    }
+    enableRbacAuthorization: true
+  }
+}
+
+resource postgresAdminPasswordSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  name: '${keyVault.name}/postgres-admin-password'
+  properties: {
+    value: postgresAdminPassword
+  }
+}
+
+resource kvZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
+  name: kvPrivateDnsZoneName
+  location: 'global'
+}
+
+resource blobZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
+  name: blobPrivateDnsZoneName
+  location: 'global'
+}
+
+resource fileZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
+  name: filePrivateDnsZoneName
+  location: 'global'
+}
+
+resource postgresZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
+  name: postgresPrivateDnsZoneName
+  location: 'global'
+}
+
+resource kvLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
+  name: '${kvZone.name}/link-kv'
+  location: 'global'
+  properties: {
+    virtualNetwork: {
+      id: vnet.id
+    }
+    registrationEnabled: false
+  }
+}
+
+resource blobLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
+  name: '${blobZone.name}/link-blob'
+  location: 'global'
+  properties: {
+    virtualNetwork: {
+      id: vnet.id
+    }
+    registrationEnabled: false
+  }
+}
+
+resource fileLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
+  name: '${fileZone.name}/link-files'
+  location: 'global'
+  properties: {
+    virtualNetwork: {
+      id: vnet.id
+    }
+    registrationEnabled: false
+  }
+}
+
+resource postgresLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
+  name: '${postgresZone.name}/link-postgres'
+  location: 'global'
+  properties: {
+    virtualNetwork: {
+      id: vnet.id
+    }
+    registrationEnabled: false
+  }
+}
+
 resource managedEnv 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: envName
   location: location
   properties: {
+    appLogsConfiguration: {
+      destination: 'log-analytics'
+      logAnalyticsConfiguration: {
+        customerId: logAnalytics.properties.customerId
+        sharedKey: listKeys(logAnalytics.id, logAnalytics.apiVersion).primarySharedKey
+      }
+    }
+    vnetConfiguration: {
+      infrastructureSubnetId: acaInfraSubnetId
+    }
     storages: [
       {
         name: 'backendfiles'
         azureFile: {
           accountName: storage.name
-          accountKey: storageAccountKey
+          accountKey: listKeys(storage.id, storage.apiVersion).keys[0].value
           shareName: fileShareName
           accessMode: 'ReadWrite'
+        }
+      }
+    ]
+  }
+}
+
+resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2022-12-01' = {
+  name: postgresServerName
+  location: location
+  sku: {
+    name: 'Standard_B1ms'
+    tier: 'Burstable'
+  }
+  properties: {
+    version: '16'
+    administratorLogin: postgresAdminUser
+    administratorLoginPassword: postgresAdminPassword
+    storage: {
+      storageSizeGB: 32
+    }
+    network: {
+      delegatedSubnetResourceId: postgresSubnetId
+      privateDnsZoneArmResourceId: postgresZone.id
+    }
+  }
+}
+
+resource postgresDatabase 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2022-12-01' = {
+  name: '${postgresServer.name}/${postgresDbName}'
+}
+
+resource keyVaultPrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = {
+  name: 'pe-kv'
+  location: location
+  properties: {
+    subnet: {
+      id: privateEndpointsSubnetId
+    }
+    privateLinkServiceConnections: [
+      {
+        name: 'pe-kv-conn'
+        properties: {
+          privateLinkServiceId: keyVault.id
+          groupIds: [
+            'vault'
+          ]
+        }
+      }
+    ]
+  }
+}
+
+resource kvZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = {
+  name: '${keyVaultPrivateEndpoint.name}/default'
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: 'kv'
+        properties: {
+          privateDnsZoneId: kvZone.id
+        }
+      }
+    ]
+  }
+}
+
+resource blobPrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = {
+  name: 'pe-blob'
+  location: location
+  properties: {
+    subnet: {
+      id: privateEndpointsSubnetId
+    }
+    privateLinkServiceConnections: [
+      {
+        name: 'pe-blob-conn'
+        properties: {
+          privateLinkServiceId: storage.id
+          groupIds: [
+            'blob'
+          ]
+        }
+      }
+    ]
+  }
+}
+
+resource blobZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = {
+  name: '${blobPrivateEndpoint.name}/default'
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: 'blob'
+        properties: {
+          privateDnsZoneId: blobZone.id
+        }
+      }
+    ]
+  }
+}
+
+resource filePrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-05-01' = {
+  name: 'pe-files'
+  location: location
+  properties: {
+    subnet: {
+      id: privateEndpointsSubnetId
+    }
+    privateLinkServiceConnections: [
+      {
+        name: 'pe-files-conn'
+        properties: {
+          privateLinkServiceId: storage.id
+          groupIds: [
+            'file'
+          ]
+        }
+      }
+    ]
+  }
+}
+
+resource fileZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = {
+  name: '${filePrivateEndpoint.name}/default'
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: 'files'
+        properties: {
+          privateDnsZoneId: fileZone.id
         }
       }
     ]
@@ -524,7 +1597,10 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
   name: frontendName
   location: location
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${appIdentity.id}': {}
+    }
   }
   properties: {
     managedEnvironmentId: managedEnv.id
@@ -536,7 +1612,7 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: acrLoginServer
-          identity: 'system'
+          identity: appIdentity.id
         }
       ]
     }
@@ -548,7 +1624,7 @@ resource frontend 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             {
               name: 'BACKEND_BASE_URL'
-              value: 'https://<backend-internal-fqdn>'
+              value: 'https://${backend.properties.configuration.ingress.fqdn}'
             }
           ]
           resources: {
@@ -569,7 +1645,10 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
   name: backendName
   location: location
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${appIdentity.id}': {}
+    }
   }
   properties: {
     managedEnvironmentId: managedEnv.id
@@ -581,7 +1660,14 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
       registries: [
         {
           server: acrLoginServer
-          identity: 'system'
+          identity: appIdentity.id
+        }
+      ]
+      secrets: [
+        {
+          name: 'postgres-admin-password'
+          keyVaultUrl: '${keyVault.properties.vaultUri}secrets/postgres-admin-password'
+          identity: appIdentity.id
         }
       ]
     }
@@ -590,6 +1676,24 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'backend'
           image: '${acrLoginServer}/python-backend:2026-09-21'
+          env: [
+            {
+              name: 'POSTGRES_HOST'
+              value: '${postgresServer.name}.postgres.database.azure.com'
+            }
+            {
+              name: 'POSTGRES_DB'
+              value: postgresDbName
+            }
+            {
+              name: 'POSTGRES_USER'
+              value: postgresAdminUser
+            }
+            {
+              name: 'POSTGRES_PASSWORD'
+              secretRef: 'postgres-admin-password'
+            }
+          ]
           volumeMounts: [
             {
               volumeName: 'shared-files'
@@ -616,9 +1720,38 @@ resource backend 'Microsoft.App/containerApps@2024-03-01' = {
     }
   }
 }
+
+resource acrPullSharedIdentity 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(acr.id, appIdentity.id, 'AcrPull')
+  scope: acr
+  properties: {
+    principalId: appIdentity.properties.principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource kvSecretsUserSharedIdentity 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, appIdentity.id, 'KeyVaultSecretsUser')
+  scope: keyVault
+  properties: {
+    principalId: appIdentity.properties.principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+    principalType: 'ServicePrincipal'
+  }
+}
 ```
 
-This example shows the app shape only. Production deployments usually add Log Analytics, VNet integration, secrets, custom domains, certificates, and role assignments in the same deployment.
+This example now matches the earlier CLI examples for `uami-aca-demo`, `vnet-aca-demo`, `snet-aca-infra`, `snet-private-endpoints`, `snet-postgres`, `stacademo123`, `my-kv`, `pg-aca-demo`, and `backendfiles`. It includes the shared user-assigned identity, Log Analytics, ACR, Key Vault, Blob/File private DNS and private endpoints, the VNet-connected environment, the Azure Files mount, and the key ACR and Key Vault role assignments. Custom domains, certificates, and extra application configuration still follow the same pattern but are omitted to keep the snippet bounded.
+
+A minimal `.bicepparam` file for this example can pass the environment-specific values:
+
+```bicep
+using './main.bicep'
+
+param location = 'westeurope'
+param postgresAdminPassword = '<postgres-admin-password>'
+```
 
 ### Terraform deployment example
 
@@ -627,6 +1760,10 @@ A minimal [Terraform](https://developer.hashicorp.com/terraform/docs) shape can 
 ```hcl
 provider "azurerm" {
   features {}
+}
+
+variable "backend_base_url" {
+  type = string
 }
 
 resource "azurerm_resource_group" "main" {
@@ -640,6 +1777,12 @@ resource "azurerm_log_analytics_workspace" "main" {
   resource_group_name = azurerm_resource_group.main.name
   sku                 = "PerGB2018"
   retention_in_days   = 30
+}
+
+resource "azurerm_user_assigned_identity" "app" {
+  name                = "uami-aca-demo"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
 }
 
 resource "azurerm_storage_account" "main" {
@@ -679,12 +1822,13 @@ resource "azurerm_container_app" "frontend" {
   revision_mode                = "Single"
 
   identity {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.app.id]
   }
 
   registry {
     server   = "myacrdemo123.azurecr.io"
-    identity = "System"
+    identity = azurerm_user_assigned_identity.app.id
   }
 
   ingress {
@@ -708,7 +1852,7 @@ resource "azurerm_container_app" "frontend" {
 
       env {
         name  = "BACKEND_BASE_URL"
-        value = "https://<backend-internal-fqdn>"
+        value = var.backend_base_url
       }
     }
   }
@@ -721,12 +1865,13 @@ resource "azurerm_container_app" "backend" {
   revision_mode                = "Single"
 
   identity {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.app.id]
   }
 
   registry {
     server   = "myacrdemo123.azurecr.io"
-    identity = "System"
+    identity = azurerm_user_assigned_identity.app.id
   }
 
   ingress {
@@ -763,7 +1908,7 @@ resource "azurerm_container_app" "backend" {
 }
 ```
 
-This example shows the application resources only. Production Terraform usually also includes ACR, role assignments, VNet integration, private DNS, Key Vault, Storage, PostgreSQL, and monitoring resources.
+This Terraform example keeps the same shared-identity idea as the CLI and Bicep sections. `backend_base_url` is an input because the frontend usually depends on a backend hostname or output discovered earlier in the deployment flow. Production Terraform usually also includes ACR, role assignments, VNet integration, private DNS, Key Vault, Storage, PostgreSQL, and monitoring resources.
 
 ## Design guidance
 
