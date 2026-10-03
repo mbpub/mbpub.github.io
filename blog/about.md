@@ -12,9 +12,9 @@ This web site contains *personal* reference technical notes on software, cloud, 
 
 ## References
 
-- [Using Engina-MD](./engina/2025-01-10-Using-Engina-MD.md)
-- [Markdown Sample](./engina/2025-01-11-Markdown-Sample.md)
-- [Third-Party Libraries](./other/Third-Party.md)
+- [Using Engina-MD](./engina/2025-01-10-Using-Engina-MD.md) - the code engine running this web site.
+- [Markdown Sample](./engina/2025-01-11-Markdown-Sample.md) - supported markdown elements.
+- [Third-Party Libraries](./other/Third-Party.md) - used by this web site.
 
 ## License
 
