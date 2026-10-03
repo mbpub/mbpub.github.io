@@ -3,7 +3,7 @@
 
 This is a short getting-started guide for **Engina-MD**, the software that is used to render this web site.
 
-> Engina-MD is a lightweight static Markdown blog. Posts are written as `.md` files inside the `blog/` folder, the index is regenerated, and the site is opened in a browser.
+> Engina-MD is a lightweight static Markdown blog. Posts are written as `.md` files inside the `blog/` folder, the index is regenerated (`bash`), and the site is opened as a *single-page application (SPA)* in a web browser.
 
 ## 1. Create a post
 
