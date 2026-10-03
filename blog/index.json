@@ -26,7 +26,7 @@
   {"path":"cloud/2026-03-10-Yaml-Primer.md","title":"YAML syntax primer","date":"2026-03-10","tags":["yaml"]},
   {"path":"python/2026-03-03-Python-FastApi.md","title":"Python FastAPI","date":"2026-03-03","tags":["python","fastapi","sqlalchemy"]},
   {"path":"python/2026-03-02-Python-With-Uv.md","title":"Python with Uv","date":"2026-03-02","tags":["python","uv"]},
-  {"path":"tools/2026-02-28-Using-GoPass.md","title":"Using GoPass with Git Bash on Windows","date":"2026-02-28","tags":["gopass","gpg","secrets"]},
+  {"path":"tools/2026-03-01-Using-GoPass.md","title":"Using GoPass with Git Bash on Windows","date":"2026-03-01","tags":["gopass","gpg","secrets"]},
   {"path":"development/2026-02-16-MongoDB-Dump.md","title":"MongoDB BSON dump and restore in ASP.NET","date":"2026-02-16","tags":["mongodb","dotnet","csharp"]},
   {"path":"development/2026-02-15-Durable-Functions-With-MongoDB.md","title":"Durable-style orchestration with ASP.NET Core and MongoDB","date":"2026-02-15","tags":["azure-functions","dotnet","mongodb","csharp","aspnetcore"]},
   {"path":"development/2026-02-14-MongoDB-Aggregations-For-TimeSeries.md","title":"MongoDB aggregations for time series","date":"2026-02-14","tags":["mongodb","aggregation","timeseries"]},

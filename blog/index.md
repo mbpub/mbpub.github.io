@@ -50,10 +50,10 @@
 - 2026-03-10 - [YAML syntax primer](<cloud/2026-03-10-Yaml-Primer.md>)
 - 2026-03-03 - [Python FastAPI](<python/2026-03-03-Python-FastApi.md>)
 - 2026-03-02 - [Python with Uv](<python/2026-03-02-Python-With-Uv.md>)
+- 2026-03-01 - [Using GoPass with Git Bash on Windows](<tools/2026-03-01-Using-GoPass.md>)
 
 ### February
 
-- 2026-02-28 - [Using GoPass with Git Bash on Windows](<tools/2026-02-28-Using-GoPass.md>)
 - 2026-02-16 - [MongoDB BSON dump and restore in ASP.NET](<development/2026-02-16-MongoDB-Dump.md>)
 - 2026-02-15 - [Durable-style orchestration with ASP.NET Core and MongoDB](<development/2026-02-15-Durable-Functions-With-MongoDB.md>)
 - 2026-02-14 - [MongoDB aggregations for time series](<development/2026-02-14-MongoDB-Aggregations-For-TimeSeries.md>)
