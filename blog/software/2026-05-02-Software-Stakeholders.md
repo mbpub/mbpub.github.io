@@ -1,4 +1,4 @@
-<!-- tags: software, stakeholders, enterprise, leadership -->
+<!-- tags: stakeholders, enterprise, leadership -->
 # Software stakeholders in delivery systems
 
 Software delivery in an enterprise is rarely shaped by engineering alone. Important decisions usually sit inside a wider system of stakeholders with different responsibilities, different constraints, and different definitions of a successful outcome. Product may focus on customer value and timing. Engineering may focus on implementation risk and maintainability. Operations may focus on reliability and support load. Security may focus on control coverage and exposure. Finance may focus on cost and contractual commitment. Legal and privacy may focus on obligations and acceptable handling of data.

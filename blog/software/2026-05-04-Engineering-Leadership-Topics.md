@@ -1,4 +1,4 @@
-<!-- tags: software, leadership, engineering, management -->
+<!-- tags: leadership, engineering, management -->
 # Engineering leadership in practice
 
 Engineering leadership is not a separate layer above software delivery. It shapes how delivery, architecture, reliability, quality, staffing, and stakeholder coordination work together over time. The role is visible less in isolated decisions than in the operating system around the teams: who decides, how tradeoffs are handled, what standards are enforced, and how pressure is absorbed without losing direction.

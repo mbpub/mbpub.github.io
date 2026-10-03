@@ -1,4 +1,4 @@
-<!-- tags: python -->
+<!-- tags: python, fastapi, sqlalchemy -->
 # Python FastAPI
 
 [FastAPI](https://fastapi.tiangolo.com/) is a Python framework for building HTTP APIs with modern typing, async support, automatic validation, and OpenAPI documentation without extensive framework ceremony. It is commonly used for small and medium services that need clear request and response models, dependency injection, and a direct path to database access.

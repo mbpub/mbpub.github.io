@@ -1,4 +1,4 @@
-<!-- tags: cloud, azure, iam -->
+<!-- tags: azure, iam -->
 # Azure Users, Entra ID, and RBAC with Azure CLI
 
 Azure users, groups, roles, managed identities, and [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) with the [Azure CLI](https://learn.microsoft.com/cli/azure/).

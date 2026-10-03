@@ -1,4 +1,4 @@
-<!-- tags: cloud, azure, networking -->
+<!-- tags: azure, networking -->
 # Azure Networking (AZ-700)
 
 Azure networking building blocks and connectivity patterns across services such as [Azure Virtual Network](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview), [Azure NAT Gateway](https://learn.microsoft.com/azure/nat-gateway/nat-overview), [Azure Private Link](https://learn.microsoft.com/azure/private-link/private-link-overview), and [Azure Virtual WAN](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-about).

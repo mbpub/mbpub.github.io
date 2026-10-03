@@ -1,4 +1,4 @@
-<!-- tags: cloud, terraform, aws, iac -->
+<!-- tags: terraform, aws, iac -->
 # Terraform on AWS
 
 [Terraform](https://developer.hashicorp.com/terraform/docs) structure, [AWS provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs) usage, modules, and state boundaries.

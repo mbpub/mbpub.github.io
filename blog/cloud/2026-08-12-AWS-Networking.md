@@ -1,4 +1,4 @@
-<!-- tags: cloud, aws, networking -->
+<!-- tags: aws, networking -->
 # AWS Networking
 
 AWS networking building blocks and connectivity patterns across services such as [Amazon VPC](https://docs.aws.amazon.com/vpc/), [AWS PrivateLink](https://docs.aws.amazon.com/vpc/latest/privatelink/what-is-privatelink.html), [AWS Direct Connect](https://docs.aws.amazon.com/directconnect/), and [Transit Gateway](https://docs.aws.amazon.com/vpc/latest/tgw/what-is-transit-gateway.html).

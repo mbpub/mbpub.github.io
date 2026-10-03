@@ -1,4 +1,4 @@
-<!-- tags: software, stakeholders, communication, leadership -->
+<!-- tags: stakeholders, communication, leadership -->
 # Stakeholder communication in software delivery
 
 Stakeholder communication in software organizations is not a soft layer around delivery. It is part of how delivery works. Plans, risks, architecture choices, incidents, staffing constraints, and prioritization only become manageable when different groups can see the same situation clearly enough to act on it.
