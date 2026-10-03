@@ -1006,6 +1006,39 @@ The ID token, access token, and optional refresh token arrive later from the tok
 
 Other OIDC response types do exist. In older implicit or hybrid-style flows, the provider can send an `id_token`, an `access_token`, or both directly to the registered redirect URI as part of the front-channel browser response. That is not the pattern used in this tutorial. Here the examples use `response_type=code`, so the redirect carries the authorization code first, and the tokens arrive later from the token endpoint.
 
+### Front-channel response modes and callback shapes
+
+OIDC and OAuth response handling also varies by response mode, which changes where the returned values appear in the browser callback.
+
+Common callback shapes:
+
+| Response mode | Example callback shape | Common use |
+| --- | --- | --- |
+| `query` | `https://app.example.com/callback?code=...&state=...` | authorization code flow |
+| `fragment` | `https://app.example.com/callback#id_token=...&state=...` | implicit and hybrid responses |
+| `form_post` | browser POST body containing `code`, `id_token`, `token`, and `state` fields | implicit and hybrid variations |
+
+Examples:
+
+```text
+https://app.example.com/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=af0ifjsldkj
+```
+
+```text
+https://app.example.com/callback#id_token=eyJhbGciOiJSUzI1NiIs...&state=af0ifjsldkj
+```
+
+```text
+POST /callback HTTP/1.1
+Content-Type: application/x-www-form-urlencoded
+
+code=SplxlOBeZQQYbYS6WxSbIA&
+id_token=eyJhbGciOiJSUzI1NiIs...&
+state=af0ifjsldkj
+```
+
+The formal OIDC flow name comes from `response_type`, while the callback shape depends on `response_mode`. Those two dimensions are related but not identical.
+
 ### PKCE: code verifier and code challenge
 
 PKCE protects the authorization code flow against code interception. The client creates a random `code_verifier`, then derives a `code_challenge` from it.
@@ -2272,41 +2305,4 @@ if "access_token" not in result:
 print(bool(result.get("access_token")))
 ```
 
-### Front-channel response modes and callback shapes
-
-The earlier examples used URL fragments for implicit and hybrid responses because that is the most common callback shape when tokens are returned directly from the authorization endpoint. OIDC and OAuth response handling also varies by response mode, which changes where the returned values appear in the browser callback.
-
-Well-known URL note:
-
-- response modes do not introduce their own well-known URLs
-- the callback shape is controlled by request parameters sent to the `authorization_endpoint` discovered through `https://issuer.example.com/.well-known/openid-configuration`
-
-Common callback shapes:
-
-| Response mode | Example callback shape | Common use |
-| --- | --- | --- |
-| `query` | `https://app.example.com/callback?code=...&state=...` | authorization code flow |
-| `fragment` | `https://app.example.com/callback#id_token=...&state=...` | implicit and hybrid responses |
-| `form_post` | browser POST body containing `code`, `id_token`, `token`, and `state` fields | implicit and hybrid variations |
-
-Examples:
-
-```text
-https://app.example.com/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=af0ifjsldkj
-```
-
-```text
-https://app.example.com/callback#id_token=eyJhbGciOiJSUzI1NiIs...&state=af0ifjsldkj
-```
-
-```text
-POST /callback HTTP/1.1
-Content-Type: application/x-www-form-urlencoded
-
-code=SplxlOBeZQQYbYS6WxSbIA&
-id_token=eyJhbGciOiJSUzI1NiIs...&
-state=af0ifjsldkj
-```
-
-The formal OIDC flow name comes from `response_type`, while the callback shape depends on `response_mode`. Those two dimensions are related but not identical.
 
