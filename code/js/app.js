@@ -1237,6 +1237,7 @@ async function appendHighlighting(container) {
       marker.className = "code-block-language-marker";
       marker.textContent = "@";
       const text = document.createElement("span");
+      text.className = "code-block-language-name";
       text.textContent = languageLabel;
       label.append(marker, text);
       controls.append(label);
