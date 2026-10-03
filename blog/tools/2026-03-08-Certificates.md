@@ -1412,6 +1412,62 @@ In that configuration, the handshake succeeds only when:
 
 If the client certificate is missing or fails validation, Nginx rejects the request during the TLS handshake before normal HTTP request processing.
 
+### Mutual TLS with Nginx and curl
+
+The following example applies that mTLS configuration with [Nginx](https://nginx.org/) as the server and [`curl`](https://curl.se/) as the client.
+
+#### Server configuration
+
+This Nginx configuration presents the server certificate and requires a client certificate signed by the configured client CA:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name localhost;
+
+    ssl_certificate           /etc/nginx/tls/server.crt;
+    ssl_certificate_key       /etc/nginx/tls/server.key;
+
+    ssl_client_certificate    /etc/nginx/tls/demo-ca.crt;
+    ssl_verify_client         on;
+    ssl_verify_depth          2;
+
+    location / {
+        return 200 "mTLS OK\n";
+    }
+}
+```
+
+#### Client request with certificate
+
+The client sends its certificate and private key:
+
+```bash
+curl \
+  --cacert demo-ca.crt \
+  --cert client.crt \
+  --key client.key \
+  https://localhost/
+```
+
+#### Client certificate packaged as PFX
+
+When the client certificate is stored in PKCS#12 form:
+
+```bash
+curl \
+  --cacert demo-ca.crt \
+  --cert client.p12:mypassword \
+  --cert-type P12 \
+  https://localhost/
+```
+
+#### What each side validates
+
+- the client validates the server certificate against a trusted CA
+- the server validates the client certificate against `ssl_client_certificate`
+- both sides verify hostname or identity rules relevant to their role
+
 ### Nginx as a reverse proxy that terminates mTLS
 
 Nginx can sit in front of an application server, perform the TLS and client-certificate validation itself, and then proxy the request onward without mTLS. This removes certificate handling from the upstream application and centralizes it at the reverse proxy.
@@ -1485,62 +1541,6 @@ curl -I --cacert demo-ca.crt https://localhost/
 ```
 
 If the CA is not trusted by the operating system trust store, `curl` needs `--cacert` unless the CA has been installed into the relevant trust store.
-
-## Mutual TLS with Nginx and curl
-
-Mutual TLS adds client certificate validation on the server side. The example below uses [Nginx](https://nginx.org/) as the server and [`curl`](https://curl.se/) as the client.
-
-### Server configuration
-
-This Nginx configuration presents the server certificate and requires a client certificate signed by the configured client CA:
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name localhost;
-
-    ssl_certificate           /etc/nginx/tls/server.crt;
-    ssl_certificate_key       /etc/nginx/tls/server.key;
-
-    ssl_client_certificate    /etc/nginx/tls/demo-ca.crt;
-    ssl_verify_client         on;
-    ssl_verify_depth          2;
-
-    location / {
-        return 200 "mTLS OK\n";
-    }
-}
-```
-
-### Client request with certificate
-
-The client sends its certificate and private key:
-
-```bash
-curl \
-  --cacert demo-ca.crt \
-  --cert client.crt \
-  --key client.key \
-  https://localhost/
-```
-
-### Client certificate packaged as PFX
-
-When the client certificate is stored in PKCS#12 form:
-
-```bash
-curl \
-  --cacert demo-ca.crt \
-  --cert client.p12:mypassword \
-  --cert-type P12 \
-  https://localhost/
-```
-
-### What each side validates
-
-- the client validates the server certificate against a trusted CA
-- the server validates the client certificate against `ssl_client_certificate`
-- both sides verify hostname or identity rules relevant to their role
 
 ## Common failure cases
 
