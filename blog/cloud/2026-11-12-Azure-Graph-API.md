@@ -3,6 +3,8 @@
 
 Microsoft Graph is the unified API surface for [Microsoft 365 and Entra ID data](https://learn.microsoft.com/graph/overview) such as users, groups, mail, calendars, Teams, OneDrive, and SharePoint. In Python, the current SDK combines [`azure-identity`](https://learn.microsoft.com/python/api/overview/azure/identity-readme?view=azure-python) credentials with [`msgraph-sdk`](https://learn.microsoft.com/graph/sdks/sdks-overview) request builders and an async `GraphServiceClient`.
 
+For raw request inspection and endpoint exploration, [Microsoft Graph Explorer](https://developer.microsoft.com/graph/graph-explorer) provides an interactive Graph client in the browser. Its reference material is in [Use Graph Explorer to try Microsoft Graph APIs](https://learn.microsoft.com/graph/graph-explorer/graph-explorer-overview).
+
 This page covers the two main access models and one common file-access pattern:
 
 - delegated access for a signed-in Entra ID user
@@ -151,6 +153,54 @@ while page:
 ```
 
 That paging loop follows the server-provided next link directly. When Graph uses a skip token or another continuation token internally, the token stays inside the next-link URL rather than being built manually in application code.
+
+#### Delta tracking and change tokens
+
+For resources that support Graph delta query, the Python SDK exposes generated `.delta` builders and delta response types. The tracking state is still Graph's delta token rather than an SDK-managed local cache. The application is responsible for persisting the final `odata_delta_link` and for merging returned changes into its own local state.
+
+The response pattern is different from ordinary pagination:
+
+| Response field | Meaning |
+|---|---|
+| `odata_next_link` | more pages remain in the current delta session |
+| `odata_delta_link` | current sync is complete; save this URL and use it for the next tracking round |
+
+The usual flow is:
+
+1. call the delta endpoint without a prior token
+2. keep following `odata_next_link` until the response returns `odata_delta_link`
+3. save the final `odata_delta_link`
+4. later, call that saved URL to get only changes since the previous sync
+
+```python
+async def sync_users(delta_link: str | None = None) -> str:
+    if delta_link:
+        page = await client.users.delta.with_url(delta_link).get()
+    else:
+        page = await client.users.delta.get()
+
+    latest_delta_link = None
+
+    while page:
+        for user in page.value or []:
+            print(user.id, user.display_name)
+
+        if page.odata_delta_link:
+            latest_delta_link = page.odata_delta_link
+            break
+
+        if not page.odata_next_link:
+            raise RuntimeError("Delta query returned neither nextLink nor deltaLink")
+
+        page = await client.users.delta.with_url(page.odata_next_link).get()
+
+    if latest_delta_link is None:
+        raise RuntimeError("Delta query finished without a deltaLink")
+
+    return latest_delta_link
+```
+
+In that pattern, the SDK handles the delta endpoint through generated builders and response models, but it does not store the token between runs. The saved `odata_delta_link` is the tracking checkpoint. Graph encodes the state token and the original query shape into that URL, so later requests should reuse the returned URL directly instead of rebuilding the delta request manually. Graph delta behavior is documented in [Use delta query to track changes in Microsoft Graph data](https://learn.microsoft.com/graph/delta-query-overview).
 
 #### HTTP batch requests
 
