@@ -224,6 +224,44 @@ In a Python application, the generic placeholders from the later examples map to
 - `CLIENT_SECRET` → client secret value from the app registration, if the app uses one
 - `REDIRECT_URI` → callback URI configured under the Web platform in the app registration
 
+Those Entra ID values can also be used outside the browser login flow. If the app registration's service principal has already been granted Key Vault data-plane permission to **list** and **get** keys in a target vault, Python code can authenticate with the same tenant ID, client ID, and client secret and call the Key Vault keys API directly.
+
+In this example, the service principal is assumed to already have access to the vault for `list` and `get` key operations.
+
+```python
+import os
+
+from azure.identity import ClientSecretCredential
+from azure.keyvault.keys import KeyClient
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+CLIENT_SECRET = os.environ["CLIENT_SECRET"]
+VAULT_URL = "https://example-vault.vault.azure.net/"
+
+credential = ClientSecretCredential(
+    tenant_id=TENANT_ID,
+    client_id=CLIENT_ID,
+    client_secret=CLIENT_SECRET,
+)
+
+client = KeyClient(vault_url=VAULT_URL, credential=credential)
+
+print("Keys visible to this service principal:")
+for key_properties in client.list_properties_of_keys():
+    print(f"- {key_properties.name}")
+
+key_name = "signing-key"
+retrieved_key = client.get_key(key_name)
+
+print("Retrieved key:")
+print(f"  name: {retrieved_key.name}")
+print(f"  id:   {retrieved_key.id}")
+print(f"  kty:  {retrieved_key.key_type}")
+```
+
+The identity used for that Key Vault call is the service principal created for the app registration, not the browser user's ID token. The Azure SDK obtains an access token for the Key Vault resource from Microsoft Entra ID and sends that token to `https://example-vault.vault.azure.net/`.
+
 ### Concrete client-side example: Vue.js SPA with Entra ID
 
 For a browser-based JavaScript application, the Entra ID app registration uses a **Single-page application** redirect URI such as `http://localhost:5173` or `https://app.example.com`. The browser application is a public client:
@@ -330,6 +368,105 @@ In this component, the token access points are explicit:
 - ``Authorization: `Bearer ${token}` `` sends that access token to the downstream API
 
 The ID token and access token are different values with different roles. The ID token describes the signed-in user for the SPA. The access token is the token sent to the protected API.
+
+That distinction is the boundary between the SPA and a Python API:
+
+- the SPA keeps the ID token for client-side sign-in state
+- the SPA sends the access token to FastAPI in the `Authorization` header
+- FastAPI validates that access token against the Entra ID issuer and the API application's audience
+- FastAPI reads claims such as `sub`, `oid`, `tid`, `scp`, or `roles` for authorization decisions
+
+The API does not use the SPA's ID token to call Azure services. If the API needs to call a downstream Microsoft or Azure API on behalf of the same signed-in user, it performs a second token exchange on the server side. In Microsoft Entra ID that server-side exchange is the OAuth 2.0 **on-behalf-of** flow. The incoming bearer token becomes a user assertion for the API, and the API requests a new access token whose audience is the downstream resource.
+
+That produces a layered token path:
+
+1. the Vue SPA acquires an access token for the FastAPI API
+2. the SPA sends that token to FastAPI
+3. FastAPI validates it
+4. FastAPI exchanges it for a different access token for Microsoft Graph, Azure Resource Manager, or another downstream API
+5. FastAPI sends the downstream token to that resource
+
+The token obtained by the SPA is therefore not forwarded unchanged to every Azure service. The audience in that token is the FastAPI API, not the downstream resource. The API either exchanges the token for a new downstream token, or uses its own workload identity when the downstream call is not tied to the signed-in user.
+
+The following FastAPI sketch shows the server-side boundary. It focuses on the token handoff rather than complete production validation code:
+
+```python
+import os
+
+import msal
+from fastapi import FastAPI, Header, HTTPException
+
+app = FastAPI()
+
+TENANT_ID = os.environ["TENANT_ID"]
+API_CLIENT_ID = os.environ["API_CLIENT_ID"]
+API_CLIENT_SECRET = os.environ["API_CLIENT_SECRET"]
+
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+EXPECTED_ISSUER = f"{AUTHORITY}/v2.0"
+EXPECTED_AUDIENCE = API_CLIENT_ID
+
+
+def extract_bearer_token(authorization: str | None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="missing_bearer_token")
+    return authorization.removeprefix("Bearer ").strip()
+
+
+def validate_api_access_token(token: str) -> dict:
+    # Production code validates signature, issuer, audience, expiry, and token version.
+    # The validated claims object is returned here as a placeholder.
+    claims = decode_and_verify_jwt_somehow(
+        token,
+        issuer=EXPECTED_ISSUER,
+        audience=EXPECTED_AUDIENCE,
+    )
+    return claims
+
+
+def acquire_graph_token_on_behalf_of(user_access_token: str) -> str:
+    app = msal.ConfidentialClientApplication(
+        client_id=API_CLIENT_ID,
+        client_credential=API_CLIENT_SECRET,
+        authority=AUTHORITY,
+    )
+
+    result = app.acquire_token_on_behalf_of(
+        user_assertion=user_access_token,
+        scopes=["https://graph.microsoft.com/User.Read"],
+    )
+    if "access_token" not in result:
+        raise HTTPException(status_code=502, detail=result.get("error", "obo_failed"))
+    return result["access_token"]
+
+
+@app.get("/messages")
+def messages(authorization: str | None = Header(default=None)):
+    incoming_token = extract_bearer_token(authorization)
+    claims = validate_api_access_token(incoming_token)
+
+    graph_token = acquire_graph_token_on_behalf_of(incoming_token)
+
+    return {
+        "user_oid": claims.get("oid"),
+        "incoming_token_aud": claims.get("aud"),
+        "downstream_call": "graph_token_acquired",
+        "downstream_token_present": bool(graph_token),
+    }
+```
+
+In that example, the important token roles are separate:
+
+- `incoming_token` is the access token issued to the SPA for the FastAPI API
+- `claims["aud"]` should identify the FastAPI API, not Microsoft Graph
+- `graph_token` is a second access token issued to the FastAPI API for the downstream resource
+
+If the FastAPI service accesses Azure resources as the application itself rather than as the signed-in user, the pattern changes. The API does not use the browser token for that call. It uses its own identity, such as:
+
+- a managed identity when the API runs on an Azure host that supports it
+- a confidential client with client credentials
+
+That workload-identity case is common for services such as Key Vault, Storage, or other internal resources where the operation is authorized for the application rather than delegated from the user.
 
 The flow on the client side stays aligned with the earlier OIDC sequence:
 
