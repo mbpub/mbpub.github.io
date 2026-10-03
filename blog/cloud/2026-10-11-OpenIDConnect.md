@@ -1724,7 +1724,7 @@ For web applications, the authorization code flow is the standard OIDC sign-in p
 
 ## Appendix: Other OpenID Connect flows
 
-The main body focused on the authorization code flow. OIDC also defines other flow families and response combinations, and OAuth-based extensions are often used with the `openid` scope in related sign-in scenarios. The sections below separate the formal OIDC flow names from scope- or provider-specific variations.
+The main body focused on the authorization code flow. OIDC also defines other flow families and response combinations, and OAuth-based extensions are often used with the `openid` scope in related sign-in scenarios. The sections below separate the formal OIDC flow names from scope- or provider-specific variations. Each flow also includes a short Microsoft Entra ID mapping note and, where the Python runtime is a realistic fit, a compact `azure.identity` or MSAL Python example.
 
 ### Implicit flow
 
@@ -1801,6 +1801,14 @@ token_type=Bearer&
 expires_in=3600&
 state=af0ifjsldkj
 ```
+
+#### Microsoft Entra ID mapping
+
+In Entra ID, this pattern historically appeared in browser app registrations that returned tokens directly from the authorization endpoint. The app registration contributes the Application (client) ID as `client_id` and a redirect URI under the **Single-page application** or **Web** platform entry. A pure implicit response does not use a backend `client_secret` because there is no later code exchange at the token endpoint.
+
+The related Entra ID toggle appears in the app registration's **Authentication** settings under **Implicit grant and hybrid flows**, where front-channel `id_token` and `access_token` responses can be enabled. Current Entra ID browser apps generally use authorization code flow with PKCE instead of this older pattern.
+
+For Python code, neither `azure.identity` nor MSAL Python is a natural fit for pure implicit handling. The returned fragment or form-post values land in the browser, so frontend code usually processes them directly. In MSAL terms, this is not a pattern where `PublicClientApplication` or `ConfidentialClientApplication` is the preferred Python runtime API. A Python backend typically shifts to the authorization code flow rather than receiving those front-channel tokens itself.
 
 ### Hybrid flow
 
@@ -1884,6 +1892,43 @@ Common `response_type` variations:
 
 The hybrid flow keeps the authorization code exchange while also returning one or more values in the initial browser redirect. As with the implicit flow, providers can support `fragment` or `form_post` response modes for the authorization response.
 
+#### Microsoft Entra ID mapping
+
+In Entra ID, hybrid behavior belongs to a **Web** platform app registration that both redirects the browser and exchanges the returned code on the backend. The registration contributes `client_id`, an exact web redirect URI, and, for a confidential web app, a backend-held `client_secret`. If the initial browser response includes an ID token, the **Authentication** settings need the matching **Implicit grant and hybrid flows** option enabled.
+
+The backend code path after the callback still uses the token endpoint, so the Python handling overlaps with the confidential authorization-code examples shown earlier in this document. In MSAL Python, `ConfidentialClientApplication` is the better fit for this server-side flow because the backend can hold the `client_secret` and perform the code exchange itself. `PublicClientApplication` is not the normal choice for this web-backend pattern. `azure.identity` does not implement generic OIDC web sign-in. A low-level MSAL Python code exchange stays in the confidential-client pattern:
+
+```python
+import os
+
+import msal
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+CLIENT_SECRET = os.environ["CLIENT_SECRET"]
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+REDIRECT_URI = "http://localhost:8000/callback"
+
+authorization_code = returned_query_params["code"]
+
+app = msal.ConfidentialClientApplication(
+    client_id=CLIENT_ID,
+    client_credential=CLIENT_SECRET,
+    authority=AUTHORITY,
+)
+
+result = app.acquire_token_by_authorization_code(
+    code=authorization_code,
+    scopes=["openid", "profile", "email"],
+    redirect_uri=REDIRECT_URI,
+)
+
+if "access_token" not in result:
+    raise RuntimeError(result.get("error_description", "token_exchange_failed"))
+
+print(result.get("id_token_claims"))
+```
+
 ### Device Authorization Grant with OIDC scopes (Device Code Flow)
 
 The [OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628), often referred to in practice as the **Device Code Flow**, is not one of the OIDC Core flow names, but it is commonly used with the `openid` scope for devices that cannot handle a standard browser redirect. A device or CLI obtains a device code, the user completes authentication on another device, and the original device polls the token endpoint.
@@ -1963,6 +2008,66 @@ Common variations:
 - polling responses commonly return interim errors such as `authorization_pending` or `slow_down`
 - some providers issue refresh tokens only when `offline_access` is requested and allowed for that client type
 
+#### Microsoft Entra ID mapping
+
+In Entra ID, device code flow applies to CLI tools, desktop utilities, and devices that cannot receive a normal browser redirect. The app registration contributes `client_id` and normally acts as a **public client**, so no `client_secret` is sent. In the app registration's **Authentication** settings, the public-client flow toggle needs to be enabled for this sign-in pattern.
+
+In MSAL Python, `PublicClientApplication` is the matching client type for this flow. `ConfidentialClientApplication` does not fit because the device client is not expected to keep a backend secret. For Azure SDK clients, `azure.identity.DeviceCodeCredential` performs the device flow internally and supplies tokens to SDK clients or direct `get_token()` calls:
+
+```python
+import os
+
+from azure.identity import DeviceCodeCredential
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+
+
+def prompt_callback(verification_uri: str, user_code: str, expires_on: int) -> None:
+    print(f"Open {verification_uri} and enter code {user_code}")
+
+
+credential = DeviceCodeCredential(
+    tenant_id=TENANT_ID,
+    client_id=CLIENT_ID,
+    prompt_callback=prompt_callback,
+)
+
+token = credential.get_token("https://management.azure.com/.default")
+print(token.token[:40])
+```
+
+For raw delegated scope handling, MSAL Python exposes the two-step device flow directly:
+
+```python
+import os
+
+import msal
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+
+app = msal.PublicClientApplication(
+    client_id=CLIENT_ID,
+    authority=AUTHORITY,
+)
+
+flow = app.initiate_device_flow(
+    scopes=["openid", "profile", "offline_access", "User.Read"],
+)
+if "user_code" not in flow:
+    raise RuntimeError(f"device_flow_failed: {flow}")
+
+print(flow["message"])
+result = app.acquire_token_by_device_flow(flow)
+
+if "access_token" not in result:
+    raise RuntimeError(result.get("error_description", "device_flow_failed"))
+
+print(result.get("id_token_claims"))
+```
+
 ### Client Credentials Flow (OAuth 2.0 client credentials grant)
 
 The OAuth 2.0 **client credentials grant**, often referred to in practice as the **Client Credentials Flow**, is not one of the OIDC Core flow names. It is a workload-to-workload token flow with no signed-in end user, so it does not authenticate a user and does not normally return an ID token. The earlier Key Vault example in this document uses this application-identity pattern.
@@ -2014,6 +2119,59 @@ Common variations:
 - some providers use `scope`, while others use a resource-style parameter or provider-specific audience value
 - the client can authenticate with a secret, a private-key client assertion, a certificate-backed assertion, or another confidential-client mechanism
 - the issued token represents the application itself, not a delegated user session
+
+#### Microsoft Entra ID mapping
+
+In Entra ID, this is the workload identity attached to an app registration and its service principal. The token request carries `client_id` together with `client_secret`, a certificate, or another confidential-client assertion. The target API then grants application permissions or other app-only access to that service principal. At the v2 token endpoint, Entra ID commonly uses `<resource>/.default` in the `scope` parameter.
+
+In MSAL Python, `ConfidentialClientApplication` is the matching client type for this flow because the application authenticates itself with a secret or another confidential-client credential. `PublicClientApplication` does not apply to client credentials. `azure.identity.ClientSecretCredential` is the higher-level SDK form of this pattern:
+
+```python
+import os
+
+from azure.identity import ClientSecretCredential
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+CLIENT_SECRET = os.environ["CLIENT_SECRET"]
+
+credential = ClientSecretCredential(
+    tenant_id=TENANT_ID,
+    client_id=CLIENT_ID,
+    client_secret=CLIENT_SECRET,
+)
+
+token = credential.get_token("https://graph.microsoft.com/.default")
+print(token.token[:40])
+```
+
+The same client-credentials grant can be handled at a lower level with MSAL Python:
+
+```python
+import os
+
+import msal
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+CLIENT_SECRET = os.environ["CLIENT_SECRET"]
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+
+app = msal.ConfidentialClientApplication(
+    client_id=CLIENT_ID,
+    client_credential=CLIENT_SECRET,
+    authority=AUTHORITY,
+)
+
+result = app.acquire_token_for_client(
+    scopes=["https://graph.microsoft.com/.default"],
+)
+
+if "access_token" not in result:
+    raise RuntimeError(result.get("error_description", "client_credentials_failed"))
+
+print(result["access_token"][:40])
+```
 
 ### Offline access
 
@@ -2076,6 +2234,43 @@ Common variations:
 - some providers issue refresh tokens only to confidential clients or selected public-client types
 - refresh token rotation may replace the stored refresh token on each refresh response
 - the provider can omit the refresh token even when `offline_access` is requested if policy or client configuration blocks issuance
+
+#### Microsoft Entra ID mapping
+
+In Entra ID, `offline_access` is added to the delegated scope list of the underlying sign-in flow. The app registration details therefore come from that underlying flow: a confidential web app uses `client_id`, an exact web redirect URI, and often `client_secret`, while a native or device client uses `client_id` as a public client. Refresh-token issuance still depends on policy, client type, consent, and tenant configuration.
+
+The better MSAL Python class depends on the underlying flow: `PublicClientApplication` fits native, desktop, and device-based delegated sign-in, while `ConfidentialClientApplication` fits server-side web apps that also hold a `client_secret`. MSAL Python normally stores the refresh token in its token cache and uses it during silent token acquisition. `azure.identity` does not expose raw refresh tokens for manual handling in generic web-app code. A compact MSAL Python sketch looks like this:
+
+```python
+import os
+
+import msal
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+SCOPES = ["openid", "profile", "offline_access", "User.Read"]
+
+app = msal.PublicClientApplication(
+    client_id=CLIENT_ID,
+    authority=AUTHORITY,
+)
+
+accounts = app.get_accounts()
+result = app.acquire_token_silent(SCOPES, account=accounts[0]) if accounts else None
+
+if not result:
+    flow = app.initiate_device_flow(scopes=SCOPES)
+    if "user_code" not in flow:
+        raise RuntimeError(f"device_flow_failed: {flow}")
+    print(flow["message"])
+    result = app.acquire_token_by_device_flow(flow)
+
+if "access_token" not in result:
+    raise RuntimeError(result.get("error_description", "silent_acquire_failed"))
+
+print(bool(result.get("access_token")))
+```
 
 ### Front-channel response modes and callback shapes
 
