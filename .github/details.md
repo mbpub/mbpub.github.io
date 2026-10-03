@@ -39,6 +39,7 @@ The script warns about invalid dates and relative Markdown links that escape `bl
 - Optionally add `<!-- tags: tag1, tag2 -->` within the first five lines. Tags power search filters.
 - Use relative links for assets and other posts. Links to indexed Markdown posts and standalone Markdown pages under `blog/` become SPA routes; use `#archive` for the archive page directly; image and asset paths resolve relative to the post.
 - Markdown files under `blog/` without a dated filename stay out of the manifest and Archive, but when linked directly they still render and use their first `# ` heading as the page title.
+- This can be used for standalone public profile pages such as `blog/projects/experience.md` that are linked from dated or indexed content.
 - HTTPS images may be hosted outside `blog/`; they load without sending a referrer.
 - Inline math uses `$...$`; block math uses `$$...$$` on its own block.
 - Supported math commands are intentionally minimal: superscripts `^`, subscripts `_`, `\frac{...}{...}`, `\sqrt{...}`, Greek names such as `\alpha` and `\Omega`, and a few operators such as `\cdot`, `\times`, `\pm`, `\leq`, `\geq`, `\neq`, `\approx`, `\to`, and `\infty`.

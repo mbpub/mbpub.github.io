@@ -1,8 +1,49 @@
-# Representative project work
+# Experience profile
 
-The following examples summarize representative project work across cloud platforms, platform engineering, software architecture, and technical leadership. They are written for public reference and omit customer, employer, and product-identifying details.
+This page summarizes my experience across cloud platforms, platform engineering, software architecture, technical leadership, and hands-on implementation. It focuses on technical scope, architectural themes, delivery responsibility, and selected representative work, while omitting customer, employer, and product-identifying details.
 
-## 1. Cloud platform modernization and SaaS delivery
+## Core technology profile
+
+- **Cloud and platform:** Azure, Kubernetes, Terraform, Azure DevOps, container platforms, managed cloud services
+- **Backend and architecture:** .NET, Python, distributed systems, microservices, APIs, messaging, integration patterns
+- **Data:** PostgreSQL, MongoDB, DuckDB, transactional and analytical workloads
+- **AI and knowledge systems:** OpenAI, Semantic Kernel, retrieval-augmented generation, tools and agents
+- **Leadership and delivery:** architecture, technical leadership, delivery planning, process improvement, regulated environments
+
+## Role scope
+
+- Architecture definition and modernization planning
+- Technical leadership for engineering and delivery teams
+- Platform and cloud operating model decisions
+- CI/CD, infrastructure, deployment, and release standards
+- Cross-team coordination from design through production rollout
+- Combination of hands-on implementation and leadership responsibility
+
+## Selected architecture themes
+
+- Microservices and service decomposition
+- Event-driven integration and asynchronous messaging
+- Containerized runtime platforms and Kubernetes-based operations
+- Infrastructure as code and GitOps-oriented delivery
+- AI integration in business applications with retrieval-based patterns
+- Data platform design for operational and analytical workloads
+
+## Technical foundation
+
+- Background in distributed systems, software architecture, embedded software, and data-intensive applications
+- Experience across C/C++, Java, .NET, JavaScript, Python, and SQL-based systems
+- Academic foundation in software architecture and distributed computing
+- Work spanning product development, platform engineering, and process definition
+
+## Certifications and publications
+
+- Professional Scrum Master
+- Doctoral background in computer science and software architecture
+- Technical publications and books in software development and architecture
+
+## Selected representative work
+
+### 1. Cloud platform modernization and SaaS delivery
 
 - Led the evolution of cloud-first SaaS platforms in regulated environments.
 - Moved delivery from tightly coupled application structures toward service-oriented and microservice-based architectures.
@@ -24,7 +65,7 @@ The following examples summarize representative project work across cloud platfo
 
 ---
 
-## 2. Kubernetes, containers, and platform operations
+### 2. Kubernetes, containers, and platform operations
 
 - Designed and supported containerized workloads for cloud-native application delivery.
 - Worked with Kubernetes-based runtime models for service deployment, scaling, and operational standardization.
@@ -47,71 +88,7 @@ The following examples summarize representative project work across cloud platfo
 
 ---
 
-## 3. Infrastructure as code and environment standardization
-
-- Implemented infrastructure as code to provision and evolve cloud environments in a controlled way.
-- Used declarative infrastructure definitions to reduce manual setup and improve repeatability.
-- Aligned infrastructure changes with application delivery pipelines and release processes.
-- Supported environment consistency across development, test, and production stages.
-
-**Representative technology use**
-
-- Terraform for infrastructure provisioning and change management.
-- Cloud resource definitions for networking, compute, registries, and supporting platform services.
-- CI/CD integration for automated validation and rollout of infrastructure changes.
-
-**Representative outcomes**
-
-- Reduced manual configuration effort and environment drift.
-- Improved reproducibility of platform setup and change tracking.
-- Enabled faster onboarding of new environments and more controlled operational change.
-
----
-
-## 4. DevOps, CI/CD, and delivery governance
-
-- Built and refined CI/CD processes for application and platform delivery.
-- Introduced delivery standards covering build, test, packaging, deployment, and release traceability.
-- Worked on DevOps and GitOps practices to connect development workflows with operational execution.
-- Contributed to process definition in regulated settings, including structured engineering procedures and controlled documentation.
-
-**Representative technology use**
-
-- Azure DevOps pipelines and repository workflows.
-- Automated build and deployment pipelines for services and infrastructure.
-- Git-based release controls and deployment promotion patterns.
-
-**Representative outcomes**
-
-- Shortened delivery cycles while maintaining controlled release processes.
-- Improved consistency between engineering teams and runtime environments.
-- Increased visibility into delivery status, deployment history, and operational readiness.
-
----
-
-## 5. Data platforms, integration, and analytics-oriented systems
-
-- Developed data-intensive solutions spanning transactional systems, integration workflows, and analytical processing.
-- Worked with structured and document-oriented data stores depending on workload and access patterns.
-- Supported architectures where operational data, reporting, and downstream processing had different technical requirements.
-- Designed integration approaches for distributed systems with service boundaries and asynchronous communication.
-
-**Representative technology use**
-
-- PostgreSQL and MongoDB for application and platform data workloads.
-- DuckDB for analytical and local processing scenarios.
-- Messaging and integration patterns for decoupled services.
-- GraphQL and API-based access patterns where flexible data access was required.
-
-**Representative outcomes**
-
-- Improved fit between data model, workload type, and system boundaries.
-- Supported data flows across operational and analytical use cases.
-- Reduced coupling between services through clearer integration patterns.
-
----
-
-## 6. AI-assisted and knowledge-based application features
+### 3. AI-assisted and knowledge-based application features
 
 - Implemented AI-supported application capabilities in business software contexts.
 - Worked on retrieval-augmented and tool-assisted patterns to connect language models with domain data and application workflows.
@@ -132,7 +109,7 @@ The following examples summarize representative project work across cloud platfo
 
 ---
 
-## 7. Technical leadership and engineering organization
+### 4. Technical leadership and engineering organization
 
 - Led engineering teams with responsibility across architecture, planning, prioritization, and delivery.
 - Worked at the intersection of product direction, technical implementation, and operational execution.
@@ -153,4 +130,3 @@ The following examples summarize representative project work across cloud platfo
 - Increased delivery predictability through clearer technical and process structures.
 - Supported teams in adopting modern cloud, platform, and engineering practices.
 
----

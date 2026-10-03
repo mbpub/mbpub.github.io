@@ -10,6 +10,11 @@ The result is this blog: a small collection of technical notes, generated and re
 
 Unless noted otherwise, the content on this site is shared under the [MIT License](https://en.wikipedia.org/wiki/MIT_License), without warranty or guarantee of fitness for any particular purpose.
 
+## Selected work
+
+- [My Experience Profile](./projects/experience.md)
+- [JS Book](https://github.com/mbpub/jsbook)
+
 ## Reference pages
 
 - [Using Engina-MD](./engina/2025-01-10-How-To-Use-Engina-MD.md)
