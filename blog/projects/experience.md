@@ -43,7 +43,7 @@ This page summarizes my experience across cloud platforms, platform engineering,
 - Technical publications and books in software development and architecture
 - Professional Scrum Master
 
-## Selected representative work
+## Representative work
 
 The following use cases were selected because they reflect recurring responsibilities across architecture, delivery, platform engineering, and hands-on implementation.
 
