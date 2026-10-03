@@ -95,6 +95,105 @@ flowchart LR
     X -->|returns payloads mapped into| M
 ```
 
+#### Kiota-generated client shape
+
+The current Python SDK is largely generated rather than hand-written. Microsoft Graph uses [Kiota](https://learn.microsoft.com/openapi/kiota/overview) to generate request builders, operation methods, and model classes from the Graph description. That generation model explains several SDK patterns that appear throughout this page:
+
+| Pattern | Why it exists |
+|---|---|
+| long builder names such as `UsersRequestBuilder` | generated types mirror Graph path structure |
+| `to_get_request_information()` | a builder can emit a reusable `RequestInformation` object before sending |
+| `with_url(...)` | the builder can continue from a raw service-provided URL such as `@odata.nextLink` |
+| per-operation request configuration types | query parameters and headers are generated from the operation description |
+
+```python
+request_info = client.users.to_get_request_information()
+print(request_info.http_method)
+
+page = await client.users.get()
+if page and page.odata_next_link:
+    next_page = await client.users.with_url(page.odata_next_link).get()
+```
+
+In that pattern, the same builder can either construct a request object or execute the request directly. The raw REST path still exists underneath the fluent surface, which is why features such as pagination, delta tracking, and batch requests often connect back to `RequestInformation` or `with_url(...)`.
+
+#### API versions and the beta SDK
+
+Microsoft Graph has two API versions: [`v1.0`](https://learn.microsoft.com/graph/api/overview?view=graph-rest-1.0) for generally available APIs and [`beta`](https://learn.microsoft.com/graph/api/overview?view=graph-rest-beta) for preview APIs that can change. The main `msgraph-sdk` package targets the v1.0 metadata. For preview-only APIs, Microsoft publishes a separate [`msgraph-beta-sdk`](https://pypi.org/project/msgraph-beta-sdk/) package and the corresponding [`msgraph-beta-sdk-python`](https://github.com/microsoftgraph/msgraph-beta-sdk-python) repository.
+
+```bash
+uv add msgraph-beta-sdk azure-identity
+```
+
+```python
+from azure.identity.aio import DeviceCodeCredential
+from msgraph_beta import GraphServiceClient
+
+credential = DeviceCodeCredential(
+    tenant_id=TENANT_ID,
+    client_id=CLIENT_ID,
+)
+client = GraphServiceClient(credential, scopes=["User.Read"])
+```
+
+The version choice is both an endpoint choice and a client-shape choice. A beta-only property or action might not exist in the v1.0-generated Python package at all, so the beta package is the clearer fit when the code is intentionally targeting preview Graph surface. The beta endpoint is intended for development and evaluation rather than production use.
+
+#### Middleware pipeline and request adapters
+
+The Graph Python client sends requests through a request adapter and an HTTP middleware pipeline. The default pipeline already includes core behaviors such as authentication, redirect handling, retry handling, and telemetry. Custom behavior is added by creating an HTTP client with middleware and then passing that through a `GraphRequestAdapter`. The reference walkthrough for this pattern is in [Customize the Microsoft Graph SDK service client](https://learn.microsoft.com/graph/sdks/customize-client?tabs=Python).
+
+```python
+from kiota_authentication_azure.azure_identity_authentication_provider import (
+    AzureIdentityAuthenticationProvider,
+)
+from kiota_http.middleware.middleware import BaseMiddleware
+from msgraph import GraphServiceClient
+from msgraph.graph_request_adapter import GraphRequestAdapter
+from msgraph_core import GraphClientFactory
+
+
+class PrintUrlMiddleware(BaseMiddleware):
+    async def send(self, request, transport):
+        print(request.method, request.url)
+        return await super().send(request, transport)
+
+
+auth_provider = AzureIdentityAuthenticationProvider(credential, scopes=SCOPES)
+middleware = GraphClientFactory.get_default_middleware(options=None)
+middleware.append(PrintUrlMiddleware())
+http_client = GraphClientFactory.create_with_custom_middleware(middleware)
+adapter = GraphRequestAdapter(auth_provider, http_client)
+client = GraphServiceClient(request_adapter=adapter)
+```
+
+That structure is where cross-cutting HTTP behavior lives. Authentication is not hard-coded into each generated request builder. The builders construct request information, while the adapter and middleware pipeline handle transport concerns.
+
+#### National clouds and base URLs
+
+Graph is not only the global `https://graph.microsoft.com` endpoint. The SDK core layer also exposes [`NationalClouds`](https://learn.microsoft.com/graph/deployments) and `APIVersion` values so the client can target sovereign environments such as US Government, DoD, or China. The SDK-specific guidance is in [Access national cloud deployments with the Microsoft Graph SDKs](https://learn.microsoft.com/graph/sdks/national-clouds?tabs=Python).
+
+```python
+from kiota_authentication_azure.azure_identity_authentication_provider import (
+    AzureIdentityAuthenticationProvider,
+)
+from msgraph import GraphServiceClient
+from msgraph.graph_request_adapter import GraphRequestAdapter
+from msgraph_core import APIVersion, GraphClientFactory, NationalClouds
+
+SCOPES = ["https://graph.microsoft.us/.default"]
+
+auth_provider = AzureIdentityAuthenticationProvider(credential, scopes=SCOPES)
+http_client = GraphClientFactory.create_with_default_middleware(
+    api_version=APIVersion.v1,
+    host=NationalClouds.US_GOV,
+)
+adapter = GraphRequestAdapter(auth_provider, http_client)
+adapter.base_url = "https://graph.microsoft.us/v1.0"
+client = GraphServiceClient(request_adapter=adapter)
+```
+
+In that pattern, both the token audience and the Graph service root change together. A global `https://graph.microsoft.com/.default` scope is not interchangeable with `https://graph.microsoft.us/.default`, and access tokens issued for one cloud are not reusable against another cloud.
+
 The same generated request configuration layer also carries Graph query options. In Graph, options such as `$filter`, `$select`, `$top`, and the pagination links returned as `@odata.nextLink` follow the [OData system query option model](https://learn.microsoft.com/odata/concepts/queryoptions-overview), with Graph-specific behavior documented in [Customize Microsoft Graph responses with query parameters](https://learn.microsoft.com/graph/query-parameters).
 
 #### Query parameters, OData options, and pagination
@@ -205,6 +304,19 @@ async def sync_users(delta_link: str | None = None) -> str:
 In that pattern, the SDK handles the delta endpoint through generated builders and response models, but it does not store the token between runs. The saved `odata_delta_link` is the tracking checkpoint. Graph encodes the state token and the original query shape into that URL, so later requests should reuse the returned URL directly instead of rebuilding the delta request manually. Graph delta behavior is documented in [Use delta query to track changes in Microsoft Graph data](https://learn.microsoft.com/graph/delta-query-overview).
 
 Delta merge logic is resource-specific. Some resources can return removed objects instead of only active objects, so the local-state merge step has to account for deletes and tombstones in addition to ordinary creates and updates.
+
+For directory-style delta responses, a removed object can appear through `additional_data` with an `@removed` payload instead of as a normal active object shape:
+
+```python
+for user in page.value or []:
+    removed = user.additional_data.get("@removed") if user.additional_data else None
+    if removed:
+        print(f"remove local copy of {user.id}: {removed}")
+    else:
+        print(f"upsert local copy of {user.id}")
+```
+
+Delta results can also be eventually consistent. A just-written change might not appear immediately in the next delta page because of replication delays. In that case, the next-link or delta-link URL is retried later rather than replaced with a new query shape.
 
 #### HTTP batch requests
 
@@ -440,6 +552,17 @@ Permission selection becomes simpler when it starts from the operation being imp
 | read mailbox data | mail delegated permissions for the selected endpoint | mail application permissions for the selected endpoint |
 
 The smallest useful permission set is determined by both the Graph endpoint and the access model. In delegated access, the user must still have rights over the target object even when the delegated scope is present.
+
+### Permission grants versus resource authorization
+
+Graph permissions and target-resource authorization are related but separate checks. The app registration determines what the application is allowed to ask Graph to do. The target workload still decides whether the specific object can be accessed in that context.
+
+| Layer | Example question |
+|---|---|
+| app permission grant | does the token contain `Files.Read.All` or `Mail.Send`? |
+| workload authorization | can this user or app actually access this SharePoint file, mailbox, or site? |
+
+That distinction matters most in workloads that already have their own authorization model, such as SharePoint, OneDrive, and Exchange. A valid token with a Graph permission can still receive access denied if the underlying site, document library, file, or mailbox is not available to that principal.
 
 ## Python SDK setup
 
@@ -1949,6 +2072,54 @@ flowchart LR
     E --> F[content]
 ```
 
+### Large file uploads and upload sessions
+
+For larger files, Graph uses an upload-session pattern instead of a single request body. The application first creates an upload session and then uploads the file in ranges. The Python core package includes `LargeFileUploadTask` to manage those chunked PUT requests. The same pattern applies to OneDrive and to SharePoint document libraries because both are exposed through drives and drive items.
+
+```python
+from pathlib import Path
+
+from msgraph.generated.drives.item.items.item.create_upload_session.create_upload_session_post_request_body import (
+    CreateUploadSessionPostRequestBody,
+)
+from msgraph.generated.models.drive_item import DriveItem
+from msgraph.generated.models.drive_item_uploadable_properties import (
+    DriveItemUploadableProperties,
+)
+from msgraph_core.tasks.large_file_upload import LargeFileUploadTask
+
+FILE_PATH = Path("large-report.zip")
+PARENT_FOLDER_ITEM_ID = "<target-folder-item-id>"
+
+upload_body = CreateUploadSessionPostRequestBody()
+upload_body.item = DriveItemUploadableProperties(
+    name=FILE_PATH.name,
+    file_size=FILE_PATH.stat().st_size,
+)
+
+upload_session = await (
+    client.me
+    .drive
+    .items
+    .by_drive_item_id(PARENT_FOLDER_ITEM_ID)
+    .create_upload_session
+    .post(upload_body)
+)
+
+with FILE_PATH.open("rb") as file_stream:
+    task = LargeFileUploadTask(
+        upload_session=upload_session,
+        request_adapter=client.request_adapter,
+        stream=file_stream,
+        parsable_factory=DriveItem,
+    )
+    result = await task.upload()
+
+uploaded_item = result.item_response
+```
+
+That pattern is used when the file should be transferred in resumable chunks rather than in one request. The REST and SDK guidance is in [driveItem createUploadSession](https://learn.microsoft.com/graph/api/driveitem-createuploadsession?view=graph-rest-1.0) and [Upload large files using the Microsoft Graph SDKs](https://learn.microsoft.com/graph/sdks/large-file-upload?tabs=Python).
+
 ### Permission mapping for OneDrive access
 
 The required permissions depend on whether the code reads only the signed-in user's drive or a different user's drive in application context.
@@ -1980,6 +2151,8 @@ These failures are usually diagnosed by checking four things in order:
 2. endpoint compatibility with that token type
 3. app registration permissions and consent state
 4. target-object access rights, especially for SharePoint content
+
+Read-after-write behavior can also be affected by replication timing. A create or update operation can succeed and still not appear immediately in the next list, search, or delta response. That pattern is usually handled with a short retry delay and by reusing the same continuation or delta URL when the workload supports one.
 
 ## Flow selection summary
 
