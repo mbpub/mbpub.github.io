@@ -1,6 +1,6 @@
 # About
 
-This site is a collection of technical notes and reference pages on software, cloud, and related topics. Content is created with AI assistance and reviewed by hand.
+This web site is a collection of technical notes and reference pages on software, cloud, and related topics. Content is created with AI assistance and reviewed by hand.
 
 > The dates in post filenames are used for ordering and routing and do not necessarily match when the original notes were written or when a page was first drafted.
 

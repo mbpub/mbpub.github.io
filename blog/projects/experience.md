@@ -4,11 +4,13 @@ This page summarizes my experience across cloud platforms, platform engineering,
 
 ## Core technology profile
 
-- **Cloud and platform:** Azure, Kubernetes, Terraform, Azure DevOps, container platforms, managed cloud services
-- **Backend and architecture:** .NET, Python, distributed systems, microservices, APIs, messaging, integration patterns
-- **Data:** PostgreSQL, MongoDB, DuckDB, transactional and analytical workloads
-- **AI and knowledge systems:** OpenAI, Semantic Kernel, retrieval-augmented generation, tools and agents
-- **Leadership and delivery:** architecture, technical leadership, delivery planning, process improvement, regulated environments
+| Area | Focus |
+| --- | --- |
+| *Cloud and platform* | Azure, Kubernetes, Terraform, Azure DevOps, container platforms, managed cloud services |
+| *Backend and architecture* | .NET, Python, distributed systems, microservices, APIs, messaging, integration patterns |
+| *Data* | PostgreSQL, MongoDB, DuckDB, transactional and analytical workloads |
+| *AI and knowledge systems* | OpenAI, Semantic Kernel, retrieval-augmented generation, tools and agents |
+| *Leadership and delivery* | architecture, technical leadership, delivery planning, process improvement, regulated environments |
 
 ## Role scope
 
@@ -42,6 +44,8 @@ This page summarizes my experience across cloud platforms, platform engineering,
 - Professional Scrum Master
 
 ## Selected representative work
+
+The following use cases were selected because they reflect recurring responsibilities across architecture, delivery, platform engineering, and hands-on implementation.
 
 ### 1. Cloud platform modernization and SaaS delivery
 
