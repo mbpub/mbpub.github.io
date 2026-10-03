@@ -18,7 +18,7 @@ if [[ -z "$SERVER_PYTHON" ]]; then
   exit 1
 fi
 
-SERVER_PORT="${PORT:-8000}"
+SERVER_PORT="${PORT:-8001}"
 if [[ ! "$SERVER_PORT" =~ ^[0-9]+$ ]] || (( SERVER_PORT < 1 || SERVER_PORT > 65535 )); then
   printf 'PORT must be a number between 1 and 65535.\n' >&2
   exit 1
