@@ -41,8 +41,9 @@
 
 ### April
 
-- 2026-04-04 - [Argo CD on AWS EKS with Azure DevOps Git Repo](<cloud/2026-04-04-Argo-CD.md>)
-- 2026-04-03 - [Terraform on AWS](<cloud/2026-04-03-Terraform.md>)
+- 2026-04-08 - [Argo CD on AWS EKS with Azure DevOps Git Repo](<cloud/2026-04-08-Argo-CD.md>)
+- 2026-04-05 - [Terraform on AWS](<cloud/2026-04-05-Terraform.md>)
+- 2026-04-04 - [Helm chart for a Python app on AKS and EKS](<cloud/2026-04-04-Helm-Chart.md>)
 - 2026-04-02 - [Kubernetes Fundamentals](<cloud/2026-04-02-K8s.md>)
 
 ### March
