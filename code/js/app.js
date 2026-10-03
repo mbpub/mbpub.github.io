@@ -982,7 +982,16 @@ async function renderMermaidBlocks(blocks) {
     startOnLoad: false,
     securityLevel: "strict",
     theme: "base",
-    themeVariables: mermaidThemeVariables()
+    themeVariables: mermaidThemeVariables(),
+    themeCSS: `
+      .node rect,
+      .node polygon,
+      .node circle,
+      .node ellipse,
+      .node path {
+        stroke-width: 2px;
+      }
+    `
   });
 
   for (const [index, block] of blocks.entries()) {
