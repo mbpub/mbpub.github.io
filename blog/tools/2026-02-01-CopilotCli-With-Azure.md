@@ -184,12 +184,17 @@ winget install GitHub.cli
 gh auth login
 
 winget install -h Docker.sbx
+sbx settings set telemetry.disabled true
+sbx daemon restart
+
 sbx secret set github --command 'gh auth token'
 sbx
 
 cd /path/to/project
 sbx run copilot
 ```
+
+Docker documents `telemetry.disabled` as the setting that disables usage analytics for the local `sbx` CLI and daemon, including the MCP gateway. The CLI uses the setting on the next invocation, and the daemon applies it after restart.
 
 Sandboxed Copilot can receive configuration through secrets, direct environment variables, or a shell env file passed to `sbx run`. Docker also documents [`sbxenv.yaml` environment files](https://docs.docker.com/ai/sandboxes/configuration/environment-files/) for declaring workspace mounts and sandbox settings. Together, these make it possible to keep the Copilot process isolated while still passing provider configuration such as Azure Foundry endpoint and model settings into the container.
 
