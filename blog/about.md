@@ -2,7 +2,7 @@
 
 This web site contains technical notes and reference pages on software, cloud, and related topics. Content is created with AI assistance and reviewed.
 
-> The dates in post filenames are used for ordering and do not match when a page was drafted.
+> The dates in post links are used for ordering and may not match time when a page was drafted.
 
 ## Selected work
 

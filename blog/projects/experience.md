@@ -121,7 +121,7 @@ AI integration work focused on connecting language models, domain knowledge, and
 **Technology focus**
 
 - [OpenAI](https://openai.com/)-based integrations.
-- [Microsoft Agent Framework](https://learn.microsoft.com/en-us/agent-framework/) / [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/microsoft-extensions-ai) / [Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/) and agent/tool orchestration patterns.
+- [Microsoft Agent Framework](https://learn.microsoft.com/en-us/agent-framework/) / [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/microsoft-extensions-ai) / [Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/) and agent / tool orchestration patterns.
 - Retrieval-augmented generation approaches for domain-specific knowledge access.
 
 **Delivery outcomes**
