@@ -64,6 +64,7 @@
 - 2026-02-13 - [Multi-Temporal Time Series in SQL](<development/2026-02-13-Multi-Temporal-TimeSeries.md>)
 - 2026-02-12 - [Multi-model chat and local RAG with Microsoft.Extensions.AI](<development/2026-02-12-LLM-Chat-With-RAG.md>)
 - 2026-02-02 - [Vue SPA in the Browser Without Node.js](<development/2026-02-02-Vue-in-Browser.md>)
+- 2026-02-01 - [Using GitHub Copilot CLI with Azure Foundry Models](<tools/2026-02-01-CopilotCli-With-Azure.md>)
 
 ### January
 

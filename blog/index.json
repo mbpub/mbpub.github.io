@@ -34,6 +34,7 @@
   {"path":"development/2026-02-13-Multi-Temporal-TimeSeries.md","title":"Multi-Temporal Time Series in SQL","date":"2026-02-13","tags":["sql","duckdb","timeseries"]},
   {"path":"development/2026-02-12-LLM-Chat-With-RAG.md","title":"Multi-model chat and local RAG with Microsoft.Extensions.AI","date":"2026-02-12","tags":["csharp","dotnet","llm","rag","microsoft-extensions-ai"]},
   {"path":"development/2026-02-02-Vue-in-Browser.md","title":"Vue SPA in the Browser Without Node.js","date":"2026-02-02","tags":["vue","javascript","spa"]},
+  {"path":"tools/2026-02-01-CopilotCli-With-Azure.md","title":"Using GitHub Copilot CLI with Azure Foundry Models","date":"2026-02-01","tags":["copilot","azure","foundry"]},
   {"path":"software/2026-01-04-Engineering-Leadership-Topics.md","title":"Engineering leadership in practice","date":"2026-01-04","tags":["leadership","engineering","management"]},
   {"path":"software/2026-01-03-Stakeholder-Communication.md","title":"Stakeholder communication in software delivery","date":"2026-01-03","tags":["stakeholders","communication","leadership"]},
   {"path":"software/2026-01-02-Software-Stakeholders.md","title":"Software stakeholders in delivery systems","date":"2026-01-02","tags":["stakeholders","enterprise","leadership"]},
