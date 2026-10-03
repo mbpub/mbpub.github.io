@@ -1022,6 +1022,7 @@ function renderArchive({ page = 1, year = "", query = "", tag = "" } = {}) {
 
 async function copyHeadingLink(button, url) {
   const originalLabel = button.getAttribute("aria-label") || "Copy heading link";
+  const originalText = button.dataset.originalIcon || button.textContent || "⛓";
 
   try {
     await navigator.clipboard.writeText(url);
@@ -1033,7 +1034,7 @@ async function copyHeadingLink(button, url) {
   }
 
   window.setTimeout(() => {
-    button.textContent = "🔗";
+    button.textContent = originalText;
     button.setAttribute("aria-label", originalLabel);
   }, 1500);
 }
@@ -1075,6 +1076,7 @@ function createTableOfContents(post, article) {
     copyButton.type = "button";
     copyButton.className = "heading-copy-button";
     copyButton.textContent = "⛓";
+    copyButton.dataset.originalIcon = copyButton.textContent;
     copyButton.setAttribute("aria-label", "Copy heading link");
     copyButton.title = "Copy heading link";
     copyButton.addEventListener("click", () => {

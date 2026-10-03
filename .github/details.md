@@ -66,7 +66,7 @@ The site uses bundled local webfonts from `code/css/inter/` and `code/css/source
 - When `blog/cover.md` exists, it becomes the Home page and remains excluded from Archive.
 - If `blog/cover.md` contains `<!-- last -->`, the marker is replaced with a section linking to up to five latest dated posts.
 - Browser tab titles combine the configured blog name with the current post or page title.
-- Post headings include copy-link buttons for direct section links.
+- Post headings include copy-link buttons for direct section links. After copy feedback, the button returns to its original chain icon.
 - The generator can emit `blog/rss.xml` and `blog/atom.xml` for the latest five public posts when `config.json` defines `blogUrl`; `index.html` advertises them with `<link rel="alternate">` tags and the footer shows icon-only links to both feeds.
 - Archive shows up to 10 posts per page. The current page is bookmarkable and the archive keeps its selected year, query, and tag in the URL; changing the year, query, or tag resets to page 1.
 - The Blog archive shows each year's post count, includes title/tag filtering, and can be filtered by available post years and tags.
