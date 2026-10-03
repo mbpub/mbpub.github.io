@@ -370,6 +370,119 @@ async def callback(request: Request, code: str | None = None, state: str | None 
 
 With tenant-specific values, `OIDC_CONFIG_URL` points to `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`, and `REDIRECT_URL` must exactly match one of the redirect URIs registered on the app registration. In production, the ID token still needs signature, issuer, audience, and expiration validation against the keys exposed through `jwks_uri`.
 
+### Alternative FastAPI implementation with Authlib
+
+The same Entra ID sign-in flow can also be expressed through `Authlib`'s Starlette client integration. In this version, discovery, authorization-request construction, code exchange, and ID token parsing are delegated to the library instead of being written out step by step in the application code.
+
+For a local setup, the Entra app registration is configured as a **Web** platform with redirect URI `http://localhost:8000/auth/callback`, and the shell environment provides:
+
+- `TENANT_ID`
+- `CLIENT_ID`
+- `CLIENT_SECRET`
+- `SESSION_SECRET`
+- `REDIRECT_URI`
+
+Relative to the previous example, `TENANT_ID` is used to derive the authority and discovery URL, `REDIRECT_URI` serves the same role as `REDIRECT_URL`, and `OIDC_CONFIG_URL` is no longer passed directly because Authlib resolves discovery from `server_metadata_url`.
+
+The example uses these Python packages:
+
+- `fastapi` for the web application and route handlers
+- `uvicorn[standard]` to run the ASGI app locally
+- `authlib` for the OpenID Connect client integration
+- `itsdangerous` for signed session data used by `SessionMiddleware`
+- `starlette` for the underlying ASGI toolkit and session middleware
+
+With the code shown here, the directly used pieces are FastAPI, Starlette session middleware, Authlib, and a local ASGI server such as Uvicorn.
+
+To run the sample locally:
+
+```bash
+uvicorn main:app --reload
+```
+
+Then open `http://localhost:8000`.
+
+```python
+import os
+
+from authlib.integrations.starlette_client import OAuth
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.middleware.sessions import SessionMiddleware
+
+app = FastAPI()
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.environ["SESSION_SECRET"],
+)
+
+tenant_id = os.environ["TENANT_ID"]
+client_id = os.environ["CLIENT_ID"]
+client_secret = os.environ["CLIENT_SECRET"]
+redirect_uri = os.environ.get("REDIRECT_URI", "http://localhost:8000/auth/callback")
+
+authority = f"https://login.microsoftonline.com/{tenant_id}/v2.0"
+
+oauth = OAuth()
+oauth.register(
+    name="azure",
+    client_id=client_id,
+    client_secret=client_secret,
+    # Discovery is still used, but Authlib resolves it from this metadata URL.
+    server_metadata_url=f"{authority}/.well-known/openid-configuration",
+    client_kwargs={"scope": "openid profile email"},
+)
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    user = request.session.get("user")
+    if user:
+        return f"""
+        <h1>Signed in</h1>
+        <p><b>Name:</b> {user.get("name")}</p>
+        <p><b>Email:</b> {user.get("preferred_username") or user.get("email")}</p>
+        <pre>{user}</pre>
+        <p><a href="/logout">Logout</a></p>
+        """
+    return """
+    <h1>FastAPI Azure OIDC Sample</h1>
+    <p><a href="/login">Login with Microsoft</a></p>
+    """
+
+
+@app.get("/login")
+async def login(request: Request):
+    # Authlib creates the authorization redirect and stores request state in the session.
+    return await oauth.azure.authorize_redirect(request, redirect_uri)
+
+
+@app.get("/auth/callback")
+async def auth_callback(request: Request):
+    token = await oauth.azure.authorize_access_token(request)
+    user = token.get("userinfo")
+    if not user:
+        user = await oauth.azure.parse_id_token(request, token)
+    request.session["user"] = dict(user)
+    return RedirectResponse(url="/")
+
+
+@app.get("/logout")
+async def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse(url="/")
+```
+
+The earlier FastAPI example keeps the protocol mechanics visible in application code by fetching the discovery document, generating PKCE values, building the authorization redirect, posting to the token endpoint, and checking the `nonce` explicitly. The Authlib version moves those operations behind `authorize_redirect`, `authorize_access_token`, and `parse_id_token`.
+
+As in the earlier example, the callback URL configured in Entra ID must exactly match `REDIRECT_URI`. The application still relies on server-side session storage through `SessionMiddleware`, and production use still requires a strong session secret and the library's normal token-validation path.
+
+| aspect | detailed FastAPI example above | Authlib alternative |
+| --- | --- | --- |
+| protocol steps in application code | discovery fetch, PKCE generation, redirect parameters, token POST, nonce check are explicit | discovery, redirect construction, code exchange, and ID token parsing are library calls |
+| session data managed directly by the app | `state`, `nonce`, `code_verifier`, selected user claims, and access token | authenticated user claims are stored in the session; protocol handling is delegated to the library |
+| primary emphasis | authorization code flow and OIDC request/response structure | FastAPI integration with a higher-level OIDC client |
+
 #### Python example: Key Vault access with the same app registration
 
 For the direct Key Vault example below, only `TENANT_ID`, `CLIENT_ID`, and `CLIENT_SECRET` are used. `OIDC_CONFIG_URL` and `REDIRECT_URL` belong to the browser sign-in flow rather than the Azure SDK client-credentials call.
