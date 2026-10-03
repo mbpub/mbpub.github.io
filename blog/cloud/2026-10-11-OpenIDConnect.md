@@ -1884,9 +1884,9 @@ Common `response_type` variations:
 
 The hybrid flow keeps the authorization code exchange while also returning one or more values in the initial browser redirect. As with the implicit flow, providers can support `fragment` or `form_post` response modes for the authorization response.
 
-### Device Authorization Grant with OIDC scopes
+### Device Authorization Grant with OIDC scopes (Device Code Flow)
 
-The [OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628) is not one of the OIDC Core flow names, but it is commonly used with the `openid` scope for devices that cannot handle a standard browser redirect. A device or CLI obtains a device code, the user completes authentication on another device, and the original device polls the token endpoint.
+The [OAuth 2.0 Device Authorization Grant](https://www.rfc-editor.org/rfc/rfc8628), often referred to in practice as the **Device Code Flow**, is not one of the OIDC Core flow names, but it is commonly used with the `openid` scope for devices that cannot handle a standard browser redirect. A device or CLI obtains a device code, the user completes authentication on another device, and the original device polls the token endpoint.
 
 Well-known URL note:
 
@@ -1962,6 +1962,58 @@ Common variations:
 - the device authorization endpoint can be provider-specific and may also appear in discovery metadata
 - polling responses commonly return interim errors such as `authorization_pending` or `slow_down`
 - some providers issue refresh tokens only when `offline_access` is requested and allowed for that client type
+
+### Client Credentials Flow (OAuth 2.0 client credentials grant)
+
+The OAuth 2.0 **client credentials grant**, often referred to in practice as the **Client Credentials Flow**, is not one of the OIDC Core flow names. It is a workload-to-workload token flow with no signed-in end user, so it does not authenticate a user and does not normally return an ID token. The earlier Key Vault example in this document uses this application-identity pattern.
+
+Well-known URL note:
+
+- the starting point can still be the standard OIDC discovery document: `https://issuer.example.com/.well-known/openid-configuration`
+- the relevant discovered endpoint is usually `token_endpoint`
+- there is no browser redirect step and no client-credentials-specific well-known URL
+
+A simplified sequence:
+
+```mermaid
+sequenceDiagram
+    participant A as Application
+    participant I as Identity Provider
+    participant R as Resource API
+
+    A->>I: Send client_id and client secret or client assertion
+    I-->>A: Return access token
+    A->>R: Call API with access token
+    R-->>A: Return protected resource response
+```
+
+Typical token request:
+
+```text
+POST https://issuer.example.com/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&
+client_id=service-client&
+client_secret=replace-with-secret&
+scope=https%3A%2F%2Fvault.azure.net%2F.default
+```
+
+Example token response:
+
+```json
+{
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "access_token": "eyJraWQiOiJrMSIs..."
+}
+```
+
+Common variations:
+
+- some providers use `scope`, while others use a resource-style parameter or provider-specific audience value
+- the client can authenticate with a secret, a private-key client assertion, a certificate-backed assertion, or another confidential-client mechanism
+- the issued token represents the application itself, not a delegated user session
 
 ### Offline access
 
