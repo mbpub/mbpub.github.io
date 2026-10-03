@@ -36,11 +36,11 @@
 
 ### May
 
-- 2026-05-20 - [Azure Well Architected Framework Parts](<cloud/2026-05-20-Azure-Well-Architected.md>)
+- 2026-05-20 - [Reading an Azure architecture through the Well-Architected Framework](<cloud/2026-05-20-Azure-Well-Architected.md>)
 - 2026-05-10 - [Azure and AWS service mapping](<cloud/2026-05-10-Azure-AWS.md>)
-- 2026-05-04 - [Engineering Leadership Topics](<software/2026-05-04-Engineering-Leadership-Topics.md>)
-- 2026-05-03 - [Stakeholder Communication](<software/2026-05-03-Stakeholder-Communication.md>)
-- 2026-05-02 - [Software Stakeholders](<software/2026-05-02-Software-Stakeholders.md>)
+- 2026-05-04 - [Engineering leadership in practice](<software/2026-05-04-Engineering-Leadership-Topics.md>)
+- 2026-05-03 - [Stakeholder communication in software delivery](<software/2026-05-03-Stakeholder-Communication.md>)
+- 2026-05-02 - [Software stakeholders in delivery systems](<software/2026-05-02-Software-Stakeholders.md>)
 
 ### April
 
