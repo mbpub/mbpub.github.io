@@ -67,7 +67,7 @@ export COPILOT_MODEL=<deployment-id>
 Related runtime settings include the following:
 
 ```bash
- export COPILOT_OFFLINE=true
+export COPILOT_OFFLINE=true
 ```
 
 To start `copilot` with client telemetry disabled:
@@ -100,11 +100,11 @@ The `providers.json` variant is:
 ```bash
 cop2() {
 
- export COPILOT_OFFLINE=true
- export MY_AZURE_COPILOT_API_KEY="..."
- export COPILOT_PROVIDERS_CONFIG="${2:-$HOME/.copilot/providers.json}"
+export COPILOT_OFFLINE=true
+export MY_AZURE_COPILOT_API_KEY="..."
+export COPILOT_PROVIDERS_CONFIG="${2:-$HOME/.copilot/providers.json}"
 
- copilot --disable-client-telemetry --model my-provider/my-model "$@"
+copilot --disable-client-telemetry --model my-provider/my-model "$@"
 }
 ```
 
@@ -156,3 +156,102 @@ export COPILOT_MODEL=deepseek-flash
 Select the model with `--model deepseek/deepseek-flash` when using `providers.json`, or with `COPILOT_MODEL=deepseek-flash` when using environment variables.
 
 DeepSeek also documents `deepseek-v4-pro` on the same Responses API endpoint. For that model, replace `deepseek-flash` with `deepseek-v4-pro`. The DeepSeek Responses API guide documents image input for `deepseek-flash`.
+
+## Appendix: Docker SBX for Copilot CLI
+
+[Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) provides an `sbx` CLI for running tools such as Copilot inside a containerized sandbox. The Docker documentation for installation, the Copilot agent page, credentials, environment files, and settings is:
+
+- [Install Docker Sandboxes](https://docs.docker.com/ai/sandboxes/install/)
+- [Copilot with Docker Sandboxes](https://docs.docker.com/ai/sandboxes/agents/copilot/)
+- [Configure credentials and secrets](https://docs.docker.com/ai/sandboxes/configuration/credentials/)
+- [Use environment files](https://docs.docker.com/ai/sandboxes/configuration/environment-files/)
+- [Configure settings](https://docs.docker.com/ai/sandboxes/configuration/settings/)
+- [Use sandboxes and workspaces](https://docs.docker.com/ai/sandboxes/usage/)
+
+On Windows, the setup starts by enabling the Hypervisor Platform feature in PowerShell:
+
+```powershell
+Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All
+```
+
+The remaining setup is done from Bash. This installs the GitHub CLI and Docker Sandboxes CLI, authenticates GitHub, stores a `github` secret for the sandbox from `gh auth token`, creates or signs in to the Docker sandbox environment, and runs Copilot inside the sandbox:
+
+```bash
+export DO_NOT_TRACK=true
+export GH_TELEMETRY=false
+
+winget install GitHub.cli
+gh auth login
+
+winget install -h Docker.sbx
+sbx secret set github --command 'gh auth token'
+sbx
+
+cd /path/to/project
+sbx run copilot
+```
+
+Sandboxed Copilot can receive configuration through secrets, direct environment variables, or a shell env file passed to `sbx run`. Docker also documents [`sbxenv.yaml` environment files](https://docs.docker.com/ai/sandboxes/configuration/environment-files/) for declaring workspace mounts and sandbox settings. Together, these make it possible to keep the Copilot process isolated while still passing provider configuration such as Azure Foundry endpoint and model settings into the container.
+
+When Copilot should use an external model provider instead of a sandbox-local model endpoint, the Docker sandbox local model server can be disabled before restarting the daemon:
+
+```bash
+sbx settings set model.server.enabled false
+sbx daemon restart
+
+sbx run --env-file /path/to/copilot.env copilot
+```
+
+With the local model server disabled, Copilot uses the provider configuration passed into the sandbox. For Azure Foundry, the same environment variables from the earlier section can be placed in an env file and then injected with `--env-file`:
+
+```bash
+COPILOT_PROVIDER_BASE_URL=https://<your-hub-id>.services.ai.azure.com/
+COPILOT_PROVIDER_TYPE=azure
+COPILOT_PROVIDER_API_KEY=...
+COPILOT_PROVIDER_WIRE_API=responses
+COPILOT_MODEL=<deployment-id>
+```
+
+The sandbox can then run Copilot with that configuration:
+
+```bash
+sbx run --env-file /path/to/copilot.env copilot
+```
+
+For one-off values, `sbx run --env ... copilot` can be used instead of `--env-file`. Persistent secret values can be stored with `sbx secret set ...` as documented in the Docker Sandboxes credentials documentation.
+
+`providers.json` also works in a sandbox, but sandboxes do not automatically use user-level host configuration. A host file such as `~/.copilot/providers.json` is therefore not picked up unless that file is made available inside the sandbox and `COPILOT_PROVIDERS_CONFIG` points to its in-sandbox path. When `providers.json` uses `apiKeyCommand`, that command runs inside the sandbox, so any referenced environment variables or helper commands must also exist inside the sandbox.
+
+Docker documents that `sbx run` mounts the current directory when no workspace path is passed, and that additional directories can be mounted as extra workspaces. That makes two straightforward layouts possible:
+
+1. Put `providers.json` in the primary mounted project and set `COPILOT_PROVIDERS_CONFIG` to that project-local path.
+2. Mount a separate config directory read-only and set `COPILOT_PROVIDERS_CONFIG` to the mounted target path inside the sandbox.
+
+For example, this mounts a separate config directory at `/workspace/copilot-config` and then points Copilot at `providers.json` from that location:
+
+```bash
+sbx run --env COPILOT_PROVIDERS_CONFIG=/workspace/copilot-config/providers.json \
+  copilot /path/to/project /path/to/copilot-config:/workspace/copilot-config:ro \
+  -- --model my-provider/my-model
+```
+
+The same sandbox launch can also be driven by a plain shell env file:
+
+```bash
+MY_AZURE_COPILOT_API_KEY=...
+COPILOT_PROVIDERS_CONFIG=/workspace/copilot-config/providers.json
+```
+
+and then:
+
+```bash
+sbx run --env-file /path/to/copilot.env \
+  copilot /path/to/project /path/to/copilot-config:/workspace/copilot-config:ro \
+  -- --model my-provider/my-model
+```
+
+For files outside the initial project directory, Docker `sbx` documents two relevant rules:
+
+1. The first workspace passed to `sbx run` is the primary workspace and the agent starts there. Additional directories can be mounted alongside it, optionally read-only, and can be assigned a different target path inside the sandbox.
+2. The `sbxenv.yaml` format documented by Docker exposes the same idea through `workspace` and `additionalWorkspaces`, and Docker documents keeping that file outside mounted directories unless it is intentionally shared read-only from the workspace root.
+
