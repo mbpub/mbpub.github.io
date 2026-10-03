@@ -1404,6 +1404,10 @@ Main directives:
 - `ssl_verify_client on` requires the client to send a valid certificate
 - `ssl_verify_depth` limits how deep the client certificate chain may be
 
+The client CA used for mTLS does not need to be self-generated. It can be an internal enterprise CA, a managed private PKI, or another external issuer used for client certificates. In that case, `ssl_client_certificate` still points to the CA certificate or CA bundle that issued the client certificates. Nginx verifies the client certificate chain against those CA certificates, not against a bare public key and not against the client leaf certificate itself.
+
+For the server side, `ssl_certificate` typically points to the server leaf certificate plus intermediate certificates as a full chain file, while `ssl_certificate_key` points to the matching server private key.
+
 In that configuration, the handshake succeeds only when:
 
 - the client trusts the server certificate chain
