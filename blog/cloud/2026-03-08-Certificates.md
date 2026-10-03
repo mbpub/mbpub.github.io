@@ -1,7 +1,7 @@
 <!-- tags: tls, ssl -->
 # TLS and SSL certificates in practice with OpenSSL
 
-[Transport Layer Security](https://en.wikipedia.org/wiki/Transport_Layer_Security) (TLS) certificates and [OpenSSL](https://www.openssl.org/) command-line work combine three separate concerns: identity, trust, and possession of a private key. Most practical tasks reduce to identifying which file contains which object, how the chain is built, and which side must trust which CA (Certificate Authority). A CA is an issuer whose certificate is trusted to sign other certificates and establish that trust path.
+[Transport Layer Security](https://en.wikipedia.org/wiki/Transport_Layer_Security) (TLS) certificates and [OpenSSL](https://www.openssl.org/) command-line work combine three separate concerns: identity, trust, and possession of a private key. Most practical tasks reduce to identifying which file contains which object, how the chain is built, and which side must trust which CA (Certificate Authority). A CA is an issuer whose certificate is trusted to sign other certificates and establish that trust path. That issuer-and-trust model is the basis of a public key infrastructure (PKI).
 
 ## Quick mental model
 
@@ -1235,6 +1235,124 @@ awk '
 - PKCS#12 is the common transport format when a private key must move together with the certificate
 - certificate bundles such as P7B normally carry no private key
 - many Linux web servers expect PEM files, while Windows import and export flows often use PFX
+
+## JWT signing with keys and certificates
+
+[JWT](https://www.rfc-editor.org/rfc/rfc7519) values often carry a [JWS](https://www.rfc-editor.org/rfc/rfc7515) signature. The signed input is the Base64URL-encoded header, a literal dot, and the Base64URL-encoded payload:
+
+```text
+base64url(header) + "." + base64url(payload)
+```
+
+In this relationship, JWT is the token format carrying claims, JWS is the signing format protecting that token content, and [JWKS](https://www.rfc-editor.org/rfc/rfc7517) is the published key set used by verifiers to obtain the correct public key.
+
+The three pieces fit together like this:
+
+```mermaid
+graph TD
+    PRIV[private signing key] --> SIGN[sign with JWS]
+    HEADER[JWT header]
+    PAYLOAD[JWT payload claims]
+    HEADER --> SIGN
+    PAYLOAD --> SIGN
+    SIGN --> TOKEN[signed JWT]
+    TOKEN --> VERIFY[verifier reads alg and kid]
+    JWKS[JWKS published public keys] --> VERIFY
+    CERT[X.509 certificate or chain] --> VERIFY
+    VERIFY --> RESULT[signature validation]
+```
+
+PKI enters the flow when the verifier receives the signing public key through an X.509 certificate, a certificate chain, or a [JWKS](https://www.rfc-editor.org/rfc/rfc7517) entry derived from that key. The JWT is signed with the private key. The certificate carries the matching public key and can be validated through the normal CA chain.
+
+### JWT header fields and external key metadata that commonly interact with PKI
+
+These items connect the token to a key distribution or certificate flow. The first four are JOSE header fields carried inside the JWT. JWKS is a separate published key set used by the verifier.
+
+| Item | Where it appears | Meaning |
+| --- | --- | --- |
+| `alg` | JWT header | signature algorithm such as `RS256` or `ES256` |
+| `kid` | JWT header | key identifier used to select the correct public key |
+| `x5c` | JWT header | certificate chain embedded in the header as Base64 DER certificates |
+| `x5t` / `x5t#S256` | JWT header | certificate thumbprint used to match a certificate |
+| JWKS key set | external JSON document | published public keys used for verification |
+
+The certificate identity and the JWT claims are separate checks. A valid certificate chain confirms the public key source. JWT validation still evaluates claims such as `iss`, `aud`, `exp`, and `nbf`.
+
+### Sign a JWT with RS256
+
+The following example uses an RSA private key for signing and a certificate carrying the matching public key:
+
+```bash
+openssl genrsa -out jwt-signing.key 2048
+
+openssl req -new -x509 \
+  -key jwt-signing.key \
+  -subj "/CN=jwt-signer.example" \
+  -days 365 \
+  -out jwt-signing.crt
+
+openssl pkey -in jwt-signing.key -pubout -out jwt-signing.pub
+```
+
+Prepare the header and payload:
+
+```bash
+printf '%s' '{"alg":"RS256","typ":"JWT","kid":"demo-rsa-1"}' > jwt-header.json
+printf '%s' '{"sub":"alice","iss":"https://issuer.example","aud":"api://demo","iat":1766361600,"exp":1766365200}' > jwt-payload.json
+```
+
+Encode the two JSON objects with Base64URL, build the signing input, and sign it:
+
+```bash
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+HEADER=$(cat jwt-header.json | b64url)
+PAYLOAD=$(cat jwt-payload.json | b64url)
+
+printf '%s.%s' "$HEADER" "$PAYLOAD" > jwt-signing-input.txt
+
+openssl dgst -sha256 \
+  -sign jwt-signing.key \
+  -out jwt-signature.bin \
+  jwt-signing-input.txt
+
+SIGNATURE=$(cat jwt-signature.bin | b64url)
+
+printf '%s.%s\n' "$(cat jwt-signing-input.txt)" "$SIGNATURE" > token.jwt
+cat token.jwt
+```
+
+The resulting `token.jwt` has the normal three-part JWT layout:
+
+```text
+header.payload.signature
+```
+
+### Verify the JWT signature with the certificate
+
+Verification uses the public key from the certificate. Certificate-chain validation and JWT-signature validation are separate steps:
+
+```bash
+openssl verify -CAfile jwt-signing.crt jwt-signing.crt
+
+openssl x509 -in jwt-signing.crt -pubkey -noout > jwt-cert.pub
+
+b64url_decode() {
+  tr '_-' '/+' \
+    | awk '{ pad = (4 - length($0) % 4) % 4; printf "%s", $0; while (pad--) printf "="; }' \
+    | openssl base64 -d -A
+}
+
+cut -d. -f1,2 token.jwt > jwt-verify-input.txt
+cut -d. -f3 token.jwt | b64url_decode > jwt-verify-signature.bin
+
+openssl dgst -sha256 \
+  -verify jwt-cert.pub \
+  -signature jwt-verify-signature.bin \
+  jwt-verify-input.txt
+```
+
+That verifies the RS256 signature over the reconstructed `header.payload` bytes from `token.jwt`. With a CA-issued certificate, the `-CAfile` input changes from the self-signed lab certificate to the issuing CA bundle or trust anchor used in that environment. Full JWT validation also parses the token, selects the key by `kid` when several keys exist, and evaluates the application claims.
 
 ## Let’s Encrypt file layout
 
