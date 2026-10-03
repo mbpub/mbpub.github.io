@@ -475,6 +475,43 @@ That means the client certificate often uses an identity such as:
 - `SAN: DNS:client1.internal.example`
 - `SAN: email:user@example.com`
 
+#### SPIFFE
+
+[SPIFFE](https://spiffe.io/) (Secure Production Identity Framework for Everyone) is a workload identity framework often used together with mTLS in service-to-service communication.
+
+In practice, SPIFFE standardizes the identity format carried in the client or server certificate as a URI in SAN:
+
+- `SAN: URI:spiffe://example.org/ns/payments/sa/api`
+
+That URI value itself is the **SPIFFE-specific identity string**. In certificate terms, SPIFFE does not use a separate custom certificate field. It uses the normal `subjectAltName` extension with a URI entry whose value starts with `spiffe://`.
+
+That URI is a **SPIFFE ID**. The first part identifies the trust domain, such as `example.org`, and the remaining path identifies the workload inside that domain.
+
+Example in certificate-style form:
+
+```text
+X509v3 Subject Alternative Name:
+    URI:spiffe://example.org/ns/shop/sa/checkout
+```
+
+Example in an OpenSSL-style configuration:
+
+```ini
+subjectAltName = URI:spiffe://example.org/ns/shop/sa/checkout
+```
+
+The certificate used with SPIFFE is commonly called an **SVID** (SPIFFE Verifiable Identity Document). A control plane or identity issuer attests the workload, issues a short-lived certificate containing the SPIFFE ID, and the workload presents that certificate during mTLS.
+
+Example flow:
+
+1. service `checkout` starts and proves its platform identity to the SPIFFE issuer
+2. the issuer returns a certificate with `SAN: URI:spiffe://example.org/ns/shop/sa/checkout`
+3. `checkout` calls `payments` over mTLS and presents that certificate
+4. `payments` validates the chain and reads the SPIFFE ID from SAN URI
+5. authorization policy matches the caller identity, for example allowing `spiffe://example.org/ns/shop/sa/checkout`
+
+In that model, the connection still uses mTLS, but the application identity is taken from the SPIFFE URI rather than from a DNS name in the client certificate.
+
 Which field matters depends on the server or application:
 
 - some systems accept any certificate signed by the trusted client CA
@@ -487,7 +524,11 @@ So for mTLS:
 2. the **client certificate** usually needs `extendedKeyUsage=clientAuth`
 3. the **client certificate** identity format must match whatever the server-side application expects, not the client machine IP by default
 
-Generate a key and CSR:
+The next commands return to the general OpenSSL certificate flow for a normal server certificate. They are not a SPIFFE-specific example. In SPIFFE-based systems, the SVID is typically issued by the SPIFFE control plane rather than created manually as an ad hoc CSR in the application.
+
+This minimal CSR example shows the basic `openssl req` flow without SAN configuration first. The next subsection then extends the same flow with explicit SAN entries for DNS names and IP addresses.
+
+Generate a key and CSR for a regular server certificate:
 
 ```bash
 openssl req -new -newkey rsa:2048 -nodes \
@@ -1237,6 +1278,140 @@ With [Nginx](https://nginx.org/) and [Certbot](https://certbot.eff.org/) togethe
 
 In that setup, Certbot obtains and renews the certificate through ACME, while Nginx serves HTTPS using the renewed files from the Let’s Encrypt live directory.
 
+### Multiple DNS names on one IP
+
+Several DNS names can point to the same IP address:
+
+```text
+app.example.com  -> 203.0.113.10
+api.example.com  -> 203.0.113.10
+admin.example.com -> 203.0.113.10
+```
+
+Nginx handles that with separate `server` blocks and `server_name` matching. This is name-based virtual hosting: the IP address is shared, and the requested host name selects the site.
+
+Example:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name app.example.com;
+    ssl_certificate     /etc/nginx/tls/app-fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/app-privkey.pem;
+}
+
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+    ssl_certificate     /etc/nginx/tls/api-fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/api-privkey.pem;
+}
+```
+
+For HTTPS, two different protocol layers matter:
+
+- the TLS layer uses the requested server name through SNI to select the certificate during the handshake
+- the HTTP layer uses the `Host` header to select the request destination after TLS has already been established
+
+That means `curl -H "Host: ..."` is enough to test HTTP virtual hosting, but not enough by itself to test HTTPS certificate selection. For HTTPS, the URL host or `--resolve` entry must also match the certificate name.
+
+Test plain HTTP name-based routing without DNS:
+
+```bash
+curl http://127.0.0.1/ -H "Host: app.example.com"
+curl http://127.0.0.1/ -H "Host: api.example.com"
+```
+
+Test HTTPS name-based routing and certificate matching against a local IP:
+
+```bash
+curl --cacert demo-ca.crt \
+  --resolve app.example.com:443:127.0.0.1 \
+  https://app.example.com/
+```
+
+If the request also needs an explicit `Host` header for application-level testing, it can be added, but the TLS name still comes from the URL and `--resolve` mapping:
+
+```bash
+curl --cacert demo-ca.crt \
+  --resolve app.example.com:443:127.0.0.1 \
+  https://app.example.com/ \
+  -H "Host: app.example.com"
+```
+
+### DNS SRV records for host and port
+
+Standard DNS `A` and `AAAA` records map a name to an IP address only. They do not publish a TCP or UDP port.
+
+When DNS also needs to publish a port, the relevant record type is an [SRV record](https://en.wikipedia.org/wiki/SRV_record). An SRV record maps a **service name** to a **target host** and **port**.
+
+Example:
+
+```text
+_https._tcp.api.example.com.  IN SRV 10 5 8443 edge.example.com.
+edge.example.com.             IN A   203.0.113.10
+```
+
+That means:
+
+- service: `_https`
+- protocol: `_tcp`
+- target host: `edge.example.com`
+- port: `8443`
+
+In an Nginx deployment, that can describe where a service is reachable, but Nginx does not automatically make clients use SRV. The client code, library, or application must explicitly support SRV lookups and must connect to the returned host and port.
+
+Practical implications:
+
+- a browser opening `https://api.example.com/` does not normally query SRV and does not switch to port `8443` because of an SRV record
+- many HTTP clients also ignore SRV unless that behavior is implemented in the client code
+- SRV is more common with protocols and clients that define SRV-based discovery explicitly
+
+So SRV can publish **host + port**, but only clients that are written to resolve and honor SRV records use that information.
+
+### Configuring Nginx for mTLS
+
+To support [mutual TLS](https://en.wikipedia.org/wiki/Mutual_authentication#mTLS), Nginx must do two TLS checks in the same server block:
+
+1. present its own server certificate to the client
+2. request and validate a client certificate against a trusted client CA
+
+Minimal example:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+
+    ssl_certificate           /etc/nginx/tls/server-fullchain.pem;
+    ssl_certificate_key       /etc/nginx/tls/server.key;
+
+    ssl_client_certificate    /etc/nginx/tls/client-ca.crt;
+    ssl_verify_client         on;
+    ssl_verify_depth          2;
+
+    location / {
+        root /usr/share/nginx/html;
+        index index.html;
+    }
+}
+```
+
+Main directives:
+
+- `ssl_certificate` and `ssl_certificate_key` define the server identity presented by Nginx
+- `ssl_client_certificate` defines the CA certificate or CA bundle Nginx uses to validate client certificates
+- `ssl_verify_client on` requires the client to send a valid certificate
+- `ssl_verify_depth` limits how deep the client certificate chain may be
+
+In that configuration, the handshake succeeds only when:
+
+- the client trusts the server certificate chain
+- the client certificate chains to one of the CAs configured in `ssl_client_certificate`
+- the client certificate is valid for client authentication
+
+If the client certificate is missing or fails validation, Nginx rejects the request during the TLS handshake before normal HTTP request processing.
+
 ### Nginx as a reverse proxy that terminates mTLS
 
 Nginx can sit in front of an application server, perform the TLS and client-certificate validation itself, and then proxy the request onward without mTLS. This removes certificate handling from the upstream application and centralizes it at the reverse proxy.
@@ -1288,6 +1463,8 @@ What this does:
 This pattern is commonly called **mTLS termination** or **TLS offload at the reverse proxy**. The upstream server no longer sees the original TLS client certificate directly unless Nginx forwards certificate details in headers and the application is designed to trust and interpret those headers safely.
 
 ## Testing HTTPS servers with OpenSSL and curl
+
+Various examples follow.
 
 ### Show the presented certificate and chain
 
