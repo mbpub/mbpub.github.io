@@ -645,5 +645,3 @@ A common FastAPI setup for a PostgreSQL-backed service is:
 
 For smaller CRUD services, [SQLModel](https://sqlmodel.tiangolo.com/) can reduce the amount of separate model code by combining typed validation and ORM table definitions around the SQLAlchemy core.
 
-The codebase stays readable, testable, and easy to extend without forcing the API layer and database layer into the same types.
-
