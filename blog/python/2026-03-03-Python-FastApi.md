@@ -856,6 +856,12 @@ The common split is:
 - retry only transient failures such as timeouts, connection errors, or `502`/`503`/`504`
 - keep retries bounded with a small retry count and backoff delay
 
+Add the optional client and retry dependencies:
+
+```bash
+uv add httpx tenacity
+```
+
 Minimal example with [HTTPX](https://www.python-httpx.org/) and [Tenacity](https://tenacity.readthedocs.io/):
 
 ```python
@@ -914,6 +920,8 @@ async def read_invoice(
 
 In that structure, the route depends on the service, the service depends on the shared HTTP client, and the retry policy stays attached to the remote call implementation instead of being repeated across routes.
 
+For a long-lived shared `AsyncClient`, the application also needs a normal startup and shutdown path so the client can be closed cleanly when the process stops.
+
 The main rule is to retry only operations that are safe to repeat. `GET` requests are usually the simplest case. For write operations such as `POST`, retries normally need an idempotency key or another server-side deduplication mechanism.
 
 Some projects avoid decorators and keep the retry loop explicit inside the service method. That version makes the retry conditions and logging points more visible.
@@ -941,9 +949,9 @@ async def fetch_with_retry(client: httpx.AsyncClient, url: str) -> dict:
 
 That pattern fits the same FastAPI DI structure: inject the client once, keep the retry logic in the service layer, and let routes stay focused on HTTP input and output.
 
-## Binary data and multipart form-data
+## Binary data, multipart form-data, and streaming
 
-This section covers request and response patterns where the HTTP body is not JSON. FastAPI can handle raw binary bodies, streamed request content, streamed binary responses, and browser-style `multipart/form-data` uploads.
+This section covers request and response patterns where the HTTP body is not JSON, plus long-lived streaming transports. FastAPI can handle raw binary bodies, streamed request content, streamed binary responses, browser-style `multipart/form-data` uploads, Server-Sent Events, and WebSockets.
 
 ### Raw binary request and response streams
 
@@ -1443,7 +1451,7 @@ This pattern fits bidirectional cases such as chat, collaborative editing, inter
 
 ### Related libraries
 
-Some binary-data cases use extra libraries around the FastAPI route layer:
+Some transport and file-handling cases use extra libraries around the FastAPI route layer:
 
 - [`python-multipart`](https://github.com/Kludex/python-multipart) parses `multipart/form-data` request bodies for `Form(...)` and `UploadFile`
 - [`aiofiles`](https://github.com/Tinche/aiofiles) provides async file access when route code needs file-style operations without direct synchronous disk calls
@@ -1616,6 +1624,8 @@ FastAPI can also host a built SPA and JSON APIs in the same process. A common la
 
 When local development or frequently changing deployments need fresh files on every reload, the HTML response can disable browser caching explicitly.
 
+The examples below assume the SPA static files are served separately from API routes, for example under `/assets` for static files and `/api` for JSON endpoints.
+
 ```python
 from pathlib import Path
 from fastapi import FastAPI
@@ -1664,10 +1674,14 @@ from fastapi import HTTPException
 
 @app.get("/{full_path:path}")
 async def spa_routes(full_path: str) -> FileResponse:
-    # Let real files keep their normal routes instead of masking them.
+    # Let mounted asset routes and explicit API routes keep their own handlers.
+    if full_path.startswith("api/") or full_path.startswith("assets/"):
+        raise HTTPException(status_code=404)
+
+    # Serve real files directly when they exist in the SPA output folder.
     requested = spa_dir / full_path
     if requested.exists() and requested.is_file():
-        raise HTTPException(status_code=404)
+        return FileResponse(requested)
 
     response = FileResponse(spa_dir / "index.html")
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
@@ -1676,7 +1690,7 @@ async def spa_routes(full_path: str) -> FileResponse:
     return response
 ```
 
-In practice, API routes are usually mounted under a prefix such as `/api`, while the SPA owns `/` and the non-API browser paths.
+In practice, API routes are usually mounted under a prefix such as `/api`, while the SPA owns `/` and the non-API browser paths. The fallback route should stay after more specific API and asset routes so it does not take over those paths.
 
 To disable caching for the mounted asset files as well, the static file handler can be customized. A practical approach is to subclass `StaticFiles`, force fresh responses instead of `304 Not Modified`, and attach no-cache headers to every file response.
 
@@ -1820,12 +1834,19 @@ In that example, the cache key comes from the route parameter: `user:{user_id}`.
 
 This in-memory pattern is compact, but the cache exists only inside one FastAPI process. If the application runs with multiple worker processes or multiple hosts, each process keeps its own separate cache. Cache invalidation after writes also has to be handled explicitly.
 
+For examples like this, caching DTOs or serialized response data is usually simpler than caching live ORM entities. Cached ORM objects can carry session state that does not belong outside the original DB session lifetime.
+
 The next step is to move the cache into [Redis](https://redis.io/docs/latest/), so multiple FastAPI instances can reuse the same cached values.
+
+Add the Redis client dependency:
+
+```bash
+uv add redis
+```
 
 Example with `redis.asyncio`:
 
 ```python
-import json
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1866,7 +1887,6 @@ For larger query surfaces, cache keys often include more than one dimension, for
 The two cache levels can also be combined in one layered lookup: process memory first, Redis second, database third.
 
 ```python
-import json
 import time
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
