@@ -524,6 +524,112 @@ These notes summarize the main structural choices shown in the earlier examples.
 - move business logic out of route functions once routes start growing
 - keep the first version minimal before adding repositories, unit-of-work patterns, or many abstractions
 
+## SQLModel
+
+This section adds a compact alternative stack for projects that want one model layer to cover both validation and ORM mapping.
+
+### What SQLModel is
+
+[SQLModel](https://sqlmodel.tiangolo.com/) is a library built by the FastAPI author on top of [SQLAlchemy](https://www.sqlalchemy.org/) and [Pydantic](https://docs.pydantic.dev/). It combines typed data models, validation, and ORM table definitions in one model style.
+
+A SQLModel class can act as:
+
+- a database table model
+- a request or response model
+- a shared typed data structure for small CRUD services
+
+That reduces the amount of separate DTO and ORM code in simple applications.
+
+### SQLModel compared with SQLAlchemy
+
+[SQLAlchemy](https://www.sqlalchemy.org/) is the lower-level and more general ORM and SQL toolkit. [SQLModel](https://sqlmodel.tiangolo.com/) uses SQLAlchemy underneath and exposes a smaller model layer aimed at typed application code.
+
+A practical comparison is:
+
+- **SQLAlchemy** keeps ORM entities and API DTOs separate more naturally
+- **SQLAlchemy** exposes the full ORM and SQL expression system directly
+- **SQLModel** reduces boilerplate for small CRUD-style services
+- **SQLModel** makes one model definition cover validation fields and table columns in many simple cases
+- **SQLModel** is convenient when the API shape and table shape are close to each other
+- **SQLAlchemy** is usually the clearer fit when mappings, relationships, or persistence rules become more complex
+
+The trade-off is mostly about model separation. Earlier sections on this page show a structure where API DTOs and ORM models are distinct. SQLModel moves in the other direction and can collapse those layers when the application is small enough that the overlap is intentional.
+
+### Minimal complete SQLModel example
+
+This example uses SQLite to keep the starter setup small and self-contained.
+
+Install the extra dependency:
+
+```bash
+uv add sqlmodel
+```
+
+Minimal application:
+
+```python
+from collections.abc import Generator
+from fastapi import Depends, FastAPI, HTTPException
+from sqlmodel import Field, Session, SQLModel, create_engine, select
+
+class UserBase(SQLModel):
+    email: str
+    full_name: str
+
+class User(UserBase, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+
+class UserCreate(UserBase):
+    pass
+
+class UserRead(UserBase):
+    id: int
+
+sqlite_file_name = "app.db"
+engine = create_engine(f"sqlite:///{sqlite_file_name}", echo=False)
+
+def create_db_and_tables() -> None:
+    SQLModel.metadata.create_all(engine)
+
+def get_session() -> Generator[Session, None, None]:
+    with Session(engine) as session:
+        yield session
+
+app = FastAPI(title="FastAPI SQLModel sample")
+
+@app.on_event("startup")
+def on_startup() -> None:
+    create_db_and_tables()
+
+@app.post("/users/", response_model=UserRead)
+def create_user(payload: UserCreate, session: Session = Depends(get_session)) -> User:
+    user = User.model_validate(payload)
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return user
+
+@app.get("/users/", response_model=list[UserRead])
+def list_users(session: Session = Depends(get_session)) -> list[User]:
+    users = session.exec(select(User).order_by(User.id)).all()
+    return users
+
+@app.get("/users/{user_id}", response_model=UserRead)
+def get_user(user_id: int, session: Session = Depends(get_session)) -> User:
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+```
+
+Run it with:
+
+```bash
+uv run uvicorn app.main:app --reload
+```
+
+This example keeps separate `UserCreate` and `UserRead` models, but the table model and the shared field definitions stay much closer together than in the earlier SQLAlchemy plus Pydantic example.
+
 ## Summary
 
 This section restates the main components of the example stack and their roles.
@@ -536,6 +642,8 @@ A common FastAPI setup for a PostgreSQL-backed service is:
 - async [SQLAlchemy](https://www.sqlalchemy.org/) sessions with [`asyncpg`](https://magicstack.github.io/asyncpg/current/)
 - dependency injection for sessions and services
 - small explicit mapping between DTOs and ORM models
+
+For smaller CRUD services, [SQLModel](https://sqlmodel.tiangolo.com/) can reduce the amount of separate model code by combining typed validation and ORM table definitions around the SQLAlchemy core.
 
 The codebase stays readable, testable, and easy to extend without forcing the API layer and database layer into the same types.
 
