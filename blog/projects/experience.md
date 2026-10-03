@@ -6,11 +6,11 @@ Summary of my experience across cloud platforms, platform engineering, software 
 
 | Area | Focus |
 | --- | --- |
-| *Cloud and platform* | Azure, AWS, Kubernetes, Terraform, Azure DevOps, container platforms, managed cloud services |
-| *Frontend / Backend and architecture* | .NET, JavaScript, Python, distributed systems, microservices, APIs, messaging, integration patterns |
-| *Data* | SQL Server, PostgreSQL, MongoDB, DuckDB, Oracle, transactional and analytical workloads |
-| *AI and knowledge systems* | OpenAI, Microsoft Agent Framework, Microsoft.Extensions.AI, Semantic Kernel, retrieval-augmented generation, tools and agents |
-| *Leadership and delivery* | Architecture, technical leadership, delivery planning, process improvement, SOPs,  regulated environments |
+| *Cloud and platform* | [Azure](https://azure.microsoft.com/), [AWS](https://aws.amazon.com/), [Kubernetes](https://kubernetes.io/), [Terraform](https://developer.hashicorp.com/terraform), [Azure DevOps](https://azure.microsoft.com/en-us/products/devops), container platforms, managed cloud services |
+| *Frontend / Backend and architecture* | [.NET](https://dotnet.microsoft.com/), [JavaScript](https://developer.mozilla.org/en-US/docs/Web/JavaScript), [Python](https://www.python.org/), distributed systems, microservices, APIs, messaging, integration patterns |
+| *Data* | [SQL Server](https://www.microsoft.com/en-us/sql-server), [PostgreSQL](https://www.postgresql.org/), [MongoDB](https://www.mongodb.com/), [DuckDB](https://duckdb.org/), [Oracle](https://www.oracle.com/database/), transactional and analytical workloads |
+| *AI and knowledge systems* | [OpenAI](https://openai.com/), [Microsoft Agent Framework](https://learn.microsoft.com/en-us/agent-framework/), [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/microsoft-extensions-ai), [Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/), retrieval-augmented generation, tools and agents |
+| *Leadership and delivery* | Architecture, technical leadership, delivery planning, process improvement, SOPs, regulated environments |
 
 ## Role scope
 
@@ -30,10 +30,14 @@ Summary of my experience across cloud platforms, platform engineering, software 
 - AI integration in business applications with retrieval-based patterns
 - Data platform design for operational and analytical workloads
 
+Architecture themes grouped by platform, integration, data, and AI-related concerns:
+
+![Architecture themes across services, platforms, AI, and data](./images/themes.png)
+
 ## Technical foundation
 
 - Background in distributed systems, software architecture, embedded software, and data-intensive applications
-- Experience across .NET, JavaScript, Python, C / C++, Java and SQL-based systems
+- Experience across .NET, JavaScript, Python, R, C / C++, Java and SQL-based systems
 - Academic foundation in software architecture and distributed computing
 - Work spanning product development, platform engineering, and process definition
 
@@ -59,9 +63,9 @@ Architecture and delivery work for cloud-first SaaS platforms in regulated envir
 
 **Technology focus**
 
-- Microsoft Azure for application hosting, integration, and platform services.
-- .NET for backend services and distributed application components.
-- Azure Functions, messaging, and API-based integration patterns for asynchronous workflows.
+- [Microsoft Azure](https://azure.microsoft.com/) for application hosting, integration, and platform services.
+- [.NET](https://dotnet.microsoft.com/) for backend services and distributed application components.
+- [Azure Functions](https://learn.microsoft.com/en-us/azure/azure-functions/), messaging, and API-based integration patterns for asynchronous workflows.
 - Container-based deployment models for service isolation and operational consistency.
 
 **Delivery outcomes**
@@ -70,9 +74,9 @@ Architecture and delivery work for cloud-first SaaS platforms in regulated envir
 - Reduced friction between product change, infrastructure change, and operational rollout.
 - Established a clearer path for incremental modernization instead of large replacement programs.
 
-From one VM with Windows Services, one node Mongo and RabbitQM without replication, to Azure native App Services, App Functions, Azure Service Bus and Atlas Mongo for Azure:  
+From one VM with Windows Services, single-node [MongoDB](https://www.mongodb.com/) and [RabbitMQ](https://www.rabbitmq.com/) without replication, to Azure native [App Service](https://learn.microsoft.com/en-us/azure/app-service/overview), [Azure Functions](https://learn.microsoft.com/en-us/azure/azure-functions/), [Azure Service Bus](https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview), and [MongoDB Atlas](https://www.mongodb.com/products/platform/atlas-database) on Azure:  
 
-![Azure SaaS](./images/saas.jpg)
+![Transition from VM-based SaaS hosting to Azure managed services](./images/saas.jpg)
 
 ---
 
@@ -87,11 +91,11 @@ Container platform work focused on runtime consistency, deployment standardizati
 
 **Technology focus**
 
-- Kubernetes and managed Kubernetes services.
-- Docker-based packaging and container image workflows.
-- Helm and Kustomize for deployment templating and environment overlays.
-- GitOps-oriented deployment patterns with Argo CD.
-- Azure Container Apps and Azure Container Registry for managed container delivery scenarios.
+- [Kubernetes](https://kubernetes.io/) and managed Kubernetes services.
+- [Docker](https://www.docker.com/)-based packaging and container image workflows.
+- [Helm](https://helm.sh/) and [Kustomize](https://kustomize.io/) for deployment templating and environment overlays.
+- GitOps-oriented deployment patterns with [Argo CD](https://argo-cd.readthedocs.io/).
+- [Azure Container Apps](https://learn.microsoft.com/en-us/azure/container-apps/overview) and [Azure Container Registry](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-intro) for managed container delivery scenarios.
 
 **Delivery outcomes**
 
@@ -99,9 +103,9 @@ Container platform work focused on runtime consistency, deployment standardizati
 - Improved traceability of infrastructure and deployment changes.
 - Supported more predictable operations for distributed systems with growing service counts.
 
-From Azure DevOps via Terraform and K8s Kustomize deploying to AWS EKS:
+From [Azure DevOps](https://azure.microsoft.com/en-us/products/devops) via [Terraform](https://developer.hashicorp.com/terraform) and [Kustomize](https://kustomize.io/) for [Kubernetes](https://kubernetes.io/) manifests, deploying to [Amazon EKS](https://aws.amazon.com/eks/):
 
-![Azure EKS](../cloud/images/aws-eks.jpg)
+![Deployment flow from Azure DevOps and Terraform to Amazon EKS](../cloud/images/aws-eks.jpg)
 
 ---
 
@@ -116,8 +120,8 @@ AI integration work focused on connecting language models, domain knowledge, and
 
 **Technology focus**
 
-- OpenAI-based integrations.
-- Microsoft Agent Framework / Microsoft.Extensions.AI / SemanticKernel and agent/tool orchestration patterns.
+- [OpenAI](https://openai.com/)-based integrations.
+- [Microsoft Agent Framework](https://learn.microsoft.com/en-us/agent-framework/) / [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/microsoft-extensions-ai) / [Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/) and agent/tool orchestration patterns.
 - Retrieval-augmented generation approaches for domain-specific knowledge access.
 
 **Delivery outcomes**
@@ -126,7 +130,9 @@ AI integration work focused on connecting language models, domain knowledge, and
 - Improved access to structured and semi-structured knowledge within application processes.
 - Established implementation patterns that could be extended without redesigning the surrounding platform.
 
-![RAG with Generative AI](./images/ai.png)
+From domain knowledge sources through retrieval and orchestration to AI-supported application responses:
+
+![Retrieval-augmented AI application flow with knowledge sources and model interaction](./images/ai.png)
 
 ---
 
@@ -153,4 +159,6 @@ Technical leadership work spanning architecture, delivery coordination, and dire
 - Increased delivery predictability through clearer technical and process structures.
 - Supported teams in adopting modern cloud, platform, and engineering practices.
 
-![Software development life-cycle](./images/sdlc.png)
+From planning and implementation through testing, release, and operations feedback loops:
+
+![Software delivery lifecycle across planning, implementation, testing, and operations](./images/sdlc.png)
