@@ -941,6 +941,155 @@ class ApiErrorMiddleware(BaseHTTPMiddleware):
 
 Middleware is one centralization point for this behavior. FastAPI also supports exception handlers with `@app.exception_handler(...)`, which fit cases where different exception types need different response mapping without wrapping all request handling in middleware.
 
+### Request audit middleware
+
+Middleware can also capture request audit data around the route handler. A common pattern is to audit only mutation routes, for example `POST`, `PUT`, `PATCH`, and `DELETE`, and to record JSON request and response payloads while excluding binary bodies.
+
+One practical pattern is:
+
+- mark audited mutation routes explicitly with a small decorator
+- read and store the request body only when it is JSON
+- read and store the response body only when it is JSON
+- skip raw binary and multipart payloads
+- write one audit row into the database
+
+For strict route-aware request-body capture, a custom `APIRoute` or endpoint wrapper is usually the cleaner fit, because plain middleware runs before it can reliably know which endpoint decorator metadata will apply. The example below keeps the logic in middleware and audits only marked mutation endpoints after routing, while still limiting request-body reads to JSON mutation methods.
+
+Example ORM sketch:
+
+```python
+from sqlalchemy import Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+class RequestAuditEvent(Base):
+    __tablename__ = "request_audit_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    method: Mapped[str] = mapped_column(String(16))
+    path: Mapped[str] = mapped_column(String(500))
+    query_string: Mapped[str] = mapped_column(String(2000))
+    auth_user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    auth_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    request_content_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    request_body_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response_status_code: Mapped[int] = mapped_column(Integer)
+    response_content_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    response_body_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+```
+
+Decorator and middleware example:
+
+```python
+import json
+from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncSession
+
+def mutation(func):
+    # Mark the route function so middleware can detect audited mutations.
+    setattr(func, "_audit_mutation", True)
+    return func
+
+class RequestAuditMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, session_factory: async_sessionmaker[AsyncSession]):
+        super().__init__(app)
+        self.session_factory = session_factory
+
+    async def dispatch(self, request: Request, call_next):
+        request_content_type = request.headers.get("Content-Type")
+        request_body_json: str | None = None
+        # Read the auth object that was attached earlier by the JWT middleware.
+        auth = getattr(request.state, "auth", None)
+
+        # Read the request body only for possible mutation requests with JSON content.
+        # Binary and multipart bodies are not read here, so they are not buffered
+        # into memory through `request.body()` for audit purposes.
+        if (
+            request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and request_content_type
+            and request_content_type.startswith("application/json")
+        ):
+            raw_body = await request.body()
+            if raw_body:
+                try:
+                    request_body_json = json.dumps(json.loads(raw_body))
+                except json.JSONDecodeError:
+                    request_body_json = None
+
+        response = await call_next(request)
+
+        endpoint = request.scope.get("endpoint")
+        if not getattr(endpoint, "_audit_mutation", False):
+            return response
+
+        response_content_type = response.headers.get("Content-Type")
+        response_body_json: str | None = None
+
+        # Skip streamed or binary responses. Audit JSON response bodies only.
+        if (
+            response_content_type
+            and response_content_type.startswith("application/json")
+            and not isinstance(response, StreamingResponse)
+        ):
+            raw_response_body = getattr(response, "body", None)
+            if raw_response_body:
+                try:
+                    response_body_json = json.dumps(json.loads(raw_response_body))
+                except json.JSONDecodeError:
+                    response_body_json = raw_response_body.decode("utf-8", errors="replace")
+
+        async with self.session_factory() as db:
+            db.add(
+                RequestAuditEvent(
+                    method=request.method,
+                    path=request.url.path,
+                    query_string=request.url.query,
+                    auth_user_id=getattr(auth, "user_id", None),
+                    auth_email=getattr(auth, "email", None),
+                    request_content_type=request_content_type,
+                    request_body_json=request_body_json,
+                    response_status_code=response.status_code,
+                    response_content_type=response_content_type,
+                    response_body_json=response_body_json,
+                )
+            )
+            await db.commit()
+
+        return response
+```
+
+Registration:
+
+```python
+app = FastAPI()
+app.add_middleware(RequestAuditMiddleware, session_factory=SessionLocal)
+```
+
+Route example:
+
+```python
+@router.post("/users", response_model=UserRead)
+@mutation
+async def create_user(payload: UserCreate) -> UserRead:
+    ...
+```
+
+In that example, only routes marked with `@mutation` produce audit rows. JSON requests and JSON responses are stored in the audit record, while `application/octet-stream`, `multipart/form-data`, streamed responses, and other non-JSON payloads are represented only through metadata such as method, path, query string, content type, and status code.
+
+When middleware reads the request body, later code still needs to be able to read the same body. In FastAPI and Starlette, `await request.body()` stores the body on the request object, so later access through the same `Request` instance still sees the cached content. In this example that body caching happens only for JSON mutation requests. Binary and multipart bodies are not read through `request.body()`, so the middleware does not buffer them for audit capture.
+
+Middleware order also matters. If audit records should include authenticated user data from the earlier JWT middleware example, the authentication middleware needs to run before the audit middleware so `request.state.auth` is already populated when the audit code runs.
+
+```python
+app = FastAPI()
+
+# Registered last -> runs later on the incoming request, after auth has set request.state.auth.
+app.add_middleware(RequestAuditMiddleware, session_factory=SessionLocal)
+app.add_middleware(AuthMiddleware, settings=settings)
+```
+
+With that order, the audit middleware can read the JWT-derived auth object from `request.state.auth` and include selected values such as `user_id` and `email` in the stored audit event.
+
 ### Using a service layer
 
 For anything beyond trivial CRUD, a small service layer often keeps routes cleaner.
