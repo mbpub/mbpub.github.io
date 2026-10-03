@@ -686,17 +686,18 @@ crush1() {
 
 ### Clipboard image paste
 
-Crush keybindings are hardcoded and in image paste is `ctrl+v` which Windows Terminal also uses, so it does not work. I had to patch it locally to use another `ctrl+shift+m` shortcut.
+Crush keybindings are hardcoded and in image paste is `ctrl+v` which Windows Terminal also uses, so it does not work. I had to patch it locally to use another `ctrl+shift+m` shortcut, using `crush` to edit own code.
 
 ```go
 // internal\ui\model\keys.go
 
+// old
 km.Editor.PasteImage = key.NewBinding(
 		key.WithKeys("ctrl+v"),
 		key.WithHelp("ctrl+v", "paste image from clipboard"),
 	)
 
-
+// new
 km.Editor.PasteImage = key.NewBinding(
 		key.WithKeys("ctrl+shift+m"),
 		key.WithHelp("ctrl+shift+m", "paste image from clipboard"),
