@@ -553,6 +553,41 @@ These notes summarize the main structural choices shown in the earlier examples.
 - move business logic out of route functions once routes start growing
 - keep the first version minimal before adding repositories, unit-of-work patterns, or many abstractions
 
+### Hosting under a URL prefix
+
+When a FastAPI app is published under a subpath such as `/api`, the FastAPI and ASGI concept that matches ASP.NET path-base handling is `root_path`.
+
+`root_path` describes the external URL prefix in front of the application. That is separate from `APIRouter(prefix="/users")`, which changes the route paths defined by the application itself.
+
+Example:
+
+```python
+from fastapi import APIRouter, FastAPI
+
+app = FastAPI(root_path="/api")
+router = APIRouter(prefix="/users", tags=["users"])
+
+@router.get("")
+async def list_users():
+    return [{"id": 1, "email": "alice@example.com"}]
+
+app.include_router(router)
+```
+
+With that setup:
+
+- the external URL is `/api/users`
+- the application route is still `/users`
+- generated docs and OpenAPI links are based on the `/api` root path
+
+The same setting can also be supplied by the ASGI server, for example:
+
+```bash
+uvicorn app.main:app --root-path /api
+```
+
+This is used when a reverse proxy or ingress publishes the application below a prefix and forwards requests to the app without that external prefix in the internal path.
+
 ## SQLModel
 
 This section adds a compact alternative stack for projects that want one model layer to cover both validation and ORM mapping.
