@@ -3,23 +3,29 @@
 
 Study path for a small but complete VM-based application example:
 
-- **Part 1 Azure**: [VNet](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview), public and private subnets, [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) or [Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), [VM](https://learn.microsoft.com/azure/virtual-machines/overview) or [Virtual Machine Scale Set](https://learn.microsoft.com/azure/virtual-machine-scale-sets/overview), [Private DNS zones](https://learn.microsoft.com/azure/dns/private-dns-privatednszone), [Azure Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction), [Azure Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview), [private endpoints](https://learn.microsoft.com/azure/private-link/private-endpoint-overview), [managed identity](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview), [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), and outbound or operations resources.
-- **Part 2 AWS**: [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html), public and private subnets, [Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) or [Network Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html), [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html) or [Auto Scaling group](https://docs.aws.amazon.com/autoscaling/ec2/userguide/auto-scaling-groups.html), [Route 53 private hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html), [Amazon EFS](https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html), [Amazon SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html), [VPC endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints.html), [IAM role](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html), [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html), [Amazon CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html), and outbound or operations resources.
+- **Part 1 Azure**: [VNet](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview), public and private subnets, [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) or [Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), [VM](https://learn.microsoft.com/azure/virtual-machines/overview) or [Virtual Machine Scale Set](https://learn.microsoft.com/azure/virtual-machine-scale-sets/overview), [Private DNS zones](https://learn.microsoft.com/azure/dns/private-dns-privatednszone), [Azure Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction), [Azure Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview), [Azure Database for PostgreSQL Flexible Server](https://learn.microsoft.com/azure/postgresql/flexible-server/overview), [private endpoints](https://learn.microsoft.com/azure/private-link/private-endpoint-overview), [managed identity](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview), [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), and outbound or operations resources.
+- **Part 2 AWS**: [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html), public and private subnets, [Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) or [Network Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html), [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html) or [Auto Scaling group](https://docs.aws.amazon.com/autoscaling/ec2/userguide/auto-scaling-groups.html), [Route 53 private hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html), [Amazon EFS](https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html), [Amazon SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html), [Amazon RDS for PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html), [VPC endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints.html), [IAM role](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html), [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html), [Amazon CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html), and outbound or operations resources.
 
 The reference shape is one HTTP application exposed through a public ingress tier, with compute kept in private subnets and storage or messaging reached through private network paths where the platform supports them.
 
 ```mermaid
 flowchart LR
-    Internet --> AzureEdge[Azure Application Gateway]
+    Internet --> AzurePublicDns[Azure DNS public record]
+    AzurePublicDns --> AzureEdge[Azure Application Gateway HTTPS]
     AzureEdge --> AzureVm[Azure VM / VM Scale Set]
     AzureVm --> AzureFiles[Azure Files]
     AzureVm --> AzureBus[Azure Service Bus]
+    AzureVm --> AzurePg[Azure PostgreSQL]
+    AzureVm --> AzureKv[Key Vault]
     AzureVm --> AzureDns[Private DNS zone]
 
-    Internet --> AwsEdge[AWS ALB]
+    Internet --> AwsPublicDns[Route 53 public record]
+    AwsPublicDns --> AwsEdge[AWS ALB HTTPS]
     AwsEdge --> AwsVm[AWS EC2 / Auto Scaling group]
     AwsVm --> AwsEfs[Amazon EFS]
     AwsVm --> AwsSqs[Amazon SQS]
+    AwsVm --> AwsPg[AWS RDS PostgreSQL]
+    AwsVm --> AwsSecrets[AWS Secrets Manager]
     AwsVm --> AwsDns[Route 53 private hosted zone]
 ```
 
@@ -38,6 +44,7 @@ flowchart LR
 | private service access | private endpoint | VPC endpoint or service-native private attachment | keep control-plane traffic off the public internet when the service supports it |
 | file share | Azure Files | Amazon EFS | shared file system mounted by the VM instances |
 | queue or bus | Azure Service Bus | Amazon SQS | asynchronous message handoff |
+| managed relational database | Azure Database for PostgreSQL Flexible Server | Amazon RDS for PostgreSQL | keep the database private and let the VM reach it on `5432` |
 | secret store | Key Vault | Secrets Manager | read application secrets through the instance identity |
 
 ## Complete example checklist
@@ -54,9 +61,11 @@ For a VM example to stay operational beyond the first boot, these pieces usually
 | name resolution | resolves internal service names | Private DNS zone | Route 53 private hosted zone |
 | shared file storage | gives multiple instances one file namespace | Azure Files | Amazon EFS |
 | messaging | decouples background work | Service Bus queue | SQS queue |
+| relational database | keeps transactional application state outside the VM | PostgreSQL Flexible Server | RDS for PostgreSQL |
 | private connectivity to platform services | keeps supported traffic private | private endpoints | VPC endpoints |
 | identity and authorization | removes embedded credentials | managed identity and RBAC | IAM role and policy |
 | application secrets | centralizes secret values | Key Vault with RBAC | Secrets Manager with IAM policy |
+| backup and restore | preserves database recovery path | Flexible Server automated backups and PITR | RDS automated backups and PITR |
 | public DNS and TLS | publishes the public hostname and terminates HTTPS | Azure DNS and Application Gateway certificate binding | Route 53 public record and ACM on ALB |
 | scaling policy | adjusts instance count from load signals | Azure Monitor autoscale | Auto Scaling policy or target tracking |
 | application telemetry | keeps request, dependency, and error visibility | Application Insights and Azure Monitor | CloudWatch Logs and CloudWatch metrics |
@@ -64,7 +73,7 @@ For a VM example to stay operational beyond the first boot, these pieces usually
 | health and replacement | removes failed instances from service | probes and VMSS health | target group health checks and Auto Scaling |
 | operations | retains diagnostics and remote management path | Log Analytics, boot diagnostics, Bastion | CloudWatch, SSM Session Manager |
 
-That list covers the missing pieces that usually make the example complete: security boundaries, outbound routing, identity, bootstrap, health checks, and operational access.
+That list covers the missing pieces that usually make the example complete: security boundaries, outbound routing, identity, bootstrap, database recovery, health checks, and operational access.
 
 ## Part 1: Azure
 
@@ -73,7 +82,7 @@ That list covers the missing pieces that usually make the example complete: secu
 For the Azure half, the compact production-style shape is:
 
 - one resource group
-- one VNet with `agw`, `app`, and `private-endpoints` subnets
+- one VNet with `agw`, `app`, `db`, and `private-endpoints` subnets
 - one public Application Gateway for HTTP or HTTPS ingress
 - one public DNS record for the application hostname
 - one private VM or VM Scale Set in the app subnet
@@ -81,6 +90,7 @@ For the Azure half, the compact production-style shape is:
 - one NAT Gateway when the private VM subnet needs outbound internet access without public IPs
 - one storage account with Azure Files
 - one Service Bus namespace with one queue
+- one Azure Database for PostgreSQL Flexible Server in a delegated subnet
 - one Key Vault for application secrets
 - one TLS certificate for HTTPS on Application Gateway
 - private endpoints for Azure Files and Service Bus
@@ -98,11 +108,12 @@ Read the deployment in this order:
 3. Application Gateway or Load Balancer
 4. VM or VM Scale Set
 5. storage and messaging resources
-6. private endpoints and private DNS zones
-7. managed identity, Key Vault access, and role assignments
-8. bootstrap, Azure Files mount details, diagnostics, and telemetry
-9. public DNS and HTTPS listener or certificate binding
-10. autoscale settings
+6. database subnet, PostgreSQL server, and private DNS
+7. private endpoints and private DNS zones
+8. managed identity, Key Vault access, and role assignments
+9. bootstrap, Azure Files mount details, diagnostics, and telemetry
+10. public DNS and HTTPS listener or certificate binding
+11. autoscale settings
 
 ### Azure resource mapping
 
@@ -116,6 +127,7 @@ Read the deployment in this order:
 | internal name resolution | `Microsoft.Network/privateDnsZones` |
 | file share | `Microsoft.Storage/storageAccounts/fileServices/shares` |
 | message queue | `Microsoft.ServiceBus/namespaces/queues` |
+| relational database | `Microsoft.DBforPostgreSQL/flexibleServers` |
 | private service path | `Microsoft.Network/privateEndpoints` |
 | secret store | `Microsoft.KeyVault/vaults` |
 | public DNS and TLS | `Microsoft.Network/dnsZones` and Application Gateway HTTPS listener configuration |
@@ -1093,6 +1105,8 @@ For the AWS half, the compact production-style shape is:
 - one Route 53 private hosted zone
 - one EFS file system with mount targets in the private subnets
 - one SQS queue
+- one single-AZ RDS for PostgreSQL instance in private subnets
+- one DB subnet group and one security group for the RDS instance
 - one Secrets Manager secret for application credentials or connection values
 - one ACM certificate for HTTPS on the ALB
 - one instance profile with IAM permissions
@@ -1109,11 +1123,12 @@ Read the deployment in this order:
 3. ALB or NLB
 4. launch template and Auto Scaling group
 5. EFS and mount targets
-6. SQS and VPC endpoints
-7. Route 53 private and public DNS records
-8. IAM role, Secrets Manager access, and user data
-9. ACM certificate and HTTPS listener
-10. scaling policy and CloudWatch or SSM integration
+6. RDS subnet group, security group, and PostgreSQL instance
+7. SQS and VPC endpoints
+8. Route 53 private and public DNS records
+9. IAM role, Secrets Manager access, and user data
+10. ACM certificate and HTTPS listener
+11. scaling policy and CloudWatch or SSM integration
 
 ### AWS resource mapping
 
@@ -1127,6 +1142,7 @@ Read the deployment in this order:
 | internal name resolution | `AWS::Route53::HostedZone` with VPC association |
 | file share | `AWS::EFS::FileSystem` and mount targets |
 | queue | `AWS::SQS::Queue` |
+| relational database | `AWS::RDS::DBInstance` and `AWS::RDS::DBSubnetGroup` |
 | private service path | `AWS::EC2::VPCEndpoint` |
 | secret store | `AWS::SecretsManager::Secret` |
 | public DNS and TLS | `AWS::Route53::RecordSet`, `AWS::CertificateManager::Certificate`, and ALB HTTPS listener |
@@ -2261,6 +2277,191 @@ mount -t cifs //${STORAGE_ACCOUNT}.file.core.windows.net/appshare /mnt/appshare 
 
 This is the simplest Linux mount pattern to pair with the rest of the post. The managed identity is used to reach Key Vault; the SMB mount itself still presents the storage account credential to Azure Files. The Linux mount details are documented in [Mount SMB Azure file share on Linux](https://learn.microsoft.com/azure/storage/files/storage-how-to-use-files-linux).
 
+## Single-node PostgreSQL access from the VM
+
+The same example is more complete when the application VM can reach one managed PostgreSQL server without exposing the database publicly.
+
+| Cloud | Managed service | Private network shape | Database port |
+|---|---|---|---|
+| Azure | [Azure Database for PostgreSQL Flexible Server](https://learn.microsoft.com/azure/postgresql/flexible-server/overview) | delegated subnet and private DNS zone | `5432` |
+| AWS | [Amazon RDS for PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html) | DB subnet group in private subnets plus security group | `5432` |
+
+For a single-node comparison, the compact shape is:
+
+1. keep the database without a public endpoint
+2. place it in private network space reachable from the VM subnet
+3. allow only the app subnet or app security group to reach `5432`
+4. store the database password in Key Vault or Secrets Manager
+5. let the VM resolve the private hostname through the platform DNS integration
+
+Azure PostgreSQL Flexible Server usually uses a delegated subnet instead of a private endpoint in this pattern. The server gets a private address and publishes its name through a private DNS zone linked to the VNet.
+
+Minimal Azure CLI shape:
+
+```bash
+az network vnet subnet create \
+  --resource-group rg-vm-demo \
+  --vnet-name vnet-vm-demo \
+  --name snet-postgres \
+  --address-prefixes 10.40.4.0/24 \
+  --delegations Microsoft.DBforPostgreSQL/flexibleServers
+
+az network private-dns zone create \
+  --resource-group rg-vm-demo \
+  --name vm-demo.postgres.database.azure.com
+
+az network private-dns link vnet create \
+  --resource-group rg-vm-demo \
+  --zone-name vm-demo.postgres.database.azure.com \
+  --name link-postgres \
+  --virtual-network vnet-vm-demo \
+  --registration-enabled false
+
+az postgres flexible-server create \
+  --resource-group rg-vm-demo \
+  --name pgflex-vm-demo \
+  --location westeurope \
+  --tier Burstable \
+  --sku-name Standard_B1ms \
+  --version 16 \
+  --storage-size 32 \
+  --subnet snet-postgres \
+  --vnet vnet-vm-demo \
+  --private-dns-zone vm-demo.postgres.database.azure.com \
+  --public-access none \
+  --admin-user pgadmin \
+  --admin-password "<admin-password>"
+```
+
+AWS RDS for PostgreSQL uses the VPC security model directly. The instance stays in private subnets, and the EC2 app security group is allowed to reach the database security group on `5432`.
+
+Minimal AWS CLI shape:
+
+```bash
+aws ec2 create-security-group \
+  --group-name sg-rds \
+  --description "RDS ingress from app" \
+  --vpc-id vpc-1234567890
+
+aws ec2 authorize-security-group-ingress \
+  --group-id sg-rds \
+  --ip-permissions IpProtocol=tcp,FromPort=5432,ToPort=5432,UserIdGroupPairs='[{GroupId=sg-app}]'
+
+aws rds create-db-subnet-group \
+  --db-subnet-group-name rds-vm-demo \
+  --db-subnet-group-description "private subnets for postgres" \
+  --subnet-ids subnet-private-a subnet-private-b
+
+aws rds create-db-instance \
+  --db-instance-identifier rds-vm-demo \
+  --engine postgres \
+  --engine-version 16.4 \
+  --db-instance-class db.t4g.micro \
+  --allocated-storage 20 \
+  --master-username pgadmin \
+  --master-user-password "<admin-password>" \
+  --db-subnet-group-name rds-vm-demo \
+  --vpc-security-group-ids sg-rds \
+  --no-publicly-accessible \
+  --no-multi-az
+```
+
+Application connection settings then stay symmetrical:
+
+```text
+Azure: Host=pgflex-vm-demo.vm-demo.postgres.database.azure.com Port=5432 Database=appdb
+AWS:   Host=rds-vm-demo.xxxxxx.eu-west-1.rds.amazonaws.com Port=5432 Database=appdb
+```
+
+The password belongs in Key Vault or Secrets Manager rather than in the VM bootstrap script. The VM resolves the hostname privately and opens a normal PostgreSQL connection to `5432`.
+
+## End-to-end database smoke path
+
+The compact infrastructure example is more useful when the VM proves the full application path: resolve the private hostname, read the database password from the secret store, check PostgreSQL readiness, and run one trivial SQL statement.
+
+Minimal smoke-test shape from the VM:
+
+```bash
+export PGHOST="<private-postgres-host>"
+export PGPORT="5432"
+export PGDATABASE="appdb"
+export PGUSER="appuser"
+export PGPASSWORD="<database-password-from-key-vault-or-secrets-manager>"
+
+pg_isready -h "$PGHOST" -p "$PGPORT" -d "$PGDATABASE" -U "$PGUSER"
+
+psql "host=$PGHOST port=$PGPORT dbname=$PGDATABASE user=$PGUSER sslmode=require" \
+  -c "create table if not exists healthcheck (id int primary key, checked_at timestamptz not null);" \
+  -c "insert into healthcheck (id, checked_at) values (1, now()) on conflict (id) do update set checked_at = excluded.checked_at;" \
+  -c "select * from healthcheck;"
+```
+
+For Azure, the VM typically reads `PGPASSWORD` from Key Vault through managed identity before running the commands. For AWS, the VM typically reads it from Secrets Manager through the EC2 role. That one smoke path proves private DNS, security rules, database availability, secret retrieval, and PostgreSQL connectivity together.
+
+## Backup and restore settings
+
+The single-node database example also needs one recovery path. The compact baseline is automated backups plus point-in-time restore.
+
+| Cloud | Backup baseline | Restore shape |
+|---|---|---|
+| Azure | [Flexible Server backups](https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-backup-restore) with defined retention | point-in-time restore to a new server |
+| AWS | [RDS automated backups](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_WorkingWithAutomatedBackups.html) with defined retention | point-in-time restore to a new DB instance |
+
+The useful minimum is:
+
+1. set an explicit retention period
+2. know the latest restorable time
+3. restore to a new server or instance rather than in place
+4. reconnect the VM or application only after validation
+
+This keeps the example aligned with a recoverable single-node database instead of only a reachable one.
+
+## Single-node database tradeoff
+
+The PostgreSQL examples in this post are intentionally the compact single-node shape:
+
+- **Azure**: one private PostgreSQL Flexible Server in one delegated subnet path
+- **AWS**: one private RDS PostgreSQL instance with `--no-multi-az`
+
+That keeps the example small and readable, but it is not the high-availability database shape. Multi-zone failover, reader endpoints, cross-region recovery, and larger maintenance envelopes belong to a broader database design pass.
+
+## TLS from the edge to the VM
+
+The ingress examples terminate public HTTPS on Application Gateway or ALB and then forward HTTP on port `80` to nginx on the VM. That is the smallest end-to-end web path in this post.
+
+If the backend hop also needs TLS, the compact changes are:
+
+1. install a server certificate on nginx
+2. listen on `443` on the VM instead of `80`
+3. change the Application Gateway backend HTTP settings or ALB target group protocol to the HTTPS backend pattern
+4. keep the health probe or health check aligned with the backend protocol and certificate expectations
+
+The public edge remains the certificate boundary that clients see first; backend re-encryption is an additional internal hop requirement.
+
+## Rotation of secrets and certificates
+
+The example is more operationally complete when password, key, and certificate rotation is treated as a normal change path.
+
+The compact rule set is:
+
+1. store database passwords, storage account keys, and similar secrets in Key Vault or Secrets Manager
+2. reference them from the VM at runtime or on controlled refresh, not as hard-coded bootstrap values
+3. renew or replace the public TLS certificate at Application Gateway or ALB without rebuilding the VM
+4. validate the secret or certificate change with the same smoke path used for normal verification
+
+This keeps credential lifecycle separate from VM image lifecycle.
+
+## Private admin path to the database
+
+Because the PostgreSQL server stays private, administration also stays on the private path. The normal compact access path is:
+
+| Cloud | Admin entry to the VM | Database tool path |
+|---|---|---|
+| Azure | Bastion or Run command | run `psql` from the VM to the private Flexible Server hostname |
+| AWS | Session Manager | run `psql` from the EC2 instance to the private RDS hostname |
+
+That keeps `5432` closed to the public internet while still allowing one operator path for schema checks, ad hoc queries, and recovery validation.
+
 ## Side-by-side design rules
 
 | Rule | Azure | AWS |
@@ -2275,6 +2476,9 @@ This is the simplest Linux mount pattern to pair with the rest of the post. The 
 | keep application telemetry outside the VM | Application Insights and Azure Monitor | CloudWatch and CloudWatch Logs |
 | use explicit private name resolution | Private DNS zones linked to the VNet | Route 53 private hosted zone linked to the VPC |
 | keep shared file access inside the network | private endpoint plus Azure Files DNS mapping, then SMB mount from the VM | EFS mount targets in app subnets and mount from user data |
+| keep the relational database private | PostgreSQL Flexible Server in a delegated subnet and private DNS | RDS PostgreSQL in private subnets with an RDS security group |
+| keep one recovery path for the database | automated backups and point-in-time restore | automated backups and point-in-time restore |
+| keep one operator path to the database | Bastion or Run command to `psql` from the VM | Session Manager to `psql` from the EC2 instance |
 | keep queue access private where supported | Service Bus private endpoint | SQS VPC endpoint |
 | make health visible to the ingress tier | Application Gateway probe or Load Balancer probe | target group health checks |
 
@@ -2288,10 +2492,12 @@ For both clouds, the short study sequence is:
 4. convert the single VM to a VM set
 5. add shared file storage
 6. add queue access
-7. add private DNS and private connectivity
-8. add identity, secrets, and storage mount details
-9. add public DNS, HTTPS, and health checks
-10. add autoscaling, diagnostics, and telemetry
+7. add a private managed PostgreSQL server
+8. add private DNS and private connectivity
+9. add identity, secrets, and storage mount details
+10. add public DNS, HTTPS, and health checks
+11. add the end-to-end database smoke path
+12. add autoscaling, backups, diagnostics, telemetry, and the private admin path
 
 That order keeps the model stable while the example grows from one instance into a small multi-instance application layout.
 
@@ -2303,12 +2509,15 @@ The same infrastructure shape appears in both clouds:
 - private compute tier
 - shared file storage
 - queue-based messaging
+- managed PostgreSQL reachable on a private address
 - secret retrieval through instance identity
 - public DNS and HTTPS at the edge
 - private DNS and private service access
 - identity-based authorization
+- backup and restore for the managed database
 - autoscaling from platform metrics
 - application telemetry and instance logs
+- one private operator path to the VM and database
 - health, bootstrap, and operations resources
 
-The Azure implementation centers on VNet, Application Gateway, VM Scale Set, private endpoints, Private DNS zones, Azure Files, Service Bus, Key Vault, Azure DNS, autoscale settings, and Application Insights. The AWS implementation centers on VPC, ALB, Auto Scaling group, VPC endpoints, Route 53 hosted zones, EFS, SQS, Secrets Manager, scaling policies, ACM, and CloudWatch.
+The Azure implementation centers on VNet, Application Gateway, VM Scale Set, private endpoints, Private DNS zones, Azure Files, Service Bus, PostgreSQL Flexible Server, Key Vault, Azure DNS, autoscale settings, backup and restore, Bastion-based administration, and Application Insights. The AWS implementation centers on VPC, ALB, Auto Scaling group, VPC endpoints, Route 53 hosted zones, EFS, SQS, RDS PostgreSQL, Secrets Manager, scaling policies, ACM, backup and restore, Session Manager-based administration, and CloudWatch.
