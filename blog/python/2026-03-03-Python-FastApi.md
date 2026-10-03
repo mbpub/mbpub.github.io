@@ -436,6 +436,26 @@ This diagram shows one request path. `get_db()` creates a request-scoped object,
 
 The important lifetime detail is that FastAPI dependencies are usually resolved per request. A dependency function runs while handling one HTTP request, and the produced value is then reused within that same request when the same dependency is needed again. That does not make it global across requests.
 
+That per-request reuse matters for dependencies such as `get_db()`. If the route, a nested dependency, and a service dependency all depend on `get_db()` during the same request, FastAPI normally reuses the same resolved object for that request instead of creating three separate sessions.
+
+```python
+@router.get("/users/{user_id}")
+async def read_user(
+    user_id: int,
+    db: AsyncSession = Depends(get_db),
+    service: UserService = Depends(get_user_service),
+):
+    # `db` here and `service.db` usually refer to the same AsyncSession
+    # instance for this request because FastAPI caches dependency results
+    # per request by default.
+    user = await service.load_user(user_id)
+    return UserRead.model_validate(user)
+```
+
+This default per-request caching is one reason to construct request-scoped objects in dependency functions instead of creating them manually inside every route and service. The same rule applies to request-scoped services: if one dependency function creates the service and several parts of the request depend on that same provider, FastAPI can reuse that one service instance for the request.
+
+The behavior can be changed with `Depends(..., use_cache=False)`, but the normal pattern is to keep caching enabled for request-scoped dependencies such as DB sessions, authenticated-user context, and service objects.
+
 Example database dependency with request scope:
 
 ```python
