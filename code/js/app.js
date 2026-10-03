@@ -24,6 +24,7 @@ let renderSequence = 0;
 let mermaidRenderSequence = 0;
 let hasRenderedRoute = false;
 let loadingIndicatorTimer = 0;
+let initialMermaidRefreshScheduled = false;
 
 function showError(message) {
   clearRouteLoadingState();
@@ -190,7 +191,7 @@ function mermaidThemeCss() {
     .sequenceNumber {
     }
 
-    .nodeLabel,
+    text.nodeLabel,
     .label text,
     .cluster-label text,
     .edgeLabel text,
@@ -210,16 +211,6 @@ function mermaidThemeCss() {
     .labelBkg,
     .edgeLabel rect {
       fill: ${labelBackground} !important;
-    }
-
-    .cluster-label span,
-    .nodeLabel span,
-    .edgeLabel span,
-    foreignObject div,
-    foreignObject span,
-    foreignObject p {
-      color: ${text} !important;
-      background: transparent !important;
     }
 
     .node.default > * {
@@ -1181,6 +1172,31 @@ function refreshMermaidDiagrams(container = content) {
   return renderMermaidBlocks(blocks);
 }
 
+function scheduleInitialMermaidRefresh() {
+  if (initialMermaidRefreshScheduled) {
+    return;
+  }
+
+  initialMermaidRefreshScheduled = true;
+
+  const rerender = () => {
+    if (!content.querySelector(".mermaid-block[data-mermaid-source]")) {
+      return;
+    }
+
+    window.setTimeout(() => {
+      void refreshMermaidDiagrams().catch((error) => {
+        console.warn("Could not refresh Mermaid diagrams after the initial page load.", error);
+      });
+    }, 180);
+  };
+
+  requestAnimationFrame(rerender);
+  if (document.readyState !== "complete") {
+    window.addEventListener("load", rerender, { once: true });
+  }
+}
+
 function toggleCodeWrap(button, wrapper) {
   const wrapped = wrapper.classList.toggle("code-block-wrapped");
   button.textContent = wrapped ? "↩" : "↔";
@@ -1805,6 +1821,7 @@ async function initialize() {
   window.addEventListener("hashchange", renderRoute);
   window.addEventListener("popstate", renderRoute);
   await renderRoute();
+  scheduleInitialMermaidRefresh();
 }
 
 initialize().catch((error) => {
