@@ -930,6 +930,30 @@ openssl s_client -connect example.com:443 -servername example.com -showcerts </d
 
 Here `-servername example.com` sends the [SNI](https://en.wikipedia.org/wiki/Server_Name_Indication) name during the TLS handshake. This matters when one server hosts multiple TLS sites and selects the certificate based on the requested DNS name.
 
+A file-based verification flow looks like this:
+
+```bash
+openssl s_client -connect example.com:443 -servername example.com -showcerts </dev/null 2>/dev/null \
+  | awk '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/ { print }' \
+  > live-chain.pem
+
+awk '
+BEGIN { cert = 0 }
+/-----BEGIN CERTIFICATE-----/ { cert++; file = (cert == 1 ? "leaf.pem" : "intermediate-chain.pem") }
+{ print >> file }
+/-----END CERTIFICATE-----/ { close(file) }
+' live-chain.pem
+
+openssl verify -CAfile root-ca.crt leaf.pem
+
+openssl verify \
+  -CAfile root-ca.crt \
+  -untrusted intermediate-chain.pem \
+  leaf.pem
+```
+
+This sequence saves the presented certificates as PEM, writes the first certificate into `leaf.pem`, verifies that leaf against the local trust anchor in `root-ca.crt`, and includes the remaining presented certificates with `-untrusted` when path building uses them.
+
 Show verification details:
 
 ```bash
@@ -1745,6 +1769,28 @@ Various examples follow.
 
 ```bash
 openssl s_client -connect localhost:443 -servername localhost </dev/null
+```
+
+For a local CA flow, the same pattern can be used like this:
+
+```bash
+openssl s_client -connect localhost:443 -servername localhost -showcerts </dev/null 2>/dev/null \
+  | awk '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/ { print }' \
+  > localhost-chain.pem
+
+awk '
+BEGIN { cert = 0 }
+/-----BEGIN CERTIFICATE-----/ { cert++; file = (cert == 1 ? "localhost-leaf.pem" : "localhost-intermediate-chain.pem") }
+{ print >> file }
+/-----END CERTIFICATE-----/ { close(file) }
+' localhost-chain.pem
+
+openssl verify -CAfile demo-ca.crt localhost-leaf.pem
+
+openssl verify \
+  -CAfile demo-ca.crt \
+  -untrusted localhost-intermediate-chain.pem \
+  localhost-leaf.pem
 ```
 
 ### Validate against a custom CA
