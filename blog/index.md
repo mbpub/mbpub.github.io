@@ -52,6 +52,7 @@
 
 - 2026-03-12 - [Docker Commands and Dockerfile Basics](<cloud/2026-03-12-Docker.md>)
 - 2026-03-10 - [YAML syntax primer](<cloud/2026-03-10-Yaml-Primer.md>)
+- 2026-03-08 - [TLS and SSL certificates in practice with OpenSSL](<tools/2026-03-08-Certificates.md>)
 - 2026-03-03 - [Python FastAPI](<python/2026-03-03-Python-FastApi.md>)
 - 2026-03-02 - [Python with Uv](<python/2026-03-02-Python-With-Uv.md>)
 - 2026-03-01 - [Using GoPass with Git Bash on Windows](<tools/2026-03-01-Using-GoPass.md>)

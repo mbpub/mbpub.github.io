@@ -1,0 +1,1569 @@
+<!-- tags: tls, ssl -->
+# TLS and SSL certificates in practice with OpenSSL
+
+[Transport Layer Security](https://en.wikipedia.org/wiki/Transport_Layer_Security) (TLS) certificates and [OpenSSL](https://www.openssl.org/) command-line work combine three separate concerns: identity, trust, and possession of a private key. Most practical tasks reduce to identifying which file contains which object, how the chain is built, and which side must trust which CA (Certificate Authority). A CA is an issuer whose certificate is trusted to sign other certificates and establish that trust path.
+
+## Quick mental model
+
+| Part | Meaning | Practical rule |
+| --- | --- | --- |
+| private key | secret key owned by a server or client | never distribute it with the CA bundle alone |
+| certificate | public document binding a subject to a public key | can be shared freely |
+| CSR | certificate signing request | sent to a CA to request a signed certificate |
+| CA (Certificate Authority) | issuer trusted to sign other certificates | trust the CA, not individual unknown leaf certificates |
+| leaf certificate | end-entity certificate for one server or client | contains SAN names and cannot complete trust alone without the chain |
+| chain | intermediate CA certificates between the leaf and a trusted root | servers usually send the leaf plus intermediates |
+| root CA | trust anchor installed in the client trust store | often omitted from the server-sent chain |
+| PEM | Base64 text container with `-----BEGIN ...-----` blocks | common format on Linux, Nginx, Apache, and Let’s Encrypt |
+| DER | binary ASN.1 encoding of one object | common in Windows export flows and some APIs |
+| PKCS#12 / PFX | bundle that can contain certs and private keys, usually password-protected | common for export, import, and transport between systems |
+
+## Main concepts in one diagram
+
+```mermaid
+graph TD
+    KP[key pair] --> PRIV[private key]
+    KP --> PUB[public key]
+
+    PRIV --> TLSP[used to prove key ownership in TLS]
+    PRIV --> PASS[may be stored encrypted with a password]
+    PUB --> CSR[CSR]
+    PUB --> CERT[leaf certificate]
+    PUB --> CCERT[client certificate]
+
+    SUBJ[subject] --> CERT
+    SAN[SAN: DNS or IP entries] --> CERT
+    CERT --> DOMAIN[server DNS name or IP must match SAN]
+    CSUBJ[client subject or SAN identity] --> CCERT
+    CCERT --> MTLS[mTLS client identity checked by server policy]
+
+    CAK[CA private key] --> SIGN[signs CSR or certificate]
+    SIGN --> CERT
+    SIGN --> CCERT
+    CACERT[CA certificate] --> CHAIN[trust chain]
+    CERT --> CHAIN
+    CCERT --> CCHAIN[client trust chain]
+    INTCA[intermediate CA certificate] --> CHAIN
+    INTCA --> CCHAIN
+    ROOTCA[root CA certificate in trust store] --> CHAIN
+    CROOTCA[client CA trusted by server] --> CCHAIN
+
+    CERT --> PEM[PEM / CRT / CER]
+    PRIV --> KEYFILE[KEY / PEM]
+    CERT --> PFX[PKCS#12 / PFX]
+    CCERT --> PFX
+    PRIV --> PFX
+    INTCA --> PFX
+    CERT --> FULLCHAIN[fullchain.pem]
+    INTCA --> FULLCHAIN
+```
+
+## Trust flow in one view
+
+The certificate path for a normal HTTPS server is:
+
+```text
+[root CA in client trust store] <- signs <- [intermediate CA] <- signs <- [server leaf certificate]
+```
+
+The TLS handshake proves two things at different layers:
+
+1. the server presents a certificate chain whose issuer path leads to a CA trusted by the client
+2. the server proves possession of the matching private key during the handshake
+
+When a client validates a server certificate, the practical checks are usually:
+
+- the certificate is currently within its validity period
+- the requested host name matches a [SAN](https://en.wikipedia.org/wiki/SubjectAltName) entry
+- the certificate purpose allows server authentication
+- the signature chain leads to a trusted CA
+
+For [mutual TLS](https://en.wikipedia.org/wiki/Mutual_authentication#mTLS), the same pattern exists in both directions:
+
+```text
+[server trusts client CA] <- signs <- [client certificate]
+[client trusts server CA] <- signs <- [server certificate]
+```
+
+## Key pairs, signatures, and what is stored where
+
+The trust flow above depends on an asymmetric key pair such as an [RSA](https://en.wikipedia.org/wiki/RSA_cryptosystem) or [elliptic-curve cryptography](https://en.wikipedia.org/wiki/Elliptic-curve_cryptography) (EC) key pair:
+
+```text
+[key pair] -> { private key, public key }
+```
+
+### Private key
+
+The private key is secret material stored only by its owner, such as:
+
+- a web server proving ownership of its server certificate
+- a client proving ownership of its client certificate in mTLS
+- a CA signing other certificates
+
+Practical rule:
+
+- store private keys in restricted files, secret stores, [hardware security module](https://en.wikipedia.org/wiki/Hardware_security_module) (HSM)-backed systems, or keystores
+- do not send private keys to remote clients
+- do not place private keys inside public CA bundle files
+
+### Public key
+
+The public key is the shareable half of the pair. It is usually distributed inside the certificate itself, where other systems can read it without needing the private key.
+
+Practical rule:
+
+- the certificate carries the public key
+- clients receive the certificate during the TLS handshake
+- sharing the public key does not reveal the private key
+
+### What the private key is used for
+
+During TLS, the server does not decrypt the entire traffic directly with the certificate file. Instead, it uses the private key during the handshake to prove possession of the certificate key pair and help establish shared session keys for the connection.
+
+A CA uses its private key differently: it signs CSRs or certificates to produce a certificate that clients can later validate through the CA certificate.
+
+### What the public key is used for
+
+Clients use the public key from the certificate to validate handshake signatures and to bind the presented identity to that certificate. The client does not trust the public key by itself. It trusts the certificate only when the certificate signature chain leads to a trusted CA.
+
+### Relationship between a key, CSR, and certificate
+
+The normal flow is:
+
+```text
+[private key] -> derives -> [public key]
+[public key + subject/SAN data] -> included in -> [CSR]
+[CA signs CSR data] -> produces -> [certificate containing the public key]
+```
+
+That means:
+
+1. the private key stays with the server, client, or CA owner
+2. the CSR is sent to the issuer
+3. the signed certificate comes back and is deployed together with the original private key
+4. the certificate is public, but the private key remains secret
+
+### Where files are usually stored
+
+| Object | Normal storage location |
+| --- | --- |
+| server private key | server filesystem, keystore, secret store, or HSM-backed key service |
+| server certificate | server filesystem and sent to clients during TLS |
+| intermediate CA certificates | server chain file and client trust path building |
+| root CA certificate | client or operating system trust store |
+| CA private key | tightly controlled CA system, not application servers |
+
+This separation is the core model behind HTTPS, internal CA-signed certificates, and mutual TLS.
+
+## Certificate contents
+
+A certificate is an [X.509](https://en.wikipedia.org/wiki/X.509) document. The fields that matter most in practical work are:
+
+- **subject**: identity fields carried by the certificate; this is the named identity placed into the certificate
+- **issuer**: CA that signed the certificate
+- **validity**: `Not Before` and `Not After`
+- **subject alternative name (SAN)**: DNS names, IP addresses, or URIs covered by the certificate
+- **public key**: the public half of the key pair
+- **key usage / extended key usage (EKU)**: allowed purposes such as `serverAuth` or `clientAuth`
+- **basic constraints**: whether the certificate is a CA certificate
+
+The certificate identity is built from the subject together with the SAN extension. In current TLS hostname validation, SAN is the field used for DNS names and IP addresses, while the subject still carries the formal distinguished name of the certificate.
+
+Inspect a certificate:
+
+```bash
+openssl x509 -in server.crt -text -noout
+```
+
+Inspect only the subject, issuer, dates, and SAN entries:
+
+```bash
+openssl x509 -in server.crt -noout \
+  -subject -issuer -dates -ext subjectAltName
+```
+
+## File types and extensions
+
+File extensions are conventions, not guarantees. The content decides the real type.
+
+### PEM
+
+[PEM](https://en.wikipedia.org/wiki/Privacy-Enhanced_Mail) is Base64 text with delimiter blocks such as:
+
+```text
+-----BEGIN CERTIFICATE-----
+...
+-----END CERTIFICATE-----
+```
+
+Common PEM block types:
+
+- `CERTIFICATE`
+- `PRIVATE KEY`
+- `RSA PRIVATE KEY`
+- `EC PRIVATE KEY`
+- `ENCRYPTED PRIVATE KEY`
+- `CERTIFICATE REQUEST`
+- `X509 CRL`
+
+Typical extensions:
+
+- `.pem`
+- `.crt`
+- `.cer`
+- `.key`
+- `.csr`
+
+Inspect whether a file is PEM text:
+
+```bash
+head -n 5 file.pem
+```
+
+### DER
+
+[DER](https://en.wikipedia.org/wiki/X.690#DER_encoding) is the binary [ASN.1](https://en.wikipedia.org/wiki/ASN.1) form of one object. A `.cer`, `.crt`, or `.der` file may contain DER rather than PEM.
+
+Read a DER certificate:
+
+```bash
+openssl x509 -in cert.der -inform DER -text -noout
+```
+
+### PKCS#12 / PFX
+
+[PKCS#12](https://en.wikipedia.org/wiki/PKCS_12) is a bundle format that may contain:
+
+- a leaf certificate
+- intermediate CA certificates
+- a private key
+- optional friendly names
+
+Extensions `.p12` and `.pfx` commonly refer to the same format.
+
+Inspect a PFX bundle:
+
+```bash
+openssl pkcs12 -in bundle.pfx -info -noout
+```
+
+### PKCS#7 / P7B
+
+[PKCS#7](https://en.wikipedia.org/wiki/Cryptographic_Message_Syntax) files usually hold certificates and chains, but not private keys.
+
+Common extensions:
+
+- `.p7b`
+- `.p7c`
+
+Inspect a PKCS#7 bundle:
+
+```bash
+openssl pkcs7 -in chain.p7b -print_certs -text -noout
+```
+
+### JKS and other keystore formats
+
+[Java KeyStore](https://en.wikipedia.org/wiki/Java_KeyStore) files such as JKS are not OpenSSL-native formats. Conversion paths usually involve [`keytool`](https://docs.oracle.com/en/java/javase/21/docs/specs/man/keytool.html) and PKCS#12 as the bridge format.
+
+## Mapping extensions to content
+
+| Extension | Common content | Notes |
+| --- | --- | --- |
+| `.key` | private key | PEM text in many Linux deployments |
+| `.crt` / `.cer` | certificate | PEM or DER |
+| `.pem` | any PEM object | extension does not reveal the contained object |
+| `.csr` | certificate signing request | PEM or DER |
+| `.p12` / `.pfx` | PKCS#12 bundle | often password-protected |
+| `.p7b` / `.p7c` | PKCS#7 certificate bundle | no private key in the normal case |
+
+## Keys, passwords, and encryption at rest
+
+Private keys can be stored either unencrypted or encrypted with a passphrase. The certificate itself is public material and does not need a password.
+
+### Inspect a private key
+
+Generic PKCS#8 private key:
+
+```bash
+openssl pkey -in server.key -text -noout
+```
+
+RSA-specific view:
+
+```bash
+openssl rsa -in server.key -check -noout
+```
+
+EC-specific view:
+
+```bash
+openssl ec -in server.key -check -noout
+```
+
+### Password-protected private keys
+
+If a key file is encrypted, OpenSSL prompts for the passphrase unless a passphrase source is provided.
+
+Create an encrypted RSA private key:
+
+```bash
+openssl genrsa -aes256 -out server-encrypted.key 4096
+```
+
+Create an unencrypted RSA private key:
+
+```bash
+openssl genrsa -out server.key 4096
+```
+
+Remove the passphrase from an existing key:
+
+```bash
+openssl pkey -in server-encrypted.key -out server.key
+```
+
+Add encryption to an existing unencrypted key:
+
+```bash
+openssl pkey -in server.key -aes256 -out server-encrypted.key
+```
+
+### Operational implications
+
+- web servers started non-interactively often expect an unencrypted private key on disk
+- exported transport bundles such as PFX files commonly use a password
+- encrypted keys at rest and unencrypted runtime deployment keys are separate operational choices
+
+## Verifying that a certificate matches a private key
+
+In the examples below:
+
+- `server.crt` is the server certificate file containing the public certificate
+- `server.key` is the matching server private key file
+
+Compare the public keys derived from both objects:
+
+```bash
+openssl x509 -in server.crt -pubkey -noout > cert.pubkey.pem
+openssl pkey -in server.key -pubout > key.pubkey.pem
+diff cert.pubkey.pem key.pubkey.pem
+```
+
+A compact hash comparison:
+
+```bash
+openssl x509 -in server.crt -pubkey -noout \
+  | openssl pkey -pubin -outform DER \
+  | openssl sha256
+
+openssl pkey -in server.key -pubout -outform DER \
+  | openssl sha256
+```
+
+## Certificate signing requests
+
+A CSR contains the requested subject and SAN values together with the public key. It is signed by the private key belonging to the requester, not by the CA.
+
+### `-subj` format
+
+The `-subj` argument is an inline [distinguished name](https://en.wikipedia.org/wiki/Distinguished_Name) string, derived from the X.500 directory naming model used by X.509 certificates.
+
+Example:
+
+```text
+/C=FI/ST=Uusimaa/L=Helsinki/O=Example/CN=app.example.test
+```
+
+Main parts used most often:
+
+| Part | Meaning | Typical use |
+| --- | --- | --- |
+| `C` | country | two-letter country code |
+| `ST` | state or province | region or state name |
+| `L` | locality | city or locality |
+| `O` | organization | company or organization name |
+| `OU` | organizational unit | team, department, or sub-unit |
+| `CN` | common name | legacy main name field; often still used for readability |
+
+What is required depends on the issuer policy and the target use:
+
+- for self-signed local lab certificates, only `CN` is often enough syntactically
+- for CA-issued public certificates, the CA may require a fuller subject
+- for current TLS hostname matching, SAN entries matter more than `CN`
+- `OU`, `L`, `ST`, and sometimes even `O` can be optional in local or internal use
+
+The shortest practical subject in many local examples is:
+
+```text
+/CN=localhost
+```
+
+When SAN values are also needed, `-subj` sets the subject and a config file or `-addext` adds the SAN extension.
+
+## DNS names, SAN, and what must match
+
+For HTTPS and other TLS connections, the client connects to a host name or IP address and checks whether that exact value is covered by the certificate. This is the name-matching step of certificate validation.
+
+The matching rules in practice are:
+
+- if the client connects to a [DNS](https://en.wikipedia.org/wiki/Domain_Name_System) name such as `app.example.test`, that DNS name must appear in a SAN entry of type `DNS`
+- if the client connects to an IP address such as `127.0.0.1`, that IP address must appear in a SAN entry of type `IP`
+- the certificate chain can be valid and trusted, but the connection still fails if the requested host name or IP does not match the SAN
+
+Examples:
+
+| Client connects to | Certificate must contain |
+| --- | --- |
+| `https://localhost` | `SAN: DNS:localhost` |
+| `https://app.example.test` | `SAN: DNS:app.example.test` |
+| `https://127.0.0.1` | `SAN: IP:127.0.0.1` |
+
+The `CN` field and SAN are related but not interchangeable in current TLS validation:
+
+- `CN=localhost` in the subject describes the certificate subject name
+- `SAN: DNS:localhost` is the entry clients actually use for hostname matching in current TLS stacks
+- `CN=localhost` alone is not sufficient in many current clients if the SAN extension is missing
+- in practice, `CN` is usually set to the main DNS name as well, so `CN` and the primary SAN DNS entry commonly match
+- when they differ, modern TLS clients still validate against SAN first, not `CN`
+
+That is why local examples commonly use both:
+
+```text
+subject: /CN=localhost
+SAN: DNS:localhost, IP:127.0.0.1
+```
+
+The same rule applies to real host names:
+
+- if [Nginx](https://nginx.org/) serves `https://example.com`, the certificate SAN must contain `DNS:example.com`
+- if a certificate is issued for `api.example.com`, a client connecting to `example.com` still sees a hostname mismatch
+- if a local `/etc/hosts` or hosts-file entry maps `app.example.test` to `127.0.0.1`, the certificate still needs `SAN: DNS:app.example.test` because the client validates the name it used, not the final IP alone
+
+### What changes in mutual TLS
+
+For [mutual TLS](https://en.wikipedia.org/wiki/Mutual_authentication#mTLS), the server-side certificate still follows the same DNS and IP matching rules above because the client connects to the server by host name or IP.
+
+The client certificate is different:
+
+- the server usually does not validate the client certificate against a DNS name or IP address from the connection
+- the server mainly checks that the client certificate chains to a trusted client CA and that the certificate is allowed for client authentication
+- the client identity is commonly taken from the certificate subject, SAN, or another mapped field defined by the application or gateway policy
+
+That means the client certificate often uses an identity such as:
+
+- `CN=demo-client`
+- `SAN: URI:spiffe://team/service-a`
+- `SAN: DNS:client1.internal.example`
+- `SAN: email:user@example.com`
+
+Which field matters depends on the server or application:
+
+- some systems accept any certificate signed by the trusted client CA
+- some map the client identity from the subject `CN`
+- some require a SAN URI, SAN DNS name, or another specific attribute
+
+So for mTLS:
+
+1. the **server certificate** must match the server DNS name or IP that the client used
+2. the **client certificate** usually needs `extendedKeyUsage=clientAuth`
+3. the **client certificate** identity format must match whatever the server-side application expects, not the client machine IP by default
+
+Generate a key and CSR:
+
+```bash
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout server.key \
+  -out server.csr \
+  -subj "/C=FI/ST=Uusimaa/L=Helsinki/O=Example/CN=app.example.test"
+```
+
+Inspect a CSR:
+
+```bash
+openssl req -in server.csr -text -noout
+```
+
+### CSR with SAN values
+
+Modern TLS name validation uses [SAN](https://en.wikipedia.org/wiki/SubjectAltName) rather than the legacy common name field. The CSR therefore needs SAN entries.
+
+This example requests one certificate that covers multiple names at once:
+
+- `app.example.test`
+- `api.example.test`
+- `127.0.0.1`
+
+That means one signed certificate can be valid for both DNS names and that IP address, as long as all of them appear in SAN.
+
+Create a minimal OpenSSL config:
+
+```bash
+cat > server-san.cnf <<'EOF'
+[req]
+default_bits = 2048
+prompt = no
+default_md = sha256
+distinguished_name = dn
+req_extensions = req_ext
+
+[dn]
+C = FI
+ST = Uusimaa
+L = Helsinki
+O = Example
+CN = app.example.test
+
+[req_ext]
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = app.example.test
+DNS.2 = api.example.test
+IP.1 = 127.0.0.1
+EOF
+```
+
+Generate the key and CSR from that config:
+
+```bash
+openssl req -new -nodes \
+  -newkey rsa:2048 \
+  -keyout server.key \
+  -out server.csr \
+  -config server-san.cnf
+```
+
+Check the SAN entries in the CSR:
+
+```bash
+openssl req -in server.csr -noout -text | grep -A1 "Subject Alternative Name"
+```
+
+## Wildcard certificates
+
+A wildcard certificate covers multiple subdomains under one label level. The common form is:
+
+```text
+*.example.com
+```
+
+This matches names such as:
+
+- `api.example.com`
+- `www.example.com`
+- `app.example.com`
+
+It does not match:
+
+- `example.com`
+- `a.b.example.com`
+
+That means wildcard coverage usually needs both the base domain and the wildcard when both are required:
+
+```text
+DNS:example.com
+DNS:*.example.com
+```
+
+### CSR example for a wildcard certificate
+
+Create an OpenSSL config for a base domain plus a wildcard:
+
+```bash
+cat > wildcard.cnf <<'EOF'
+[req]
+default_bits = 2048
+prompt = no
+default_md = sha256
+distinguished_name = dn
+req_extensions = req_ext
+
+[dn]
+C = FI
+ST = Uusimaa
+L = Helsinki
+O = Example
+CN = example.com
+
+[req_ext]
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = example.com
+DNS.2 = *.example.com
+EOF
+```
+
+Generate the key and CSR:
+
+```bash
+openssl req -new -nodes \
+  -newkey rsa:2048 \
+  -keyout wildcard.key \
+  -out wildcard.csr \
+  -config wildcard.cnf
+```
+
+Inspect the SAN values:
+
+```bash
+openssl req -in wildcard.csr -noout -text | grep -A1 "Subject Alternative Name"
+```
+
+### ACME wildcard note
+
+For [Let’s Encrypt](https://letsencrypt.org/) and ACME issuance, wildcard certificates normally require the `dns-01` challenge. `http-01` does not cover wildcard issuance.
+
+## Self-signed certificates
+
+A self-signed certificate is signed by its own private key. This produces a working certificate object, but clients trust it only after the certificate or its issuing CA is added to the trust store.
+
+Create a self-signed leaf certificate:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout selfsigned.key \
+  -out selfsigned.crt \
+  -days 365 \
+  -subj "/C=FI/ST=Uusimaa/L=Helsinki/O=Example/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+  -addext "extendedKeyUsage=serverAuth"
+```
+
+Inspect it:
+
+```bash
+openssl x509 -in selfsigned.crt -noout -subject -issuer -dates
+```
+
+For a self-signed leaf, subject and issuer are the same certificate identity.
+
+## Creating a local CA and signing certificates
+
+A private CA changes the trust model from "trust this exact server certificate" to "trust certificates signed by this CA". That is the normal pattern for internal PKI and mTLS labs.
+
+### Step 1: create a CA key and certificate
+
+Generate the CA private key:
+
+```bash
+openssl genrsa -out demo-ca.key 4096
+```
+
+Generate a self-signed CA certificate:
+
+```bash
+openssl req -x509 -new -key demo-ca.key \
+  -sha256 -days 3650 \
+  -out demo-ca.crt \
+  -subj "/C=FI/ST=Uusimaa/L=Helsinki/O=Demo CA/CN=Demo Root CA" \
+  -addext "basicConstraints=critical,CA:true,pathlen:1" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -addext "subjectKeyIdentifier=hash"
+```
+
+Inspect the CA constraints:
+
+```bash
+openssl x509 -in demo-ca.crt -noout -text | grep -A3 "Basic Constraints"
+```
+
+### Step 2: create a server CSR
+
+```bash
+cat > server-cert.cnf <<'EOF'
+[req]
+prompt = no
+default_bits = 2048
+default_md = sha256
+distinguished_name = dn
+req_extensions = req_ext
+
+[dn]
+C = FI
+ST = Uusimaa
+L = Helsinki
+O = Example
+CN = localhost
+
+[req_ext]
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = localhost
+IP.1 = 127.0.0.1
+EOF
+```
+
+```bash
+openssl req -new -nodes \
+  -newkey rsa:2048 \
+  -keyout server.key \
+  -out server.csr \
+  -config server-cert.cnf
+```
+
+### Step 3: sign the server certificate with the CA
+
+Create an extensions file for the signed certificate:
+
+```bash
+cat > server-ext.cnf <<'EOF'
+basicConstraints=critical,CA:false
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:localhost,IP:127.0.0.1
+authorityKeyIdentifier=keyid,issuer
+subjectKeyIdentifier=hash
+EOF
+```
+
+Sign the CSR:
+
+```bash
+openssl x509 -req \
+  -in server.csr \
+  -CA demo-ca.crt \
+  -CAkey demo-ca.key \
+  -CAcreateserial \
+  -out server.crt \
+  -days 825 \
+  -sha256 \
+  -extfile server-ext.cnf
+```
+
+Verify the result:
+
+```bash
+openssl verify -CAfile demo-ca.crt server.crt
+```
+
+### Step 4: sign a client certificate from the same CA
+
+Create a client CSR:
+
+```bash
+openssl req -new -nodes \
+  -newkey rsa:2048 \
+  -keyout client.key \
+  -out client.csr \
+  -subj "/C=FI/ST=Uusimaa/L=Helsinki/O=Example/CN=demo-client"
+```
+
+Create client extensions:
+
+```bash
+cat > client-ext.cnf <<'EOF'
+basicConstraints=critical,CA:false
+keyUsage=critical,digitalSignature
+extendedKeyUsage=clientAuth
+authorityKeyIdentifier=keyid,issuer
+subjectKeyIdentifier=hash
+EOF
+```
+
+Sign the client certificate:
+
+```bash
+openssl x509 -req \
+  -in client.csr \
+  -CA demo-ca.crt \
+  -CAkey demo-ca.key \
+  -CAcreateserial \
+  -out client.crt \
+  -days 825 \
+  -sha256 \
+  -extfile client-ext.cnf
+```
+
+Verify it:
+
+```bash
+openssl verify -CAfile demo-ca.crt client.crt
+```
+
+## Certificate chains
+
+In production chains, a leaf certificate is often signed by an intermediate CA, and the intermediate is signed by a root CA. The root is usually already present in the client trust store.
+
+### Root CA vs intermediate CA
+
+The two CA levels have different roles:
+
+- the **root CA** is the long-term trust anchor installed in client trust stores
+- the **intermediate CA** is the operational issuer that signs leaf certificates
+
+This separation limits direct use of the root private key. Clients trust the root, then build the validation path through the intermediate to the leaf certificate.
+
+### What the server sends
+
+A typical server sends:
+
+- the leaf certificate
+- one or more intermediate CA certificates
+
+The root CA is commonly omitted from the TLS handshake chain.
+
+### Chain file order
+
+When a single PEM file contains multiple certificates, the practical order is:
+
+1. leaf certificate
+2. intermediate CA certificate nearest to the leaf
+3. higher intermediate CA certificates
+
+Root CA inclusion depends on the software, but many deployments omit it.
+
+### Verify a chain
+
+Leaf plus CA bundle:
+
+```bash
+openssl verify -CAfile ca-bundle.pem server.crt
+```
+
+Separate trust anchor and untrusted intermediate bundle:
+
+```bash
+openssl verify \
+  -CAfile root-ca.crt \
+  -untrusted intermediate-chain.pem \
+  server.crt
+```
+
+### Read the live chain from a server
+
+```bash
+openssl s_client -connect example.com:443 -servername example.com -showcerts </dev/null
+```
+
+Here `-servername example.com` sends the [SNI](https://en.wikipedia.org/wiki/Server_Name_Indication) name during the TLS handshake. This matters when one server hosts multiple TLS sites and selects the certificate based on the requested DNS name.
+
+Show verification details:
+
+```bash
+openssl s_client -connect example.com:443 -servername example.com \
+  -verify_return_error -brief </dev/null
+```
+
+## Common conversions
+
+Conversion work becomes simpler when the target object is identified first:
+
+- use `openssl x509` for certificates
+- use `openssl pkey`, `openssl rsa`, or `openssl ec` for private keys
+- use `openssl req` for CSRs
+- use `openssl pkcs12` for PFX and P12 bundles
+- use `openssl pkcs7` for P7B and P7C bundles
+
+### Certificate conversion: PEM and DER
+
+PEM certificate to DER:
+
+```bash
+openssl x509 -in cert.pem -outform DER -out cert.der
+```
+
+DER certificate to PEM:
+
+```bash
+openssl x509 -in cert.der -inform DER -out cert.pem
+```
+
+PEM certificate to a `.cer` file in DER form:
+
+```bash
+openssl x509 -in cert.pem -outform DER -out cert.cer
+```
+
+DER `.cer` file back to PEM:
+
+```bash
+openssl x509 -in cert.cer -inform DER -out cert.pem
+```
+
+### Private key conversion
+
+The private key format may be [PKCS#1](https://en.wikipedia.org/wiki/PKCS_1), [SEC 1](https://www.secg.org/sec1-v2.pdf), or [PKCS#8](https://en.wikipedia.org/wiki/PKCS_8), and may be PEM or DER encoded. In practice, PKCS#1 is commonly seen for RSA keys, SEC 1 for EC keys, and PKCS#8 as a generic private-key container.
+
+Unencrypted PEM private key to DER:
+
+```bash
+openssl pkey -in server.key -outform DER -out server.key.der
+```
+
+DER private key back to PEM:
+
+```bash
+openssl pkey -in server.key.der -inform DER -out server.key.pem
+```
+
+Convert an old-style RSA key to generic PKCS#8 PEM:
+
+```bash
+openssl pkcs8 -topk8 -inform PEM -outform PEM \
+  -in rsa.key -out server-pkcs8.key -nocrypt
+```
+
+Convert an RSA key to encrypted PKCS#8 PEM:
+
+```bash
+openssl pkcs8 -topk8 -inform PEM -outform PEM \
+  -in rsa.key -out server-pkcs8-encrypted.key \
+  -v2 aes-256-cbc
+```
+
+Convert an EC key to PEM:
+
+```bash
+openssl ec -in ec.key.der -inform DER -out ec.key.pem
+```
+
+### CSR conversion
+
+PEM CSR to DER:
+
+```bash
+openssl req -in server.csr -outform DER -out server.csr.der
+```
+
+DER CSR to PEM:
+
+```bash
+openssl req -in server.csr.der -inform DER -out server.csr.pem
+```
+
+### PKCS#7 and PEM chain conversion
+
+PKCS#7 bundle to PEM certificates:
+
+```bash
+openssl pkcs7 -print_certs -in chain.p7b -out chain.pem
+```
+
+DER-encoded PKCS#7 bundle to PEM:
+
+```bash
+openssl pkcs7 -inform DER -print_certs -in chain.p7b -out chain.pem
+```
+
+Build a PEM chain file from separate certificates:
+
+```bash
+cat server.crt intermediate1.crt intermediate2.crt > fullchain.pem
+```
+
+### Combining PEM files with `cat`
+
+PEM objects are text blocks, so multiple objects can be combined into one file by concatenating them. This is common when software expects one file containing both a certificate and a private key, or one file containing a complete certificate chain.
+
+Build a server PEM containing the private key and leaf certificate:
+
+```bash
+cat server.key server.crt > server.pem
+```
+
+Build a client PEM containing the private key and client certificate:
+
+```bash
+cat client.key client.crt > client.pem
+```
+
+Build a full chain file for web server use:
+
+```bash
+cat server.crt intermediate1.crt intermediate2.crt > fullchain.pem
+```
+
+Build one CA bundle from several CA certificates:
+
+```bash
+cat root-ca.crt intermediate1.crt intermediate2.crt > ca-bundle.pem
+```
+
+The object order matters:
+
+1. for `server.pem` or `client.pem`, place the private key first and the certificate after it
+2. for `fullchain.pem`, place the leaf certificate first and then the intermediate CA certificates
+3. for a CA bundle, place the CA certificates in issuer order when a specific tool expects a chain sequence
+
+Inspect the combined file afterward:
+
+```bash
+grep '^-----BEGIN ' server.pem
+```
+
+Split a PEM bundle into readable blocks:
+
+```bash
+awk '
+/-----BEGIN CERTIFICATE-----/ {n++}
+{print > ("cert-" n ".pem")}
+' fullchain.pem
+```
+
+### PEM certificate and key to PFX
+
+Create a PFX bundle from a PEM leaf certificate, private key, and chain:
+
+```bash
+openssl pkcs12 -export \
+  -out bundle.pfx \
+  -inkey server.key \
+  -in server.crt \
+  -certfile intermediate-chain.pem
+```
+
+Add a friendly name:
+
+```bash
+openssl pkcs12 -export \
+  -out bundle.pfx \
+  -inkey server.key \
+  -in server.crt \
+  -certfile intermediate-chain.pem \
+  -name "example-server"
+```
+
+Create a PFX without a chain:
+
+```bash
+openssl pkcs12 -export \
+  -out leaf-only.pfx \
+  -inkey server.key \
+  -in server.crt
+```
+
+### Extract content from PFX
+
+Extract the leaf certificate only:
+
+```bash
+openssl pkcs12 -in bundle.pfx -clcerts -nokeys -out server.crt
+```
+
+Extract all certificates without private keys:
+
+```bash
+openssl pkcs12 -in bundle.pfx -nokeys -out all-certs.pem
+```
+
+Extract the private key with encrypted PEM output:
+
+```bash
+openssl pkcs12 -in bundle.pfx -nocerts -out server-encrypted.key
+```
+
+Extract the private key with unencrypted PEM output:
+
+```bash
+openssl pkcs12 -in bundle.pfx -nocerts -nodes -out server.key
+```
+
+Extract only the CA certificates:
+
+```bash
+openssl pkcs12 -in bundle.pfx -cacerts -nokeys -out ca-chain.pem
+```
+
+Extract everything into one PEM file:
+
+```bash
+openssl pkcs12 -in bundle.pfx -nodes -out extracted-all.pem
+```
+
+### PEM to separate key, cert, and chain files
+
+Some exports produce one PEM file with multiple object blocks. The practical next step is usually to split it into server certificate, CA chain, and private key sections.
+
+Inspect the block types first:
+
+```bash
+grep '^-----BEGIN ' extracted-all.pem
+```
+
+Extract certificate blocks only:
+
+```bash
+awk '
+/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/ {print}
+' extracted-all.pem > certs-only.pem
+```
+
+Extract private key blocks only:
+
+```bash
+awk '
+/-----BEGIN .*PRIVATE KEY-----/,/-----END .*PRIVATE KEY-----/ {print}
+' extracted-all.pem > keys-only.pem
+```
+
+### Typical conversion targets
+
+| Source | Target | Example command |
+| --- | --- | --- |
+| PEM cert | DER cert | `openssl x509 -in cert.pem -outform DER -out cert.der` |
+| DER cert | PEM cert | `openssl x509 -in cert.der -inform DER -out cert.pem` |
+| PEM key | DER key | `openssl pkey -in server.key -outform DER -out server.key.der` |
+| DER key | PEM key | `openssl pkey -in server.key.der -inform DER -out server.key.pem` |
+| PEM cert + key | PFX | `openssl pkcs12 -export -out bundle.pfx -inkey server.key -in server.crt` |
+| PFX | PEM cert | `openssl pkcs12 -in bundle.pfx -clcerts -nokeys -out server.crt` |
+| PFX | PEM key | `openssl pkcs12 -in bundle.pfx -nocerts -nodes -out server.key` |
+| P7B | PEM chain | `openssl pkcs7 -print_certs -in chain.p7b -out chain.pem` |
+| PEM CSR | DER CSR | `openssl req -in server.csr -outform DER -out server.csr.der` |
+| DER CSR | PEM CSR | `openssl req -in server.csr.der -inform DER -out server.csr.pem` |
+
+### Practical notes on conversion
+
+- conversion changes the container or encoding, not the certificate identity itself
+- PEM text files can contain multiple objects; DER files typically contain one
+- PKCS#12 is the common transport format when a private key must move together with the certificate
+- certificate bundles such as P7B normally carry no private key
+- many Linux web servers expect PEM files, while Windows import and export flows often use PFX
+
+## Let’s Encrypt file layout
+
+[Let’s Encrypt](https://letsencrypt.org/) certificates on Linux systems using [Certbot](https://certbot.eff.org/) commonly appear under `/etc/letsencrypt/live/<name>/` with this layout:
+
+| File | Meaning |
+| --- | --- |
+| `privkey.pem` | private key |
+| `cert.pem` | leaf certificate only |
+| `chain.pem` | intermediate chain only |
+| `fullchain.pem` | leaf certificate followed by intermediates |
+
+This maps directly to many web server settings.
+
+Let’s Encrypt issues certificates through the [ACME](https://en.wikipedia.org/wiki/Automatic_Certificate_Management_Environment) protocol. The CA must verify control of the requested DNS name before issuing the certificate, so DNS and certificate identity are directly related:
+
+- if a certificate is requested for `example.com`, the certificate SAN typically contains `DNS:example.com`
+- if a certificate is requested for `api.example.com`, the CA validates control of `api.example.com`, and the issued certificate SAN contains `DNS:api.example.com`
+- the public DNS name being validated is the same identity that later needs to match during TLS hostname verification
+
+Common ACME challenge types are:
+
+| Challenge type | Validation method | Practical use |
+| --- | --- | --- |
+| `http-01` | CA fetches a token over HTTP from the requested host name | common for public web servers on port 80 |
+| `dns-01` | CA checks a DNS TXT record under `_acme-challenge.<name>` | used for wildcard certificates and DNS-based validation flows |
+| `tls-alpn-01` | CA connects with TLS and validates a temporary certificate over ALPN | used by some reverse-proxy and automation setups |
+
+Examples:
+
+- certificate for `example.com` -> SAN needs `DNS:example.com`
+- wildcard certificate for `*.example.com` -> ACME commonly uses `dns-01`
+- certificate for `app.example.com` -> the validation target is `app.example.com`, not only the parent zone `example.com`
+
+### Checking DNS records used by ACME
+
+A [CNAME](https://en.wikipedia.org/wiki/CNAME_record) record may delegate the ACME validation name to another zone, and a [TXT](https://en.wikipedia.org/wiki/TXT_record) record commonly carries the `dns-01` challenge token.
+
+Check whether `_acme-challenge` is delegated through CNAME:
+
+```bash
+dig +short CNAME _acme-challenge.example.com
+```
+
+or with `nslookup`:
+
+```bash
+nslookup -type=CNAME _acme-challenge.example.com
+```
+
+Check the TXT challenge record directly:
+
+```bash
+dig +short TXT _acme-challenge.example.com
+```
+
+or with `nslookup`:
+
+```bash
+nslookup -type=TXT _acme-challenge.example.com
+```
+
+If DNS delegation is used, the effective TXT record may live under the CNAME target rather than directly in the original zone.
+
+## Nginx HTTPS configuration
+
+[Nginx](https://nginx.org/) commonly uses one certificate file and one private key file for a normal server-side TLS setup:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name example.com;
+
+    ssl_certificate     /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+
+    location / {
+        root /usr/share/nginx/html;
+        index index.html;
+    }
+}
+```
+
+For a local CA-signed certificate created earlier, `ssl_certificate` can point to `server.crt` if the server does not need to send intermediates, or to a concatenated chain file when intermediates exist:
+
+```bash
+cat server.crt intermediate-ca.crt > fullchain.pem
+```
+
+With [Nginx](https://nginx.org/) and [Certbot](https://certbot.eff.org/) together, the common mapping is:
+
+- `ssl_certificate` -> `/etc/letsencrypt/live/example.com/fullchain.pem`
+- `ssl_certificate_key` -> `/etc/letsencrypt/live/example.com/privkey.pem`
+
+In that setup, Certbot obtains and renews the certificate through ACME, while Nginx serves HTTPS using the renewed files from the Let’s Encrypt live directory.
+
+## Testing HTTPS servers with OpenSSL and curl
+
+### Show the presented certificate and chain
+
+```bash
+openssl s_client -connect localhost:443 -servername localhost </dev/null
+```
+
+### Validate against a custom CA
+
+```bash
+curl --cacert demo-ca.crt https://localhost/
+```
+
+### Inspect only the HTTP headers
+
+```bash
+curl -I --cacert demo-ca.crt https://localhost/
+```
+
+If the CA is not trusted by the operating system trust store, `curl` needs `--cacert` unless the CA has been installed into the relevant trust store.
+
+## Mutual TLS with Nginx and curl
+
+Mutual TLS adds client certificate validation on the server side. The example below uses [Nginx](https://nginx.org/) as the server and [`curl`](https://curl.se/) as the client.
+
+### Server configuration
+
+This Nginx configuration presents the server certificate and requires a client certificate signed by the configured client CA:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name localhost;
+
+    ssl_certificate           /etc/nginx/tls/server.crt;
+    ssl_certificate_key       /etc/nginx/tls/server.key;
+
+    ssl_client_certificate    /etc/nginx/tls/demo-ca.crt;
+    ssl_verify_client         on;
+    ssl_verify_depth          2;
+
+    location / {
+        return 200 "mTLS OK\n";
+    }
+}
+```
+
+### Client request with certificate
+
+The client sends its certificate and private key:
+
+```bash
+curl \
+  --cacert demo-ca.crt \
+  --cert client.crt \
+  --key client.key \
+  https://localhost/
+```
+
+### Client certificate packaged as PFX
+
+When the client certificate is stored in PKCS#12 form:
+
+```bash
+curl \
+  --cacert demo-ca.crt \
+  --cert client.p12:mypassword \
+  --cert-type P12 \
+  https://localhost/
+```
+
+### What each side validates
+
+- the client validates the server certificate against a trusted CA
+- the server validates the client certificate against `ssl_client_certificate`
+- both sides verify hostname or identity rules relevant to their role
+
+## Common failure cases
+
+| Symptom | Typical cause | Check |
+| --- | --- | --- |
+| hostname mismatch | SAN does not contain the requested DNS name or IP | `openssl x509 -in cert.pem -noout -ext subjectAltName` |
+| certificate verify failed | missing CA or intermediate chain | `openssl verify` and `openssl s_client -showcerts` |
+| key values mismatch | certificate and private key are not from the same pair | compare derived public keys |
+| unsupported format | software expects PEM but the file is DER or PKCS#12 | inspect and convert with OpenSSL |
+| passphrase prompt at service start | encrypted private key loaded by a non-interactive process | inspect key encryption state |
+| mTLS handshake failure | client cert missing, wrong CA, or wrong EKU | inspect `clientAuth` EKU and CA path |
+| browser trusts but CLI does not | browser and CLI use different trust stores | test with explicit `--cacert` |
+
+## Revocation and status checks
+
+Certificate validity in practice can also depend on revocation data:
+
+- **CRL**: certificate revocation list published by the issuer
+- **OCSP**: online status query for a certificate
+
+OpenSSL can inspect OCSP-related fields in a certificate:
+
+```bash
+openssl x509 -in server.crt -noout -ocsp_uri -issuer -serial
+```
+
+Revocation handling details are platform- and application-specific. Many internal lab setups omit live revocation infrastructure entirely.
+
+## Practical checklist
+
+When handling an unknown certificate package, the normal sequence is:
+
+1. identify each file type and whether it contains a certificate, key, CSR, or bundle
+2. inspect subject, issuer, dates, SAN, and key usage
+3. confirm whether the private key is encrypted
+4. confirm that the certificate matches the private key
+5. determine the trust anchor and intermediate chain
+6. convert into the format expected by the target software
+7. verify the chain with `openssl verify`
+8. test the live endpoint with `openssl s_client` or `curl`
+
+## Minimal end-to-end lab
+
+The following sequence creates a CA, signs a server certificate and a client certificate, then tests mTLS:
+
+```bash
+# CA
+openssl genrsa -out demo-ca.key 4096
+openssl req -x509 -new -key demo-ca.key -sha256 -days 3650 \
+  -out demo-ca.crt \
+  -subj "/C=FI/ST=Uusimaa/L=Helsinki/O=Demo CA/CN=Demo Root CA" \
+  -addext "basicConstraints=critical,CA:true,pathlen:1" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign"
+
+# Server
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout server.key -out server.csr \
+  -subj "/C=FI/ST=Uusimaa/L=Helsinki/O=Example/CN=localhost"
+openssl x509 -req -in server.csr -CA demo-ca.crt -CAkey demo-ca.key \
+  -CAcreateserial -out server.crt -days 825 -sha256 \
+  -extfile <(printf '%s\n' \
+    'basicConstraints=critical,CA:false' \
+    'keyUsage=critical,digitalSignature,keyEncipherment' \
+    'extendedKeyUsage=serverAuth' \
+    'subjectAltName=DNS:localhost,IP:127.0.0.1')
+
+# Client
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout client.key -out client.csr \
+  -subj "/C=FI/ST=Uusimaa/L=Helsinki/O=Example/CN=demo-client"
+openssl x509 -req -in client.csr -CA demo-ca.crt -CAkey demo-ca.key \
+  -CAcreateserial -out client.crt -days 825 -sha256 \
+  -extfile <(printf '%s\n' \
+    'basicConstraints=critical,CA:false' \
+    'keyUsage=critical,digitalSignature' \
+    'extendedKeyUsage=clientAuth')
+```
+
+The final test request is:
+
+```bash
+curl --cacert demo-ca.crt --cert client.crt --key client.key https://localhost/
+```
+
+In Bash environments without process substitution support in the target shell, replace the inline `-extfile <(...)` form with physical `.cnf` files as shown in the earlier examples.
+
+## Minimal MongoDB TLS example
+
+[MongoDB](https://www.mongodb.com/docs/manual/tutorial/configure-ssl/) commonly uses one PEM file that contains both the server private key and the server certificate, plus a CA file that clients trust.
+
+Create the server PEM file from the earlier server key and certificate:
+
+```bash
+cat server.key server.crt > mongo-server.pem
+```
+
+If a client certificate is also needed for mTLS, build a client PEM the same way:
+
+```bash
+cat client.key client.crt > mongo-client.pem
+```
+
+### Server-side configuration
+
+Current MongoDB versions use `tls` settings:
+
+```yaml
+net:
+  port: 27017
+  tls:
+    mode: requireTLS
+    certificateKeyFile: /etc/mongo/tls/mongo-server.pem
+    CAFile: /etc/mongo/tls/demo-ca.crt
+    allowConnectionsWithoutCertificates: true
+```
+
+This configuration requires encrypted transport, presents the server certificate, and validates clients against `demo-ca.crt` only when client certificates are actually sent. Password authentication can still be used at the MongoDB protocol layer.
+
+### Client connection
+
+Server-authenticated TLS only:
+
+```bash
+mongosh "mongodb://localhost:27017/?tls=true" \
+  --tlsCAFile demo-ca.crt
+```
+
+Mutual TLS with a client certificate:
+
+```bash
+mongosh "mongodb://localhost:27017/?tls=true" \
+  --tlsCAFile demo-ca.crt \
+  --tlsCertificateKeyFile mongo-client.pem
+```
+
+### Practical file mapping
+
+| MongoDB setting or option | File |
+| --- | --- |
+| `certificateKeyFile` | server PEM containing private key and server certificate |
+| `CAFile` / `--tlsCAFile` | CA certificate or CA bundle trusted for verification |
+| `--tlsCertificateKeyFile` | client PEM containing private key and client certificate |
+
+Older MongoDB examples may use `ssl` option names. Current configuration uses `tls` naming for the same certificate concepts.
+
+## Using certificates in application code
+
+Application code usually deals with certificates in two separate roles:
+
+1. trusting the server CA for HTTPS server validation
+2. sending a client certificate when mutual TLS is required
+
+### Python HTTPS example
+
+This example uses [`requests`](https://requests.readthedocs.io/) to trust a custom CA for server certificate validation:
+
+```python
+import requests
+
+response = requests.get(
+    "https://localhost:8443/",
+    verify="demo-ca.crt",
+    timeout=10,
+)
+
+print(response.status_code)
+print(response.text)
+```
+
+Mutual TLS with a client certificate and private key:
+
+```python
+import requests
+
+response = requests.get(
+    "https://localhost:8443/",
+    verify="demo-ca.crt",
+    cert=("client.crt", "client.key"),
+    timeout=10,
+)
+
+print(response.status_code)
+print(response.text)
+```
+
+If the client certificate and private key are combined into one PEM file, pass that file path as `cert`.
+
+```python
+import requests
+
+response = requests.get(
+    "https://localhost:8443/",
+    verify="demo-ca.crt",
+    cert="client.pem",
+    timeout=10,
+)
+```
+
+### C# HttpClient HTTPS example
+
+This example uses [.NET `HttpClient`](https://learn.microsoft.com/dotnet/api/system.net.http.httpclient) with a custom trusted CA and an optional client certificate.
+
+Server-authenticated TLS only:
+
+```csharp
+using System.Net.Http;
+using System.Security.Cryptography.X509Certificates;
+
+var ca = X509CertificateLoader.LoadCertificateFromFile("demo-ca.crt");
+
+var handler = new HttpClientHandler
+{
+    ServerCertificateCustomValidationCallback = (request, cert, chain, errors) =>
+    {
+        if (cert is null || chain is null)
+        {
+            return false;
+        }
+
+        chain.ChainPolicy.ExtraStore.Add(ca);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+
+        var chainOk = chain.Build(cert);
+        var root = chain.ChainElements[^1].Certificate;
+        return chainOk && root.RawData.AsSpan().SequenceEqual(ca.RawData);
+    }
+};
+
+using var http = new HttpClient(handler);
+var response = await http.GetAsync("https://localhost:8443/");
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+```
+
+Mutual TLS with a client certificate in PFX form:
+
+```csharp
+using System.Net.Http;
+using System.Security.Cryptography.X509Certificates;
+
+var ca = X509CertificateLoader.LoadCertificateFromFile("demo-ca.crt");
+var clientCert = X509CertificateLoader.LoadPkcs12FromFile(
+    "client.pfx",
+    "mypassword",
+    X509KeyStorageFlags.DefaultKeySet);
+
+var handler = new HttpClientHandler();
+handler.ClientCertificates.Add(clientCert);
+handler.ServerCertificateCustomValidationCallback = (request, cert, chain, errors) =>
+{
+    if (cert is null || chain is null)
+    {
+        return false;
+    }
+
+    chain.ChainPolicy.ExtraStore.Add(ca);
+    chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+    chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+
+    var chainOk = chain.Build(cert);
+    var root = chain.ChainElements[^1].Certificate;
+    return chainOk && root.RawData.AsSpan().SequenceEqual(ca.RawData);
+};
+
+using var http = new HttpClient(handler);
+var response = await http.GetAsync("https://localhost:8443/");
+Console.WriteLine((int)response.StatusCode);
+Console.WriteLine(await response.Content.ReadAsStringAsync());
+```
+
+In operating systems where the CA is already installed into the system trust store, the custom validation callback is often unnecessary. The client certificate is still added to `handler.ClientCertificates` when mTLS is required.
