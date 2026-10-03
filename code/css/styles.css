@@ -526,6 +526,7 @@ button {
   background: var(--code);
   color: var(--code-text);
   tab-size: 2;
+  line-height: 1.05;
 }
 
 .code-block-controls {
@@ -622,6 +623,7 @@ button {
   color: inherit;
   font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
   font-size: 0.9rem;
+  line-height: 1.05;
 }
 
 .hljs-comment,
