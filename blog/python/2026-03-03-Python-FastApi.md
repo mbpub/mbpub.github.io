@@ -456,6 +456,96 @@ app = FastAPI(title="FastAPI sample")
 app.include_router(router)
 ```
 
+## HTML UI without a SPA
+
+This section shows the common server-rendered HTML pattern for a FastAPI application that serves pages directly instead of exposing only JSON endpoints.
+
+### Jinja2 templates with static files
+
+The usual non-SPA pattern in FastAPI is:
+
+- render HTML with `Jinja2Templates`
+- mount `/static` with `StaticFiles`
+- handle form submits with normal POST requests
+- redirect back to a GET page after a successful write
+
+That keeps the application in the standard request-response model: the server renders the page, the browser submits a form, and the server returns the next page.
+
+Add the template and form dependencies:
+
+```bash
+uv add jinja2 python-multipart
+```
+
+Minimal application:
+
+```python
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+app = FastAPI(title="FastAPI HTML UI sample")
+app.mount("/static", StaticFiles(directory="static"), name="static")
+templates = Jinja2Templates(directory="templates")
+
+users: list[dict[str, str]] = []
+
+@app.get("/users/ui", response_class=HTMLResponse)
+async def users_page(request: Request) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request=request,
+        name="users.html",
+        context={"users": users},
+    )
+
+@app.post("/users/ui")
+async def create_user_ui(
+    email: str = Form(),
+    full_name: str = Form(),
+) -> RedirectResponse:
+    users.append({"email": email, "full_name": full_name})
+    return RedirectResponse(url="/users/ui", status_code=303)
+```
+
+`templates/users.html`:
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Users</title>
+    <link rel="stylesheet" href="{{ url_for('static', path='/users.css') }}">
+  </head>
+  <body>
+    <h1>Users</h1>
+
+    <form method="post" action="/users/ui">
+      <label>
+        Email
+        <input type="email" name="email" required>
+      </label>
+      <label>
+        Full name
+        <input type="text" name="full_name" required>
+      </label>
+      <button type="submit">Add user</button>
+    </form>
+
+    <ul>
+      {% for user in users %}
+      <li>{{ user.full_name }} ({{ user.email }})</li>
+      {% endfor %}
+    </ul>
+  </body>
+</html>
+```
+
+`static/users.css` can then hold the page styles served by the mounted static route.
+
+This pattern can sit beside JSON APIs in the same application. The HTML route renders a page for a browser, while API routes keep returning JSON for programmatic clients. The POST handler uses a `303` redirect so a page refresh repeats the GET request instead of resubmitting the form body.
+
 ## Database workflow
 
 This section covers schema migration and local database startup steps.
@@ -705,6 +795,7 @@ A common FastAPI setup for a PostgreSQL-backed service is:
 - SQLAlchemy ORM models for persistence
 - async [SQLAlchemy](https://www.sqlalchemy.org/) sessions with [`asyncpg`](https://magicstack.github.io/asyncpg/current/)
 - dependency injection for sessions and services
+- Jinja2 templates plus `StaticFiles` when the same application also serves server-rendered HTML pages
 - small explicit mapping between DTOs and ORM models
 
 For smaller CRUD services, [SQLModel](https://sqlmodel.tiangolo.com/) can reduce the amount of separate model code by combining typed validation and ORM table definitions around the SQLAlchemy core.
