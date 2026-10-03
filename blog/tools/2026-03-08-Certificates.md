@@ -1886,6 +1886,410 @@ mongosh "mongodb://localhost:27017/?tls=true" \
 
 Older MongoDB examples may use `ssl` option names. Current configuration uses `tls` naming for the same certificate concepts.
 
+## OpenVPN CA, server, and client certificate files
+
+[OpenVPN](https://openvpn.net/community-resources/reference-manual-for-openvpn-2-6/) certificate-based deployments usually keep the CA, server identity, client identities, optional TLS control-channel keying material, and revocation state as separate files. [Easy-RSA](https://easy-rsa.readthedocs.io/) is a wrapper around OpenSSL that initializes the CA database, creates the key and certificate files, applies the server/client certificate extensions, and generates revocation data.
+
+### Common files in an Easy-RSA PKI
+
+| File | Meaning | Typical OpenVPN use |
+| --- | --- | --- |
+| `pki/ca.crt` | CA certificate | referenced by both server and client with `ca` |
+| `pki/private/ca.key` | CA private key | used only while signing or revoking certificates |
+| `pki/issued/server.crt` | server certificate | referenced by server `cert` |
+| `pki/private/server.key` | server private key | referenced by server `key` |
+| `pki/issued/client1.crt` | client certificate | referenced by client `cert` |
+| `pki/private/client1.key` | client private key | referenced by client `key` |
+| `pki/dh.pem` | finite-field Diffie-Hellman parameters | referenced by server `dh` when that mode is used |
+| `ta.key` | static HMAC key for `tls-auth` | referenced by both sides with `tls-auth` |
+| `pki/crl.pem` | certificate revocation list | referenced by server `crl-verify` |
+
+OpenVPN server configuration commonly points at the server-side files like this:
+
+```conf
+ca ca.crt
+cert server.crt
+key server.key
+dh dh.pem
+tls-auth ta.key 0
+crl-verify crl.pem
+```
+
+An OpenVPN client configuration commonly points at the CA and client identity files like this:
+
+```conf
+ca ca.crt
+cert client1.crt
+key client1.key
+tls-auth ta.key 1
+```
+
+### How the OpenVPN files relate
+
+The main certificate and key files fit together like this:
+
+```mermaid
+graph TD
+    CAKEY[ca.key] --> SIGN[signs certificates]
+    SIGN --> CACERT[ca.crt]
+    SIGN --> SERVERCERT[server.crt]
+    SIGN --> CLIENTCERT[client1.crt]
+
+    SERVERKEY[server.key] --> SERVERCERT
+    CLIENTKEY[client1.key] --> CLIENTCERT
+
+    CACERT --> SERVERVERIFY[client verifies server certificate]
+    CACERT --> CLIENTVERIFY[server verifies client certificate]
+
+    DH[dh.pem if configured] --> TLSKEYX[TLS key exchange parameters]
+    TA[ta.key] --> CTRL[tls-auth HMAC on control channel]
+    CRL[crl.pem] --> REVOKE[server rejects revoked client certificates]
+```
+
+### Easy-RSA commands and rough OpenSSL equivalents
+
+Easy-RSA mostly wraps a small set of OpenSSL operations plus CA-database bookkeeping. The direct OpenSSL commands below are representative rather than byte-for-byte identical to Easy-RSA's generated commands and config.
+
+| Easy-RSA step | Main result | Rough OpenSSL equivalent |
+| --- | --- | --- |
+| `easyrsa init-pki` | creates `pki` directory, serial/index files, and CA working layout | create CA working directories plus `serial`, `index.txt`, and config files for `openssl ca` |
+| `easyrsa build-ca` | creates `ca.key` and `ca.crt` | `openssl req -x509 -new -keyout ca.key -out ca.crt ...` |
+| `easyrsa build-server-full server` | creates `server.key` and `server.crt` | `openssl genrsa`; `openssl req -new`; `openssl x509 -req` or `openssl ca` with server extensions |
+| `easyrsa build-client-full client1` | creates `client1.key` and `client1.crt` | `openssl genrsa`; `openssl req -new`; `openssl x509 -req` or `openssl ca` with client extensions |
+| `easyrsa gen-dh` | creates `dh.pem` | `openssl dhparam -out dh.pem 2048` |
+| `openvpn --genkey secret ta.key` | creates `ta.key` | OpenVPN-specific command rather than an OpenSSL command |
+| `easyrsa revoke client1` + `easyrsa gen-crl` | marks a certificate revoked and writes `crl.pem` | `openssl ca -revoke ...` plus `openssl ca -gencrl -out crl.pem` |
+
+### Minimal direct OpenSSL sequence
+
+This section shows the individual OpenSSL operations that correspond to the usual Easy-RSA workflow for a CA, one server certificate, and one client certificate.
+
+Create a CA key and self-signed CA certificate:
+
+```bash
+openssl genrsa -out ca.key 4096
+
+openssl req -x509 -new -key ca.key \
+  -sha256 -days 3650 \
+  -subj "/CN=OpenVPN CA" \
+  -out ca.crt
+```
+
+Easy-RSA equivalent:
+
+```bash
+easyrsa init-pki
+easyrsa build-ca nopass
+```
+
+Create a server key and CSR:
+
+```bash
+openssl genrsa -out server.key 4096
+
+openssl req -new -key server.key \
+  -subj "/CN=server" \
+  -out server.csr
+```
+
+Easy-RSA equivalent:
+
+```bash
+easyrsa gen-req server nopass
+```
+
+Create a server extension file and sign the server CSR:
+
+```bash
+cat > server-ext.cnf <<'EOF'
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:vpn.example.com
+EOF
+
+openssl x509 -req -in server.csr \
+  -CA ca.crt -CAkey ca.key -CAcreateserial \
+  -out server.crt -days 825 -sha256 \
+  -extfile server-ext.cnf
+```
+
+Easy-RSA equivalent:
+
+```bash
+easyrsa sign-req server server
+```
+
+Easy-RSA can also do the server key generation, CSR creation, and signing in one step:
+
+```bash
+easyrsa build-server-full server nopass
+```
+
+Create a client key and CSR:
+
+```bash
+openssl genrsa -out client1.key 4096
+
+openssl req -new -key client1.key \
+  -subj "/CN=client1" \
+  -out client1.csr
+```
+
+Easy-RSA equivalent:
+
+```bash
+easyrsa gen-req client1 nopass
+```
+
+Create a client extension file and sign the client CSR:
+
+```bash
+cat > client-ext.cnf <<'EOF'
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=clientAuth
+EOF
+
+openssl x509 -req -in client1.csr \
+  -CA ca.crt -CAkey ca.key -CAcreateserial \
+  -out client1.crt -days 825 -sha256 \
+  -extfile client-ext.cnf
+```
+
+Easy-RSA equivalent:
+
+```bash
+easyrsa sign-req client client1
+```
+
+Easy-RSA can also do the client key generation, CSR creation, and signing in one step:
+
+```bash
+easyrsa build-client-full client1 nopass
+```
+
+Generate optional additional files:
+
+```bash
+openssl dhparam -out dh.pem 2048
+
+openvpn --genkey secret ta.key
+```
+
+Easy-RSA equivalent for the DH file:
+
+```bash
+easyrsa gen-dh
+```
+
+There is no Easy-RSA command for `ta.key`; that file is generated by OpenVPN itself:
+
+```bash
+openvpn --genkey secret ta.key
+```
+
+Those files are referenced from the OpenVPN configuration like this:
+
+```conf
+# server.conf
+dh dh.pem
+tls-auth ta.key 0
+```
+
+```conf
+# client.ovpn
+tls-auth ta.key 1
+```
+
+The `ta.key` file is the shared static HMAC key used by the `tls-auth` directive. The server uses direction `0` and the client uses direction `1`. The same shared-key file format is also used by `tls-crypt`.
+
+The `dh.pem` file is used only by the server-side `dh` directive. It provides classic finite-field Diffie-Hellman parameters for TLS handshakes when that mode is configured.
+
+Example where `dh.pem` is used:
+
+```conf
+port 1194
+proto udp
+dev tun
+ca ca.crt
+cert server.crt
+key server.key
+dh dh.pem
+tls-auth ta.key 0
+```
+
+Example where `dh.pem` is not used:
+
+```conf
+port 1194
+proto udp
+dev tun
+ca ca.crt
+cert server.crt
+key server.key
+dh none
+ecdh-curve prime256v1
+tls-auth ta.key 0
+```
+
+In the second example, `dh none` disables the separate finite-field DH parameter file. That layout is used when the TLS key exchange is handled with elliptic-curve parameters instead of a standalone finite-field DH parameter file.
+
+### OpenVPN TLS key-exchange and cipher options
+
+The OpenVPN configuration can specify several different cryptographic choices. In certificate-based deployments, these settings are separate from the certificate files themselves.
+
+| Config directive | Area | Meaning |
+| --- | --- | --- |
+| `dh dh.pem` | TLS key exchange | loads finite-field Diffie-Hellman parameters from a PEM file |
+| `dh none` | TLS key exchange | disables separate finite-field DH parameters |
+| `ecdh-curve prime256v1` | TLS key exchange | selects the elliptic-curve group for ECDH |
+| `tls-groups ...` | TLS key exchange and signatures | sets the allowed TLS groups or curves |
+| `tls-cipher ...` | TLS control channel | limits TLS 1.2 and older cipher suites |
+| `tls-ciphersuites ...` | TLS control channel | limits TLS 1.3 cipher suites |
+| `data-ciphers ...` | VPN data channel | sets the packet-encryption algorithms used after the TLS handshake |
+| `tls-auth ta.key 0` / `tls-auth ta.key 1` | TLS control channel protection | adds an HMAC key on the control channel |
+| `tls-crypt ta.key` | TLS control channel protection | encrypts and authenticates the control channel with a shared key |
+
+These directives apply to different parts of the connection. The certificate and key files identify the peers. The TLS key-exchange settings decide how the session keys are established. The cipher settings decide which algorithms protect the control channel and the VPN data channel.
+
+Example using finite-field DH:
+
+```conf
+port 1194
+proto udp
+dev tun
+ca ca.crt
+cert server.crt
+key server.key
+dh dh.pem
+tls-auth ta.key 0
+data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
+```
+
+Example using elliptic-curve groups instead of a separate `dh.pem` file:
+
+```conf
+port 1194
+proto udp
+dev tun
+ca ca.crt
+cert server.crt
+key server.key
+dh none
+ecdh-curve prime256v1
+tls-auth ta.key 0
+data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
+```
+
+### `tls-groups` and newer hybrid groups
+
+The `tls-groups` directive is a broader group-selection control. If `ecdh-curve` is not set, the ECDH group can be chosen from `tls-groups`. A configuration example is:
+
+```conf
+tls-groups X25519:secp256r1
+```
+
+Recent OpenVPN and TLS-library combinations can expose newer hybrid groups in that same `tls-groups` setting. When the local build lists such a group in `openvpn --show-groups`, a configuration can look like this:
+
+```conf
+dh none
+tls-groups X25519MLKEM768:X25519:secp256r1
+```
+
+Availability of those hybrid group names depends on the OpenVPN build and the linked TLS library. Unsupported group names do not provide a fallback by themselves; the configured group list must be recognized by the local build.
+
+The `openssl x509 -req ... -CA ...` signing form above is sufficient for issuing certificates, but it does not maintain the CA index and serial database that revocation and CRL generation normally use. Easy-RSA keeps that CA state automatically.
+
+### Revocation and `crl.pem`
+
+For normal OpenVPN operation, the server does not need a copy of every issued client certificate. At runtime it needs its own `server.crt` and `server.key`, the trusted CA certificate `ca.crt`, and optionally `dh.pem`, `ta.key`, and `crl.pem`. Each client needs its own `client.crt` and `client.key` plus the CA certificate and any shared `tls-auth` key.
+
+Revocation is a separate CA-side task. To revoke a certificate later and generate `crl.pem`, the CA must keep its private key and CA database state, including the issued-certificate records, serial numbers, and revocation metadata that Easy-RSA stores under `pki`. A copy of the issued client certificate such as `client1.crt` is commonly kept with that CA state and is used directly by commands such as `openssl ca -revoke client1.crt`. The equivalent OpenSSL flow uses `openssl ca` with a CA configuration and index rather than only the standalone leaf files that OpenVPN uses at runtime.
+
+Minimal CA working files for that manual CA state:
+
+```bash
+mkdir -p demo-ca/newcerts
+touch demo-ca/index.txt
+echo 1000 > demo-ca/serial
+echo 1000 > demo-ca/crlnumber
+cp ca.crt demo-ca/ca.crt
+cp ca.key demo-ca/ca.key
+```
+
+Minimal CA config file for revocation and CRL generation:
+
+```ini
+[ ca ]
+default_ca = demo_ca
+
+[ demo_ca ]
+dir = ./demo-ca
+database = $dir/index.txt
+new_certs_dir = $dir/newcerts
+certificate = ./ca.crt
+private_key = ./ca.key
+serial = $dir/serial
+crlnumber = $dir/crlnumber
+default_md = sha256
+default_crl_days = 30
+default_days = 825
+policy = policy_any
+
+[ policy_any ]
+commonName = supplied
+```
+
+With an `openssl ca` config pointing at those files, certificate issuance updates the CA database automatically:
+
+```bash
+openssl ca -config openssl-ca.cnf \
+  -in client1.csr \
+  -out client1.crt \
+  -extensions usr_cert
+```
+
+The Easy-RSA equivalent for an already-created CSR is:
+
+```bash
+easyrsa import-req client1.csr client1
+easyrsa sign-req client client1
+```
+
+That imports the CSR into the Easy-RSA PKI and signs it with the client-certificate profile. The issued certificate is then written under `pki/issued/client1.crt`, and the CA database state is updated under `pki`.
+
+If the private key and CSR do not already exist, Easy-RSA can do all three steps itself: generate the client private key, create the CSR internally, and sign it. The Easy-RSA command for that one-step flow is:
+
+```bash
+easyrsa build-client-full client1 nopass
+```
+
+After that command, `index.txt` contains an issued-certificate record and `serial` advances to the next serial number. That is the state later used for `openssl ca -revoke ...` and `openssl ca -gencrl ...`.
+
+Revoke a client certificate and generate a CRL:
+
+```bash
+openssl ca -config openssl-ca.cnf \
+  -revoke client1.crt
+
+openssl ca -config openssl-ca.cnf \
+  -gencrl -out crl.pem
+```
+
+Easy-RSA equivalent:
+
+```bash
+easyrsa revoke client1
+easyrsa gen-crl
+```
+
+That `crl.pem` file is then copied to the OpenVPN server and referenced directly from the server configuration. During client-certificate verification, OpenVPN reads that CRL and rejects any client certificate whose serial number appears in it:
+
+```conf
+crl-verify crl.pem
+```
+
 ## Using certificates in application code
 
 Application code usually deals with certificates in two separate roles:
