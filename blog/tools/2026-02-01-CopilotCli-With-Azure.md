@@ -1,4 +1,4 @@
-<!-- tags: copilot, azure, foundry -->
+<!-- tags: copilot, azure, foundry, tools -->
 
 # Using GitHub Copilot CLI with Azure Foundry Models
 
