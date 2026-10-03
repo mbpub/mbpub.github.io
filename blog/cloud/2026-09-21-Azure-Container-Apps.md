@@ -2308,6 +2308,55 @@ Example split:
 - application connection string: secret or Key Vault reference
 - Blob or Queue access from code: managed identity through the Azure SDK
 
+## Common troubleshooting and debugging tips
+
+When a deployment does not behave as expected, the fastest checks are usually:
+
+- confirm the app revision and provisioning state
+- confirm the image tag that was actually deployed
+- inspect container logs and system events
+- verify ingress mode, target port, and probe paths
+- verify identity, role assignments, DNS resolution, and private network reachability
+
+Typical failure patterns:
+
+| Symptom | Common cause | First checks |
+|---|---|---|
+| app revision fails to start | wrong image, wrong command, missing env var, probe failure | container logs, revision status, image name and tag, probe paths |
+| image pull fails | missing `AcrPull`, wrong registry identity, wrong image reference | app identity, ACR role assignment, `registries` section, image path |
+| frontend cannot call backend | wrong internal FQDN, backend not ready, backend ingress mismatch | `BACKEND_BASE_URL`, backend ingress mode, backend health/readiness |
+| Key Vault reference fails | wrong identity, missing `Key Vault Secrets User`, wrong secret URI | app identity, Key Vault role assignment, secret name, secret URI |
+| storage access fails | missing private DNS, wrong private endpoint group, missing role or wrong key | storage private endpoint, DNS zone link, SDK role assignment, Azure Files key |
+| PostgreSQL connection fails | wrong subnet/DNS/private access setup, wrong hostname, secret mismatch | PostgreSQL private DNS zone, delegated subnet, hostname, username, password secret |
+
+Useful Azure CLI checks:
+
+```bash
+az containerapp show \
+  --resource-group rg-aca-demo \
+  --name backend-app \
+  --output yaml
+
+az containerapp revision list \
+  --resource-group rg-aca-demo \
+  --name backend-app \
+  --output table
+
+az containerapp logs show \
+  --resource-group rg-aca-demo \
+  --name backend-app \
+  --follow
+```
+
+For networking issues, separate the problem into layers:
+
+1. can the app start its own process and listen on the expected port
+2. can the app resolve the target hostname
+3. can the environment reach the private endpoint or database over the VNet path
+4. does the identity have the required authorization after the network path works
+
+That order helps avoid mixing runtime, DNS, network, and authorization failures into one investigation.
+
 ## Summary
 
 Azure Container Apps fits a split-service deployment where each service is packaged as a container image and deployed independently. A public frontend app can terminate HTTPS with a custom domain, while a private backend app stays on internal ingress inside a VNet-connected environment. Managed identities provide access to ACR, Key Vault, Storage, and PostgreSQL-related secrets or endpoints. Log Analytics and Application Insights cover platform and application observability, and revisions provide controlled deployment updates.
