@@ -516,7 +516,9 @@ Main parts used most often:
 | `L` | locality | city or locality |
 | `O` | organization | company or organization name |
 | `OU` | organizational unit | team, department, or sub-unit |
-| `CN` | common name | legacy main name field; often still used for readability |
+| `CN` | common name | legacy subject name field; modern identity matching usually uses SAN entries instead, such as `SAN: DNS:app.example.test`, `SAN: IP:127.0.0.1`, `SAN: URI:spiffe://...`, or `SAN: email:user@example.com` |
+
+For modern TLS server validation, the non-legacy replacement for `CN` is usually the [SAN](https://en.wikipedia.org/wiki/SubjectAltName) extension: `DNS` entries for host names and `IP` entries for literal IP connections. For client or workload identity, applications may use other SAN types such as `URI` or `email`.
 
 What is required depends on the issuer policy and the target use:
 
@@ -531,19 +533,28 @@ The shortest practical subject in many local examples is:
 /CN=localhost
 ```
 
+The minimal SAN equivalent for modern hostname validation is:
+
+```text
+SAN: DNS:localhost
+```
+
 When SAN values are also needed, `-subj` sets the subject and a config file or `-addext` adds the SAN extension.
 
 ## DNS names, SAN, and what must match
 
-For HTTPS and other TLS connections, the client connects to a host name or IP address and checks whether that exact value is covered by the certificate. This is the name-matching step of certificate validation.
+For HTTPS and other TLS connections, the **client side** connects to a host name or IP address and checks whether that exact value is covered by the **server leaf certificate**. This is the name-matching step of certificate validation.
+
+In a normal one-way TLS connection, this DNS or IP name check is done by the **client**, not by the server. The server presents its certificate, and the client verifies that the certificate identity matches the destination it intended to reach.
 
 The matching rules in practice are:
 
 - if the client connects to a [DNS](https://en.wikipedia.org/wiki/Domain_Name_System) name such as `app.example.test`, that DNS name must appear in a SAN entry of type `DNS`
 - if the client connects to an IP address such as `127.0.0.1`, that IP address must appear in a SAN entry of type `IP`
+- the certificate name check is about the destination host name or IP address, not the TCP port number
 - the certificate chain can be valid and trusted, but the connection still fails if the requested host name or IP does not match the SAN
 
-This DNS or IP matching applies to the **leaf certificate** presented by the server. The CA certificate does not need to contain the server DNS name. The CA is validated as the issuer in the trust chain, while the leaf certificate is validated as the service identity.
+This DNS or IP matching applies to the **server leaf certificate** presented to the client. The CA certificate does not need to contain the server DNS name. The CA is validated as the issuer in the trust chain, while the leaf certificate is validated as the service identity.
 
 Examples:
 
@@ -552,6 +563,16 @@ Examples:
 | `https://localhost` | `SAN: DNS:localhost` |
 | `https://app.example.test` | `SAN: DNS:app.example.test` |
 | `https://127.0.0.1` | `SAN: IP:127.0.0.1` |
+
+So `https://app.example.test:443`, `https://app.example.test:8443`, and `https://app.example.test:9443` all use the same certificate name match: `SAN: DNS:app.example.test`. The port can change, but the certificate identity check still uses the host name or IP only.
+
+With [`curl`](https://curl.se/), that client-side check can be bypassed with `-k` or `--insecure`:
+
+```bash
+curl -k https://127.0.0.1/
+```
+
+In that case, `curl` still makes the TLS connection, but it does not fail the request for certificate trust or hostname mismatch. If the goal is only to connect to a specific IP while keeping normal hostname validation, `--resolve` keeps the original host name and SNI instead of disabling verification.
 
 The `CN` field and SAN are related but not interchangeable in current TLS validation:
 
@@ -576,13 +597,18 @@ The same rule applies to real host names:
 
 ### What changes in mutual TLS
 
-For [mutual TLS](https://en.wikipedia.org/wiki/Mutual_authentication#mTLS), the server-side certificate still follows the same DNS and IP matching rules above because the client connects to the server by host name or IP.
+For [mutual TLS](https://en.wikipedia.org/wiki/Mutual_authentication#mTLS), the **client still checks the server certificate** the same way as above, because the client connects to the server by host name or IP.
 
 The client certificate is different:
 
-- the server usually does not validate the client certificate against a DNS name or IP address from the connection
+- the **server side** usually does not validate the client certificate against a DNS name or IP address from the connection
 - the server mainly checks that the client certificate chains to a trusted client CA and that the certificate is allowed for client authentication
 - the client identity is commonly taken from the certificate subject, SAN, or another mapped field defined by the application or gateway policy
+
+So the name or IP matching rules above are normally:
+
+- **client checks server certificate**: yes, against the destination DNS name or IP it used
+- **server checks client certificate**: usually not against connection DNS or IP; it checks issuer trust, client-auth usage, and application identity fields instead
 
 That means the client certificate often uses an identity such as:
 
@@ -1070,6 +1096,36 @@ Conversion work becomes simpler when the target object is identified first:
 - use `openssl pkcs12` for PFX and P12 bundles
 - use `openssl pkcs7` for P7B and P7C bundles
 
+The main conversion directions in this article are:
+
+```mermaid
+graph TD
+    CERTPEM[certificate PEM<br/>server.crt or cert.pem]
+    CERTDER[certificate DER<br/>cert.der or cert.cer]
+    KEYPEM[private key PEM<br/>server.key]
+    KEYDER[private key DER<br/>server.key.der]
+    CSRPEM[CSR PEM<br/>server.csr]
+    CSRDER[CSR DER<br/>server.csr.der]
+    P7B[PKCS#7 bundle<br/>chain.p7b]
+    CHAINPEM[PEM chain<br/>chain.pem or fullchain.pem]
+    P12[PKCS#12 / PFX<br/>client.p12 or bundle.pfx]
+    SERVERPEM[combined PEM<br/>server.pem]
+    CLIENTPEM[combined PEM<br/>client.pem]
+
+    CERTPEM <--> CERTDER
+    KEYPEM <--> KEYDER
+    CSRPEM <--> CSRDER
+    P7B --> CHAINPEM
+    CERTPEM --> CHAINPEM
+    KEYPEM --> SERVERPEM
+    CERTPEM --> SERVERPEM
+    KEYPEM --> CLIENTPEM
+    CERTPEM --> CLIENTPEM
+    CERTPEM --> P12
+    KEYPEM --> P12
+    CHAINPEM --> P12
+```
+
 ### Certificate conversion: PEM and DER
 
 PEM certificate to DER:
@@ -1555,6 +1611,23 @@ With [Nginx](https://nginx.org/) and [Certbot](https://certbot.eff.org/) togethe
 - `ssl_certificate_key` -> `/etc/letsencrypt/live/example.com/privkey.pem`
 
 In that setup, Certbot obtains and renews the certificate through ACME, while Nginx serves HTTPS using the renewed files from the Let’s Encrypt live directory.
+
+The file referenced by `ssl_certificate_key` can be an unencrypted private key or a passphrase-encrypted private key. Nginx supports encrypted keys, but it must be able to obtain the passphrase when loading the configuration. In unattended service operation, the common choices are either an unencrypted runtime key file protected by file permissions, or an encrypted key together with [`ssl_password_file`](https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_password_file).
+
+Example with an encrypted key and a passphrase file:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name example.com;
+
+    ssl_certificate     /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_password_file   /etc/nginx/tls/key-passphrase.txt;
+}
+```
+
+The password file contains one passphrase candidate per line. Nginx tries those values to decrypt the private key at startup or reload time. Without `ssl_password_file`, an encrypted key typically causes a passphrase prompt during key loading, which does not fit normal non-interactive service startup well.
 
 ### Multiple DNS names on one IP
 
