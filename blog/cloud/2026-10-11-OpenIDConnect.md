@@ -1589,6 +1589,49 @@ def logout():
 
 This keeps the same server-side pattern as the earlier examples: clear the local application session first, then redirect the browser to the provider logout endpoint if the provider exposes one.
 
+#### Microsoft Entra ID examples
+
+For Entra ID, the logout endpoint shape is typically:
+
+```text
+https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/logout
+```
+
+That same endpoint is also exposed as `end_session_endpoint` in the Entra discovery document. For a server-side Python web app, the usual handling is still an ordinary redirect to that endpoint:
+
+```python
+import os
+from urllib.parse import urlencode
+
+TENANT_ID = os.environ["TENANT_ID"]
+POST_LOGOUT_REDIRECT_URI = "http://localhost:8000/signed-out"
+END_SESSION_ENDPOINT = (
+    f"https://login.microsoftonline.com/{TENANT_ID}/oauth2/v2.0/logout"
+)
+
+
+def build_entra_logout_redirect(id_token_hint: str | None) -> str:
+    params = {
+        "post_logout_redirect_uri": POST_LOGOUT_REDIRECT_URI,
+    }
+    if id_token_hint:
+        params["id_token_hint"] = id_token_hint
+    return f"{END_SESSION_ENDPOINT}?{urlencode(params)}"
+```
+
+For browser SPAs that use MSAL in JavaScript, the library exposes logout helpers such as `logoutPopup()` and `logoutRedirect()`:
+
+```js
+await msal.logoutPopup({
+  account: msal.getActiveAccount(),
+});
+```
+
+For Python, the distinction is different:
+
+- **MSAL Python** does not provide a generic browser logout helper for OIDC web apps; the application still constructs the Entra logout redirect itself
+- **`azure.identity`** does not implement OIDC browser-session logout at all; its credential classes acquire tokens for API calls, but they do not own the web sign-in session or the Entra end-session redirect
+
 ### Refresh token flow
 
 When the access token expires, the application can sometimes use a refresh token to obtain a new access token without sending the user through the full login flow again.
@@ -1673,6 +1716,89 @@ Important notes:
 - if refresh fails, the app usually needs to send the user through login again
 
 The earlier authorization-request examples omit `offline_access`. Add it to the requested scopes only when the flow is expected to return a refresh token.
+
+#### Microsoft Entra ID examples
+
+In Entra ID, refresh handling depends on which library layer the application uses:
+
+- **MSAL** usually handles refresh internally through its token cache
+- **`azure.identity`** also renews tokens automatically for supported credentials, but it does not expose raw refresh tokens to application code
+- a direct `grant_type=refresh_token` POST is a lower-level pattern used mainly when the application manages the token response itself
+
+For browser SPAs, the earlier Entra Vue example already follows the normal MSAL pattern:
+
+```js
+const result = await msal.acquireTokenSilent({
+  ...apiTokenRequest,
+  account: msal.getActiveAccount(),
+});
+
+return result.accessToken;
+```
+
+In that flow, MSAL decides whether the cached access token is still valid, whether it can renew silently, and whether another interaction is required. The SPA code does not manually read or send the refresh token.
+
+MSAL Python follows the same general pattern through the token cache. The application asks for a usable token and lets the library decide whether it can satisfy that request silently:
+
+```python
+import os
+
+import msal
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
+SCOPES = ["User.Read"]
+
+app = msal.PublicClientApplication(
+    client_id=CLIENT_ID,
+    authority=AUTHORITY,
+)
+
+accounts = app.get_accounts()
+result = app.acquire_token_silent(SCOPES, account=accounts[0]) if accounts else None
+
+if not result:
+    flow = app.initiate_device_flow(scopes=["openid", "profile", "offline_access", *SCOPES])
+    if "user_code" not in flow:
+        raise RuntimeError(f"device_flow_failed: {flow}")
+    print(flow["message"])
+    result = app.acquire_token_by_device_flow(flow)
+
+if "access_token" not in result:
+    raise RuntimeError(result.get("error_description", "token_acquire_failed"))
+
+print(result["access_token"][:40])
+```
+
+By default, that MSAL Python cache is in memory for the lifetime of the process unless the application wires in persistent cache storage. The library can use refresh tokens internally when available, but the usual application path is `acquire_token_silent()` rather than a manual refresh-token POST.
+
+`azure.identity` also refreshes tokens automatically, but the exact mechanism depends on the credential type:
+
+- delegated credentials such as `InteractiveBrowserCredential` or `DeviceCodeCredential` can renew tokens behind `get_token()`
+- app-only credentials such as `ClientSecretCredential` do not use a user refresh token; they simply request another access token when needed
+
+A compact Entra example with `InteractiveBrowserCredential` looks like this:
+
+```python
+import os
+
+from azure.identity import InteractiveBrowserCredential
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+
+credential = InteractiveBrowserCredential(
+    tenant_id=TENANT_ID,
+    client_id=CLIENT_ID,
+)
+
+# The credential decides whether it can reuse or renew tokens internally.
+token = credential.get_token("https://graph.microsoft.com/User.Read")
+print(token.token[:40])
+```
+
+With `azure.identity`, the application normally does not receive the raw refresh token, does not post it manually, and does not control its in-memory cache entries directly. By default, many credential instances keep tokens in memory for the lifetime of that credential object unless the application enables a supported persistent cache option. For generic web-app OIDC login, MSAL or direct protocol handling remains the more explicit fit.
 
 ### Handling refresh tokens in a web app
 
