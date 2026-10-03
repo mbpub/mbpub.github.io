@@ -31,7 +31,7 @@ The `$HOME/.copilot/providers.json` [file](https://docs.github.com/en/copilot/re
 			"id": "my-model",
 			"provider": "my-provider",
 			"wireModel": "<deployment-id>",
-			"modelId": "gpt-5.4",
+			"modelId": "<model-id>",
 			"capabilities": {
 				"supports": {
 					"vision": true,
