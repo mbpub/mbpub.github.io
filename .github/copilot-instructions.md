@@ -32,7 +32,9 @@ These posts are primarily personal learning notes and reference material, with s
 
 Blog post style must stay factual and impersonal. Do not add opinions, recommendations, preference language, or option-style phrasing such as "good", "better", "best", "useful", "practical", "recommended", "prefer", or "Option A/B/C". Do not use rhetorical questions or question-and-answer phrasing where the text asks and then answers its own question. State facts directly.
 
-Blog post structure should avoid stacked headings with no bridge text. When a section heading is immediately followed by a subsection heading, add a short lead-in sentence or paragraph under the parent heading that explains what the following subsections cover, unless the parent heading is only the document title.
+Blog post structure should avoid stacked headings with no bridge text. Do not place one heading immediately after another, even when the second heading is nested under the first. When a heading is followed by another heading, add a short lead-in sentence or paragraph under the first heading that explains what the following subsection or subsections cover, unless the first heading is only the document title.
+
+Do not add Markdown links inside blog section headings. Keep links in body text, lists, tables, and code-adjacent explanatory text instead of the heading line itself.
 
 ## Routing and rendering
 

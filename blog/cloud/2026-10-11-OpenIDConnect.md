@@ -57,6 +57,8 @@ sequenceDiagram
 
 ## Provider metadata and requests
 
+This section covers the provider-published metadata that defines the OIDC endpoints, then shows how those values map into concrete authorization and token requests.
+
 ### Important endpoints and well-known URLs
 
 OIDC providers publish metadata through a [discovery document](https://openid.net/specs/openid-connect-discovery-1_0.html). The most important URL is:
@@ -101,15 +103,22 @@ An Entra ID web-app setup usually has these pieces:
 
 1. create an **App registration**
 2. record the **Application (client) ID**
-3. add a **Web** platform redirect URI such as `https://app.example.com/callback`
+3. add one or more **Web** platform redirect URIs
 4. create a **client secret** if the app is treated as a confidential server-side web app
 5. use tenant-specific authority and issuer values in token validation
+
+For a web application that runs under a public DNS name in one environment and on localhost during local development, the same app registration can contain both redirect URIs:
+
+- `https://app.example.com/callback`
+- `http://localhost:8000/callback`
+
+At sign-in time, the `redirect_uri` parameter in the authorization request must exactly match one of the registered values. The same exact value must also be sent in the token request that exchanges the authorization code.
 
 The app registration makes the OIDC client identity concrete:
 
 - **client ID**: the Application (client) ID from the app registration
 - **issuer / authority**: tenant-specific Entra ID URL
-- **redirect URI**: exact callback URL configured on the Web platform entry
+- **redirect URI**: exact callback URL selected from the registered Web platform entries
 - **client secret**: backend-held secret for confidential-client token requests
 
 For a server-side web app, a typical authorization request to Entra ID looks like:
@@ -158,6 +167,134 @@ In a Python application, the generic placeholders from the later examples map to
 - `CLIENT_ID` → Application (client) ID from the app registration
 - `CLIENT_SECRET` → client secret value from the app registration, if the app uses one
 - `REDIRECT_URI` → callback URI configured under the Web platform in the app registration
+
+### Concrete client-side example: Vue.js SPA with Entra ID
+
+For a browser-based JavaScript application, the Entra ID app registration uses a **Single-page application** redirect URI such as `http://localhost:5173` or `https://app.example.com`. The browser application is a public client:
+
+- no client secret is included in the JavaScript code
+- the sign-in flow uses authorization code flow with PKCE
+- the redirect URI must match the SPA platform entry in the app registration
+- API permissions are requested through scopes such as `openid`, `profile`, `email`, and an API scope if the SPA calls a protected API
+
+A minimal Vue setup can use [`@azure/msal-browser`](https://www.npmjs.com/package/@azure/msal-browser) to start sign-in and acquire tokens.
+
+The MSAL calls return the token strings directly:
+
+- `loginPopup()` or `handleRedirectPromise()` returns an authentication result that includes `idToken`
+- `acquireTokenSilent()` returns an authentication result that includes `accessToken`
+
+Those values are the raw token strings. In many Entra ID flows they are [JWT](https://www.rfc-editor.org/rfc/rfc7519) values with the familiar `header.payload.signature` shape.
+
+Minimal MSAL configuration:
+
+```js
+import { PublicClientApplication } from "@azure/msal-browser";
+
+export const msal = new PublicClientApplication({
+  auth: {
+    clientId: "<application-client-id>",
+    authority: "https://login.microsoftonline.com/<tenant-id>",
+    redirectUri: "http://localhost:5173",
+  },
+  cache: {
+    cacheLocation: "sessionStorage",
+  },
+});
+```
+
+Minimal Vue component:
+
+```html
+<script setup>
+import { ref } from "vue";
+import { msal } from "./msal";
+
+const account = ref(null);
+const idToken = ref("");
+const accessToken = ref("");
+const apiResponse = ref("");
+
+async function ensureMsal() {
+  await msal.initialize();
+}
+
+async function signIn() {
+  await ensureMsal();
+
+  const loginResult = await msal.loginPopup({
+    scopes: ["openid", "profile", "email"],
+  });
+
+  account.value = loginResult.account;
+  idToken.value = loginResult.idToken;
+  msal.setActiveAccount(loginResult.account);
+}
+
+async function getAccessToken() {
+  await ensureMsal();
+
+  const result = await msal.acquireTokenSilent({
+    account: msal.getActiveAccount(),
+    scopes: ["api://<api-app-id>/access_as_user"],
+  });
+
+  accessToken.value = result.accessToken;
+  return result.accessToken;
+}
+
+async function callApi() {
+  const token = await getAccessToken();
+
+  const response = await fetch("https://api.example.com/messages", {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  apiResponse.value = await response.text();
+}
+</script>
+
+<template>
+  <button @click="signIn">Sign in with Entra ID</button>
+  <button v-if="account" @click="getAccessToken">Get access token</button>
+  <button v-if="account" @click="callApi">Call API</button>
+  <pre v-if="account">{{ account.username }}</pre>
+  <pre v-if="idToken">{{ idToken }}</pre>
+  <pre v-if="accessToken">{{ accessToken }}</pre>
+  <pre v-if="apiResponse">{{ apiResponse }}</pre>
+</template>
+```
+
+In this component, the token access points are explicit:
+
+- `loginResult.idToken` is the raw ID token string returned after interactive sign-in
+- `result.accessToken` is the raw access token string returned for the requested API scope
+- ``Authorization: `Bearer ${token}` `` sends that access token to the downstream API
+
+The ID token and access token are different values with different roles. The ID token describes the signed-in user for the SPA. The access token is the token sent to the protected API.
+
+The flow on the client side stays aligned with the earlier OIDC sequence:
+
+1. `loginPopup()` or `loginRedirect()` sends the user to the Entra ID authorization endpoint
+2. Entra ID returns an authorization result for the configured SPA redirect URI
+3. MSAL processes the response, validates state and PKCE binding, and caches the account and tokens
+4. `acquireTokenSilent()` reuses or renews tokens for later API calls
+
+If the Vue application uses redirect-based login instead of a popup, the app processes the redirect result during startup:
+
+```js
+await msal.initialize();
+
+const redirectResult = await msal.handleRedirectPromise();
+if (redirectResult?.account) {
+  idToken.value = redirectResult.idToken;
+  msal.setActiveAccount(redirectResult.account);
+}
+```
+
+In this model, the ID token represents the signed-in user in the SPA, and the access token is attached to requests for downstream APIs. The browser application does not perform the confidential-client token exchange shown in the earlier backend example.
 
 ### Typical authorization request
 
