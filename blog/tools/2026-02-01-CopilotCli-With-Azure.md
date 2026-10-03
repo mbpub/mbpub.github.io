@@ -678,6 +678,46 @@ crush1() {
 }
 ```
 
+### Clipboard image skill in Git Bash on Windows
+
+Crush skills are stored under `C:\Users\<user>\.config\crush\skills\<skill-name>`. The `clip-img` skill can be installed at `$HOME/.config/crush/skills/clip-img/SKILL.md` from Git Bash. The full `SKILL.md` content is:
+
+````markdown
+---
+name: clip-img
+description: Export the current Windows clipboard image to a temp file and inspect it with Crush when an image is copied in a Git Bash session on Windows.
+user-invocable: true
+disable-model-invocation: false
+---
+
+# clip-img
+
+Use this skill in Crush running inside Git Bash on Windows when an image is already present in the Windows clipboard and needs to be attached to the conversation through a temporary file.
+
+## Steps
+
+1. Run this Git-Bash-safe command with the `bash` tool to export the current clipboard image to a temporary JPEG file:
+
+```sh
+powershell -NoProfile -STA -Command '& { Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $img = [Windows.Forms.Clipboard]::GetImage(); if ($null -eq $img) { Write-Output ''NO_IMAGE''; exit 0 }; $max = 1200; $ratio = [Math]::Min($max / $img.Width, $max / $img.Height); if ($ratio -gt 1) { $ratio = 1 }; $w = [int]($img.Width * $ratio); $h = [int]($img.Height * $ratio); $bmp = New-Object Drawing.Bitmap $w, $h; $g = [Drawing.Graphics]::FromImage($bmp); $g.DrawImage($img, 0, 0, $w, $h); $dst = Join-Path $env:TEMP ''crush-clipboard-small.jpg''; $bmp.Save($dst, [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $bmp.Dispose(); $img.Dispose(); Write-Output $dst }'
+```
+
+2. If the command prints `NO_IMAGE`, stop and report that the clipboard does not currently contain an image.
+3. Otherwise, treat the printed path as the exported image path.
+4. Use the `view` tool on that image path so Crush can load the image content.
+5. Then answer the user's question about the image.
+
+## Notes
+
+- This flow depends on Windows PowerShell clipboard access and therefore only works in Windows sessions.
+- The command is quoted for Git Bash to avoid `$` expansion and path mangling.
+- The export uses a resized JPEG copy to keep the file small enough for tool inspection.
+
+## Important
+
+Delete the temporary created files, once loaded by the model.
+````
+
 ### DeepSeek in `crushrc`
 
 The same `crushrc` file can define a DeepSeek provider and assign default small and large models:
