@@ -10,6 +10,8 @@ Each section below expands one labeled area from the image into concrete Azure s
 
 ## Component map from the diagram
 
+Main Azure components used in architecture layer.
+
 ### Shared platform services
 
 This area represents the cross-workload foundation that sits behind multiple applications and subscriptions.
