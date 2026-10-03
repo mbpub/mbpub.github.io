@@ -31,35 +31,37 @@ This page summarizes my experience across cloud platforms, platform engineering,
 ## Technical foundation
 
 - Background in distributed systems, software architecture, embedded software, and data-intensive applications
-- Experience across C/C++, Java, .NET, JavaScript, Python, and SQL-based systems
+- Experience across .NET, JavaScript, Python, C/C++, Java and SQL-based systems
 - Academic foundation in software architecture and distributed computing
 - Work spanning product development, platform engineering, and process definition
 
 ## Certifications and publications
 
-- Professional Scrum Master
 - Doctoral background in computer science and software architecture
 - Technical publications and books in software development and architecture
+- Professional Scrum Master
 
 ## Selected representative work
 
 ### 1. Cloud platform modernization and SaaS delivery
 
-- Led the evolution of cloud-first SaaS platforms in regulated environments.
-- Moved delivery from tightly coupled application structures toward service-oriented and microservice-based architectures.
+Architecture and delivery work for cloud-first SaaS platforms in regulated environments.
+
+- Evolved cloud-first SaaS platforms in regulated environments.
+- Shifted delivery from tightly coupled application structures toward service-oriented and microservice-based architectures.
 - Defined target architecture, delivery approach, and implementation standards across application, data, and operations layers.
 - Combined hands-on engineering with technical leadership across planning, prioritization, architecture decisions, and delivery execution.
 
-**Representative technology use**
+**Technology focus**
 
 - Microsoft Azure for application hosting, integration, and platform services.
 - .NET for backend services and distributed application components.
 - Azure Functions, messaging, and API-based integration patterns for asynchronous workflows.
 - Container-based deployment models for service isolation and operational consistency.
 
-**Representative outcomes**
+**Delivery outcomes**
 
-- Improved platform scalability and release structure for multi-team delivery.
+- Improved scalability, release consistency, and service-level separation for multi-team delivery.
 - Reduced friction between product change, infrastructure change, and operational rollout.
 - Established a clearer path for incremental modernization instead of large replacement programs.
 
@@ -67,12 +69,14 @@ This page summarizes my experience across cloud platforms, platform engineering,
 
 ### 2. Kubernetes, containers, and platform operations
 
+Container platform work focused on runtime consistency, deployment standardization, and operational control.
+
 - Designed and supported containerized workloads for cloud-native application delivery.
-- Worked with Kubernetes-based runtime models for service deployment, scaling, and operational standardization.
-- Applied platform patterns across managed container services and Kubernetes environments in multiple clouds.
+- Applied Kubernetes-based runtime models for service deployment, scaling, and operational standardization.
+- Used platform patterns across managed container services and Kubernetes environments in multiple clouds.
 - Structured deployment models to support repeatable releases, environment consistency, and controlled change.
 
-**Representative technology use**
+**Technology focus**
 
 - Kubernetes and managed Kubernetes services.
 - Docker-based packaging and container image workflows.
@@ -80,7 +84,7 @@ This page summarizes my experience across cloud platforms, platform engineering,
 - GitOps-oriented deployment patterns with Argo CD.
 - Azure Container Apps and Azure Container Registry for managed container delivery scenarios.
 
-**Representative outcomes**
+**Delivery outcomes**
 
 - Standardized deployment and runtime practices across services and environments.
 - Improved traceability of infrastructure and deployment changes.
@@ -90,18 +94,20 @@ This page summarizes my experience across cloud platforms, platform engineering,
 
 ### 3. AI-assisted and knowledge-based application features
 
+AI integration work focused on connecting language models, domain knowledge, and application workflows.
+
 - Implemented AI-supported application capabilities in business software contexts.
-- Worked on retrieval-augmented and tool-assisted patterns to connect language models with domain data and application workflows.
+- Applied retrieval-augmented and tool-assisted patterns to connect language models with domain data and application workflows.
 - Evaluated and integrated AI components as part of broader platform architecture rather than isolated prototypes.
 - Focused on practical integration into existing systems, delivery processes, and operational constraints.
 
-**Representative technology use**
+**Technology focus**
 
 - OpenAI-based integrations.
 - Semantic Kernel and agent/tool orchestration patterns.
 - Retrieval-augmented generation approaches for domain-specific knowledge access.
 
-**Representative outcomes**
+**Delivery outcomes**
 
 - Added AI-supported workflows to existing software platforms.
 - Improved access to structured and semi-structured knowledge within application processes.
@@ -111,12 +117,14 @@ This page summarizes my experience across cloud platforms, platform engineering,
 
 ### 4. Technical leadership and engineering organization
 
+Technical leadership work spanning architecture, delivery coordination, and direct engineering contribution.
+
 - Led engineering teams with responsibility across architecture, planning, prioritization, and delivery.
-- Worked at the intersection of product direction, technical implementation, and operational execution.
+- Operated at the intersection of product direction, technical implementation, and operational execution.
 - Supported teams through modernization programs, architectural change, and process improvement.
 - Combined leadership responsibilities with direct contribution in design and implementation.
 
-**Representative focus areas**
+**Leadership focus**
 
 - Technical direction for cloud and distributed systems.
 - Delivery planning and prioritization.
@@ -124,7 +132,7 @@ This page summarizes my experience across cloud platforms, platform engineering,
 - Cross-team coordination for architecture and platform change.
 - Agile team support, including Scrum-based ways of working.
 
-**Representative outcomes**
+**Delivery outcomes**
 
 - Improved alignment between architecture decisions and delivery execution.
 - Increased delivery predictability through clearer technical and process structures.
