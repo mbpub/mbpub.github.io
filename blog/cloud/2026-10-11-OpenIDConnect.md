@@ -224,9 +224,11 @@ In a Python application, the generic placeholders from the later examples map to
 - `CLIENT_SECRET` → client secret value from the app registration, if the app uses one
 - `REDIRECT_URI` → callback URI configured under the Web platform in the app registration
 
+For the direct Key Vault example below, only `TENANT_ID`, `CLIENT_ID`, and `CLIENT_SECRET` are used. `OIDC_CONFIG_URL` and `REDIRECT_URI` belong to the browser sign-in flow rather than the Azure SDK client-credentials call.
+
 Those Entra ID values can also be used outside the browser login flow. If the app registration's service principal has already been granted Key Vault data-plane permission to **list** and **get** keys in a target vault, Python code can authenticate with the same tenant ID, client ID, and client secret and call the Key Vault keys API directly.
 
-In this example, the service principal is assumed to already have access to the vault for `list` and `get` key operations.
+In this example, the service principal is assumed to already have access to the vault for `list` and `get` key operations, either through a Key Vault access policy or through Azure RBAC data-plane permissions that include those actions.
 
 ```python
 import os
@@ -262,6 +264,8 @@ print(f"  kty:  {retrieved_key.key_type}")
 
 The identity used for that Key Vault call is the service principal created for the app registration, not the browser user's ID token. The Azure SDK obtains an access token for the Key Vault resource from Microsoft Entra ID and sends that token to `https://example-vault.vault.azure.net/`.
 
+The Python imports in that example come from the `azure-identity` and `azure-keyvault-keys` packages.
+
 ### Concrete client-side example: Vue.js SPA with Entra ID
 
 For a browser-based JavaScript application, the Entra ID app registration uses a **Single-page application** redirect URI such as `http://localhost:5173` or `https://app.example.com`. The browser application is a public client:
@@ -270,6 +274,8 @@ For a browser-based JavaScript application, the Entra ID app registration uses a
 - the sign-in flow uses authorization code flow with PKCE
 - the redirect URI must match the SPA platform entry in the app registration
 - API permissions are requested through scopes such as `openid`, `profile`, `email`, and an API scope if the SPA calls a protected API
+
+If the SPA requests `api://<api-app-id>/access_as_user`, the API app registration must expose that delegated scope, and the SPA registration must be granted permission to request it.
 
 A minimal Vue setup can use [`@azure/msal-browser`](https://www.npmjs.com/package/@azure/msal-browser) to start sign-in and acquire tokens.
 
@@ -460,6 +466,8 @@ In that example, the important token roles are separate:
 - `incoming_token` is the access token issued to the SPA for the FastAPI API
 - `claims["aud"]` should identify the FastAPI API, not Microsoft Graph
 - `graph_token` is a second access token issued to the FastAPI API for the downstream resource
+
+For that on-behalf-of exchange to succeed in Entra ID, the FastAPI API registration also needs delegated permission to the downstream API scope it requests, such as Microsoft Graph `User.Read`.
 
 If the FastAPI service accesses Azure resources as the application itself rather than as the signed-in user, the pattern changes. The API does not use the browser token for that call. It uses its own identity, such as:
 
@@ -894,6 +902,8 @@ Important notes:
 - refresh tokens should be stored more carefully than access tokens
 - the provider may rotate the refresh token, so the app should store the newest one returned by the token endpoint
 - if refresh fails, the app usually needs to send the user through login again
+
+The earlier authorization-request examples omit `offline_access`. Add it to the requested scopes only when the flow is expected to return a refresh token.
 
 ### Handling refresh tokens in a web app
 
