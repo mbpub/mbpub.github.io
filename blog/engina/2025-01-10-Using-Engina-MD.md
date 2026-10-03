@@ -80,7 +80,7 @@ Only YouTube embed URLs are allowed for iframes. The site CSP also allows the re
 
 ## 6. Regenerate the blog index
 
-After adding or renaming posts, run:
+After adding or renaming posts, run in `bash` (Git Bash):
 
 ```bash
 bash code/bash/index.sh
@@ -111,13 +111,13 @@ Files and folders with `_` at the start are excluded from generated indexes and 
 
 ## 8. Start the local server
 
-To preview the site locally, run:
+To preview the site locally (needs `python`), run:
 
 ```bash
 bash code/bash/start.sh
 ```
 
-Then open `http://127.0.0.1:8000/` in your browser.
+Then open `http://127.0.0.1:8001/` in your browser.
 
 ## 9. Open the site
 
