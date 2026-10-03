@@ -65,7 +65,7 @@ OIDC providers publish metadata through a [discovery document](https://openid.ne
 
 - `https://issuer.example.com/.well-known/openid-configuration`
 
-This document usually contains endpoint URLs such as:
+This is the standard OIDC provider metadata endpoint. Its JSON response usually contains endpoint URLs and capability metadata such as:
 
 - `authorization_endpoint`
 - `token_endpoint`
@@ -1120,6 +1120,8 @@ The following example shows the authorization code flow in a small server-side a
 
 Unlike the earlier Entra ID examples, this section is provider-neutral. It switches from Microsoft-specific tenant URLs, app-registration terms, and library choices to generic OIDC placeholders such as `issuer.example.com`, `OIDC_CONFIG_URL`, and `CLIENT_ID`. The goal here is to show the protocol mechanics directly: discovery, redirect construction, PKCE values, callback validation, token exchange, and token handling on the backend side.
 
+This generic example uses the `flask` and `requests` packages. When saved as `app.py`, it can be started locally with `flask --app app run --debug`.
+
 ### Python example
 
 A small Flask example makes the flow more concrete. This example shows:
@@ -1164,7 +1166,7 @@ import time
 from urllib.parse import urlencode
 
 import requests
-from flask import Flask, redirect, request, session, url_for
+from flask import Flask, redirect, request, session
 
 app = Flask(__name__)
 app.secret_key = "replace-this-in-real-code"
