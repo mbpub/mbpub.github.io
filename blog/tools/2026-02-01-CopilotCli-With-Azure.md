@@ -563,3 +563,168 @@ cd /workspace/project
 copilot
 ```
 
+## Appendix: Using Charm Crush
+
+[Charm Crush](https://github.com/charmbracelet/crush) can be configured to use the same Azure Foundry endpoint family. On Windows, one installation layout is to keep the binary and local language servers under `C:\tools\crush` and keep the user config in `C:\Users\d7\.config\crush\crushrc`.
+
+A minimal provider and model setup in `crushrc` is:
+
+```bash
+provider add foundry \
+  --name "Azure Foundry" \
+  --type responses \
+  --base-url "https://<your-resource>.openai.azure.com/openai/v1/" \
+  --api-key "$AZURE_OPENAI_API_KEY"
+
+model add foundry/<deployment-id> \
+  --name "<deployment-id>" \
+  --context-window 128000 \
+  --supports-images true \
+  --reasoning-effort medium
+```
+
+That can be followed by local options and manual LSP registration:
+
+```bash
+option debug false
+option debug-lsp false
+default-providers false
+permissions allow ls grep rg curl find
+option ui images true
+option ui mouse true
+option ui diff unified
+
+if [[ -n "$MSYSTEM" ]]; then
+    option coreutils system
+fi
+
+LSP_DIR="C:/tools/crush/lsp"
+WEB_BIN="$LSP_DIR/web/node_modules/.bin"
+
+option auto-lsp false
+
+lsp add csharp \
+  --command "$LSP_DIR/csharp/csharp-ls.exe" \
+  --filetypes cs \
+  --filetypes csx \
+  --root-markers "*.sln" \
+  --root-markers "*.csproj"
+
+lsp add python \
+  --command cmd \
+  --args /c \
+  --args "$WEB_BIN/pyright-langserver.cmd" \
+  --args --stdio \
+  --filetypes py \
+  --filetypes pyi \
+  --root-markers pyproject.toml \
+  --root-markers requirements.txt
+
+lsp add typescript \
+  --command cmd \
+  --args /c \
+  --args "$WEB_BIN/typescript-language-server.cmd" \
+  --args --stdio \
+  --filetypes js \
+  --filetypes jsx \
+  --filetypes mjs \
+  --filetypes cjs \
+  --filetypes ts \
+  --filetypes tsx \
+  --root-markers package.json \
+  --root-markers tsconfig.json
+
+lsp add html \
+  --command cmd \
+  --args /c \
+  --args "$WEB_BIN/vscode-html-language-server.cmd" \
+  --args --stdio \
+  --filetypes html \
+  --filetypes htm
+
+lsp add css \
+  --command cmd \
+  --args /c \
+  --args "$WEB_BIN/vscode-css-language-server.cmd" \
+  --args --stdio \
+  --filetypes css \
+  --filetypes scss \
+  --filetypes less
+```
+
+For a Windows-local setup, the C# language server can be installed with:
+
+```powershell
+dotnet tool install csharp-ls --tool-path "C:\tools\crush\lsp\csharp"
+```
+
+For the web-oriented language servers, create a package directory and install the packages under `lsp/web`:
+
+```bash
+mkdir -p /c/tools/crush/lsp/web
+cd /c/tools/crush/lsp/web
+npm init -y
+npm install pyright typescript typescript-language-server vscode-langservers-extracted
+```
+
+A Git Bash helper function in `~/.bashrc` can wrap the telemetry-related environment variables and the local executable path:
+
+```bash
+crush1() {
+  export DO_NOT_TRACK=t1
+  export CRUSH_DISABLE_METRICS=1
+
+  /c/tools/crush/crush.exe "$@"
+}
+```
+
+### DeepSeek in `crushrc`
+
+The same `crushrc` file can define a DeepSeek provider and assign default small and large models:
+
+```bash
+# ==========================================
+# DEEPSEEK API PROVIDER
+# ==========================================
+
+provider add deepseek \
+  --name "DeepSeek" \
+  --type completions \
+  --base-url "https://api.deepseek.com/v1" \
+  --api-key "${DEEPSEEK_API_KEY:?DEEPSEEK_API_KEY is not set}"
+
+# ==========================================
+# DEEPSEEK FLASH
+# V4.1 Flash
+# ==========================================
+
+model add deepseek/deepseek-flash \
+  --name "DeepSeek V4.1 Flash" \
+  --context-window 1000000 \
+  --default-max-tokens 32768 \
+  --thinking toggleable \
+  --supports-images true \
+  --reasoning-effort medium
+
+# ==========================================
+# DEEPSEEK PRO
+# V4 Pro
+# ==========================================
+
+model add deepseek/deepseek-v4-pro \
+  --name "DeepSeek V4 Pro" \
+  --context-window 1000000 \
+  --default-max-tokens 32768 \
+  --thinking toggleable
+
+# ==========================================
+# DEFAULT MODEL SELECTION
+# ==========================================
+
+# Main coding agent
+model large deepseek/deepseek-v4-pro
+
+# Smaller / faster tasks
+model small deepseek/deepseek-flash
+```
+
