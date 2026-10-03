@@ -17,6 +17,15 @@ There is no Node.js/npm workflow, build step, automated test suite, or linter.
 
 Posts are recursively discovered from `blog/` and use `YYYY-MM-DD-title.md` filenames. The date comes from the filename. Within the first five lines, the first `# ` heading sets the title; if absent, the filename's title portion is used. An optional `<!-- tags: tag1, tag2 -->` comment supplies tags.
 
+These posts are primarily personal learning notes and reference material, with some value as polished showcase content. When editing or rewriting posts, prioritize:
+
+- fast recall and later reuse by the repository owner
+- accurate, structured reference content
+- compact summary tables, mappings, and checklists when they improve recall
+- diagrams when they clarify relationships, flows, or layered views
+- removing raw interview-prep tone, duplicated filler, or overly generic prose without flattening the notes into broad-audience blog style
+- preserving enough polish that the content still reads well to others
+
 Blog post style must stay factual and impersonal. Do not add opinions, recommendations, preference language, or option-style phrasing such as "good", "better", "best", "useful", "practical", "recommended", "prefer", or "Option A/B/C". Do not use rhetorical questions or question-and-answer phrasing where the text asks and then answers its own question. State facts directly.
 
 The manifest is generated, not hand-maintained. Each entry has a blog-relative `path`, `title`, ISO `date`, and `tags` array. The generator sorts newest first, warns about invalid filenames/dates and relative Markdown links that escape `blog/`, and writes `blog/index.md` as a Markdown archive. `index.html` links to that archive inside `<noscript>`.
