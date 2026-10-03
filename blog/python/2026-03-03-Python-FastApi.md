@@ -1360,6 +1360,191 @@ The main runtime caveat is that the worker is process-local. If the application 
 
 That behavior is acceptable for tasks that are intended to run once per process. For singleton jobs, durable queues, or work that must survive process restarts, a separate worker system is usually the clearer model.
 
+### Transactional PostgreSQL queue with competing consumers
+
+This pattern uses PostgreSQL tables as the durable queue and lets multiple workers pull from the same queue safely. The delivery model is a work queue with competing consumers: each message is leased to one worker at a time. It is not broadcast pub/sub where every subscriber receives every message.
+
+The queue semantics come from the table design plus PostgreSQL row locking:
+
+- `publish()` inserts a pending queue row inside a transaction
+- `pull_next()` selects one visible row with `FOR UPDATE SKIP LOCKED`, marks it as `processing`, and sets a lease timeout
+- `mark_processed()` copies the finished row into a processed-items table and deletes it from the active queue in the same transaction
+- if a worker crashes after pulling but before acknowledging, the lease expires and another worker can receive the message again
+
+That gives **at-least-once delivery**. It does not give exactly-once delivery. If a worker performs an external side effect and crashes before `mark_processed()`, the same message can be delivered again after the lease timeout. Queue handlers therefore need idempotent processing.
+
+Minimal SQLAlchemy example using PostgreSQL through the existing `asyncpg` driver:
+
+```python
+from dataclasses import dataclass
+from datetime import datetime, timedelta, UTC
+from typing import Any
+
+from sqlalchemy import DateTime, Integer, String, Text, and_, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Mapped, mapped_column
+
+class QueueMessage(Base):
+    __tablename__ = "queue_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    topic: Mapped[str] = mapped_column(String(100), index=True)
+    payload_kind: Mapped[str] = mapped_column(String(10))
+    payload_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload_json: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), index=True, default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    delivery_count: Mapped[int] = mapped_column(Integer, default=0)
+    consumer_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    processing_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
+
+class ProcessedQueueMessage(Base):
+    __tablename__ = "processed_queue_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    original_message_id: Mapped[int] = mapped_column(Integer, index=True)
+    topic: Mapped[str] = mapped_column(String(100))
+    payload_kind: Mapped[str] = mapped_column(String(10))
+    payload_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload_json: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(JSONB, nullable=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    processed_by: Mapped[str] = mapped_column(String(100))
+    delivery_count: Mapped[int] = mapped_column(Integer)
+
+@dataclass(slots=True)
+class PulledMessage:
+    id: int
+    topic: str
+    payload: str | dict[str, Any] | list[Any]
+    delivery_count: int
+
+class PostgresQueue:
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]):
+        self.session_factory = session_factory
+
+    async def publish(
+        self,
+        topic: str,
+        payload: str | dict[str, Any] | list[Any],
+        *,
+        delay_seconds: int = 0,
+    ) -> int:
+        now = datetime.now(UTC)
+
+        async with self.session_factory.begin() as session:
+            message = QueueMessage(
+                topic=topic,
+                payload_kind="text" if isinstance(payload, str) else "json",
+                payload_text=payload if isinstance(payload, str) else None,
+                payload_json=payload if not isinstance(payload, str) else None,
+                status="pending",
+                created_at=now,
+                available_at=now + timedelta(seconds=delay_seconds),
+                delivery_count=0,
+            )
+            session.add(message)
+            await session.flush()
+            return message.id
+
+    async def pull_next(
+        self,
+        topic: str,
+        *,
+        consumer_id: str,
+        lease_seconds: int = 60,
+    ) -> PulledMessage | None:
+        now = datetime.now(UTC)
+
+        async with self.session_factory.begin() as session:
+            result = await session.execute(
+                select(QueueMessage)
+                .where(QueueMessage.topic == topic)
+                .where(QueueMessage.available_at <= now)
+                .where(
+                    or_(
+                        QueueMessage.status == "pending",
+                        and_(
+                            QueueMessage.status == "processing",
+                            QueueMessage.locked_until.is_not(None),
+                            QueueMessage.locked_until < now,
+                        ),
+                    )
+                )
+                .order_by(QueueMessage.id)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            message = result.scalar_one_or_none()
+            if message is None:
+                return None
+
+            message.status = "processing"
+            message.consumer_id = consumer_id
+            message.processing_started_at = now
+            message.locked_until = now + timedelta(seconds=lease_seconds)
+            message.delivery_count += 1
+
+            payload: str | dict[str, Any] | list[Any]
+            if message.payload_kind == "text":
+                payload = message.payload_text or ""
+            else:
+                payload = message.payload_json if message.payload_json is not None else {}
+
+            return PulledMessage(
+                id=message.id,
+                topic=message.topic,
+                payload=payload,
+                delivery_count=message.delivery_count,
+            )
+
+    async def mark_processed(self, message_id: int, *, consumer_id: str) -> bool:
+        processed_at = datetime.now(UTC)
+
+        async with self.session_factory.begin() as session:
+            result = await session.execute(
+                select(QueueMessage)
+                .where(QueueMessage.id == message_id)
+                .with_for_update()
+            )
+            message = result.scalar_one_or_none()
+            if message is None:
+                return False
+
+            if message.status != "processing" or message.consumer_id != consumer_id:
+                return False
+
+            session.add(
+                ProcessedQueueMessage(
+                    original_message_id=message.id,
+                    topic=message.topic,
+                    payload_kind=message.payload_kind,
+                    payload_text=message.payload_text,
+                    payload_json=message.payload_json,
+                    published_at=message.created_at,
+                    processed_at=processed_at,
+                    processed_by=consumer_id,
+                    delivery_count=message.delivery_count,
+                )
+            )
+            await session.delete(message)
+            return True
+```
+
+This queue shape has several practical properties:
+
+- multiple workers can call `pull_next()` concurrently without taking the same row because `SKIP LOCKED` skips rows already locked by another transaction
+- a pulled row becomes visible again after `locked_until` if the worker disappears before acknowledging
+- `publish()` and `mark_processed()` are transactional database writes
+- ordering is only approximate under contention; with several workers, later rows can finish before earlier rows
+
+If every subscriber needs its own copy of each message, a single shared queue table is not enough. That case needs a subscription table and one queue state row per subscriber, or an external broker designed for broadcast delivery.
+
+PostgreSQL-specific queue packages also exist. [PGMQ](https://pgmq.github.io/pgmq/) packages the same leased-message shape around PostgreSQL and exposes at-least-once delivery with visibility-timeout style retries. The class above shows the underlying SQLAlchemy pattern directly with the stack already used in this tutorial.
+
 Common external worker options include:
 
 - [Celery](https://docs.celeryq.dev/)
