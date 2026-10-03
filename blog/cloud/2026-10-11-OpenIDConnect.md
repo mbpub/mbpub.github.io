@@ -229,9 +229,17 @@ In a Python application, the generic placeholders from the later examples map to
 - `CLIENT_SECRET` → client secret value from the app registration, if the app uses one
 - `REDIRECT_URI` → callback URI configured under the Web platform in the app registration
 
+The Python samples in this article use three distinct styles:
+
+1. **Raw protocol examples** use general HTTP and web libraries such as `httpx`, `requests`, FastAPI, or Flask without an OIDC helper library. Those samples keep discovery, redirect construction, token POSTs, and token validation steps visible in application code.
+2. **Entra ID + MSAL examples** use [MSAL Python](https://pypi.org/project/msal/) for delegated or confidential-client token handling against Entra ID.
+3. **Entra ID + `azure.identity` examples** use the [Azure Identity library for Python](https://learn.microsoft.com/python/api/overview/azure/identity-readme?view=azure-python) for Azure SDK credential acquisition and token retrieval.
+
+When one of those sample styles does not apply to a particular flow, the section states that directly instead of forcing an artificial example.
+
 The same Entra ID values can also be wired into a server-side FastAPI sign-in flow. In the following example, the callback setting is named `REDIRECT_URL`, but it still corresponds to the redirect URI registered on the app registration's **Web** platform entry.
 
-#### Python example: FastAPI SSO with Entra ID
+#### Python example: raw FastAPI SSO with Entra ID
 
 This example uses `OIDC_CONFIG_URL` for discovery, redirects the browser to the Entra ID authorization endpoint, stores `state`, `nonce`, and `code_verifier` in the session, and exchanges the authorization code on the callback route.
 
@@ -607,7 +615,7 @@ print(f"  kty:  {retrieved_key.key_type}")
 
 The identity used for that Key Vault call is the service principal created for the app registration, not the browser user's ID token. The Azure SDK obtains an access token for the Key Vault resource from Microsoft Entra ID and sends that token to `https://example-vault.vault.azure.net/`.
 
-The Python imports in that example come from the `azure-identity` and `azure-keyvault-keys` packages.
+The Python imports in that example come from the [`azure-identity`](https://learn.microsoft.com/python/api/overview/azure/identity-readme?view=azure-python) and `azure-keyvault-keys` packages.
 
 ### Concrete client-side example: Vue.js SPA with Entra ID
 
@@ -1189,11 +1197,11 @@ Some providers also return additional fields such as `ext_expires_in`, `session_
 
 The following example shows the authorization code flow in a small server-side application and keeps the state, nonce, and PKCE values explicit in the backend session.
 
-Unlike the earlier Entra ID examples, this section is provider-neutral. It switches from Microsoft-specific tenant URLs, app-registration terms, and library choices to generic OIDC placeholders such as `issuer.example.com`, `OIDC_CONFIG_URL`, and `CLIENT_ID`. The goal here is to show the protocol mechanics directly: discovery, redirect construction, PKCE values, callback validation, token exchange, and token handling on the backend side.
+Unlike the earlier Entra ID examples, this section is provider-neutral. It switches from Microsoft-specific tenant URLs, app-registration terms, and library choices to generic OIDC placeholders such as `issuer.example.com`, `OIDC_CONFIG_URL`, and `CLIENT_ID`. This is the article's raw protocol sample family: discovery, redirect construction, PKCE values, callback validation, token exchange, and token handling stay visible in application code instead of being delegated to MSAL or `azure.identity`.
 
 This generic example uses the `flask` and `requests` packages. When saved as `app.py`, it can be started locally with `flask --app app run --debug`.
 
-### Python example
+### Python example: raw provider-neutral Flask implementation
 
 A small Flask example makes the flow more concrete. This example shows:
 
@@ -1509,7 +1517,7 @@ A **refresh token** is usually an opaque long-lived credential rather than a JWT
 - replace it if the provider rotates it
 - clear it when logout or refresh failure ends the session
 
-So the practical distinction is:
+So the application-side distinction is:
 
 - **ID token**: identity information for the signed-in user
 - **access token**: authorization to call an API
@@ -1798,7 +1806,7 @@ token = credential.get_token("https://graph.microsoft.com/User.Read")
 print(token.token[:40])
 ```
 
-With `azure.identity`, the application normally does not receive the raw refresh token, does not post it manually, and does not control its in-memory cache entries directly. By default, many credential instances keep tokens in memory for the lifetime of that credential object unless the application enables a supported persistent cache option. For generic web-app OIDC login, MSAL or direct protocol handling remains the more explicit fit.
+With `azure.identity`, the application normally does not receive the raw refresh token, does not post it manually, and does not control its in-memory cache entries directly. By default, many credential instances keep tokens in memory for the lifetime of that credential object unless the application enables a supported persistent cache option. For generic web-app OIDC login, MSAL or direct protocol handling remains the explicit path shown elsewhere in this article.
 
 ### Handling refresh tokens in a web app
 
@@ -1889,7 +1897,7 @@ That makes script execution in the SPA origin a direct token-exposure boundary. 
 
 In many browser-based flows, libraries such as MSAL manage token caching internally and renew access tokens through silent token acquisition. Depending on provider behavior, that renewal can use a refresh token, an iframe-assisted silent sign-in step, or another provider-supported session mechanism.
 
-The practical handling pattern in a SPA is:
+The handling pattern in a SPA is:
 
 - let the library manage token lifetimes and cache entries
 - treat stored tokens as bearer credentials that any script in the origin could use
@@ -1921,7 +1929,7 @@ For web applications, the authorization code flow is the standard OIDC sign-in p
 
 ## Appendix: Other OpenID Connect flows
 
-The main body focused on the authorization code flow. OIDC also defines other flow families and response combinations, and OAuth-based extensions are often used with the `openid` scope in related sign-in scenarios. The sections below separate the formal OIDC flow names from scope- or provider-specific variations. Each flow also includes a short Microsoft Entra ID mapping note and, where the Python runtime is a realistic fit, a compact `azure.identity` or MSAL Python example.
+The main body focused on the authorization code flow. OIDC also defines other flow families and response combinations, and OAuth-based extensions are often used with the `openid` scope in related sign-in scenarios. The sections below separate the formal OIDC flow names from scope- or provider-specific variations. Each flow also includes a short Microsoft Entra ID mapping note and, where the Python runtime supports that flow, a compact `azure.identity` or MSAL Python example.
 
 ### Implicit flow
 
@@ -2005,7 +2013,7 @@ In Entra ID, this pattern historically appeared in browser app registrations tha
 
 The related Entra ID toggle appears in the app registration's **Authentication** settings under **Implicit grant and hybrid flows**, where front-channel `id_token` and `access_token` responses can be enabled. Current Entra ID browser apps generally use authorization code flow with PKCE instead of this older pattern.
 
-For Python code, neither `azure.identity` nor MSAL Python is a natural fit for pure implicit handling. The returned fragment or form-post values land in the browser, so frontend code usually processes them directly. In MSAL terms, this is not a pattern where `PublicClientApplication` or `ConfidentialClientApplication` is the preferred Python runtime API. A Python backend typically shifts to the authorization code flow rather than receiving those front-channel tokens itself.
+For Python code, neither `azure.identity` nor MSAL Python is a natural fit for pure implicit handling. The returned fragment or form-post values land in the browser, so frontend code usually processes them directly. In MSAL terms, this is not a pattern where `PublicClientApplication` or `ConfidentialClientApplication` is the matching Python runtime API. A Python backend typically shifts to the authorization code flow rather than receiving those front-channel tokens itself.
 
 ### Hybrid flow
 
@@ -2093,7 +2101,7 @@ The hybrid flow keeps the authorization code exchange while also returning one o
 
 In Entra ID, hybrid behavior belongs to a **Web** platform app registration that both redirects the browser and exchanges the returned code on the backend. The registration contributes `client_id`, an exact web redirect URI, and, for a confidential web app, a backend-held `client_secret`. If the initial browser response includes an ID token, the **Authentication** settings need the matching **Implicit grant and hybrid flows** option enabled.
 
-The backend code path after the callback still uses the token endpoint, so the Python handling overlaps with the confidential authorization-code examples shown earlier in this document. In MSAL Python, `ConfidentialClientApplication` is the better fit for this server-side flow because the backend can hold the `client_secret` and perform the code exchange itself. `PublicClientApplication` is not the normal choice for this web-backend pattern. `azure.identity` does not implement generic OIDC web sign-in. A low-level MSAL Python code exchange stays in the confidential-client pattern:
+The backend code path after the callback still uses the token endpoint, so the Python handling overlaps with the confidential authorization-code examples shown earlier in this document. In MSAL Python, `ConfidentialClientApplication` is the matching client type for this server-side flow because the backend can hold the `client_secret` and perform the code exchange itself. `PublicClientApplication` is not the normal choice for this web-backend pattern. `azure.identity` does not implement generic OIDC web sign-in. A low-level MSAL Python code exchange stays in the confidential-client pattern:
 
 ```python
 import os
@@ -2436,7 +2444,28 @@ Common variations:
 
 In Entra ID, `offline_access` is added to the delegated scope list of the underlying sign-in flow. The app registration details therefore come from that underlying flow: a confidential web app uses `client_id`, an exact web redirect URI, and often `client_secret`, while a native or device client uses `client_id` as a public client. Refresh-token issuance still depends on policy, client type, consent, and tenant configuration.
 
-The better MSAL Python class depends on the underlying flow: `PublicClientApplication` fits native, desktop, and device-based delegated sign-in, while `ConfidentialClientApplication` fits server-side web apps that also hold a `client_secret`. MSAL Python normally stores the refresh token in its token cache and uses it during silent token acquisition. `azure.identity` does not expose raw refresh tokens for manual handling in generic web-app code. A compact MSAL Python sketch looks like this:
+The matching MSAL Python class depends on the underlying flow: `PublicClientApplication` fits native, desktop, and device-based delegated sign-in, while `ConfidentialClientApplication` fits server-side web apps that also hold a `client_secret`. MSAL Python normally stores the refresh token in its token cache and uses it during silent token acquisition. `azure.identity` does not expose raw refresh tokens for manual handling in generic web-app code.
+
+For `azure.identity`, the delegated-token pattern still stays behind `get_token()` instead of exposing a raw refresh token:
+
+```python
+import os
+
+from azure.identity import InteractiveBrowserCredential
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+
+credential = InteractiveBrowserCredential(
+    tenant_id=TENANT_ID,
+    client_id=CLIENT_ID,
+)
+
+token = credential.get_token("https://graph.microsoft.com/User.Read")
+print(token.token[:40])
+```
+
+A compact MSAL Python sketch looks like this:
 
 ```python
 import os
@@ -2468,5 +2497,18 @@ if "access_token" not in result:
 
 print(bool(result.get("access_token")))
 ```
+
+The appendix flows above can be compared side by side in the following summary table.
+
+### Appendix summary table
+
+| Flow or scope | Main purpose | Typical context | User present | Entra ID app shape | Python mapping in this article |
+| --- | --- | --- | --- | --- | --- |
+| [authorization code flow](https://www.rfc-editor.org/rfc/rfc6749#section-4.1) | browser sign-in followed by back-channel code exchange | server-side web app, SPA with PKCE | yes | Web or SPA app registration; confidential web apps can use `client_secret` | raw FastAPI/Flask examples; browser MSAL example; confidential-client MSAL pattern in related sections |
+| [implicit flow](https://openid.net/specs/openid-connect-core-1_0.html#ImplicitFlowAuth) | front-channel token return without later code exchange | older browser sign-in patterns | yes | SPA or Web app registration with implicit grant enabled | no matching `azure.identity` or MSAL Python runtime example; browser handles returned values directly |
+| [hybrid flow](https://openid.net/specs/openid-connect-core-1_0.html#HybridFlowAuth) | front-channel token return plus back-channel code exchange | web apps that receive code and `id_token` or `access_token` together | yes | Web app registration; hybrid setting enabled; backend can use `client_secret` | MSAL Python `ConfidentialClientApplication`; no generic `azure.identity` web-sign-in API |
+| [device authorization grant / device code flow](https://www.rfc-editor.org/rfc/rfc8628) | delegated sign-in when the client cannot receive a browser redirect | CLI, desktop utility, device | yes, on a second device | public-client registration; no `client_secret` on the device client | `azure.identity.DeviceCodeCredential`; MSAL Python `PublicClientApplication` |
+| [client credentials flow](https://www.rfc-editor.org/rfc/rfc6749#section-4.4) | app-only token acquisition | backend service, daemon, workload identity | no | confidential app registration with secret or certificate; service principal permissions | `azure.identity.ClientSecretCredential`; MSAL Python `ConfidentialClientApplication` |
+| [`offline_access`](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess) | request refresh-token capability on top of another delegated flow | web app, native client, device client | yes at initial sign-in | same app shape as underlying delegated flow | `azure.identity` delegated credential with automatic renewal; MSAL silent-token acquisition with cached refresh handling |
 
 
