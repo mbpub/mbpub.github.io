@@ -143,6 +143,12 @@ function blogFileUrl(path) {
   return new URL(`blog/${encodedPath(path)}`, document.baseURI);
 }
 
+function blogMarkdownUrl(path) {
+  const url = blogFileUrl(path);
+  url.searchParams.set("t", String(Date.now()));
+  return url;
+}
+
 function decodeRoutePath(encodedPathname) {
   const segments = encodedPathname.split("/").map((part) => {
     const decoded = decodeURIComponent(part);
@@ -1075,7 +1081,7 @@ async function renderPost(path, fragment, sequence, scrollToContent = true) {
   } else {
     setPostNavigation(index);
   }
-  const response = await fetch(blogFileUrl(path), { cache: "no-store" });
+  const response = await fetch(blogMarkdownUrl(path), { cache: "no-store" });
   if (!response.ok) {
     throw new Error(`Could not load ${path}: HTTP ${response.status}`);
   }
@@ -1192,8 +1198,8 @@ async function initialize() {
   const [configResponse, manifestResponse, aboutResponse, coverResponse] = await Promise.all([
     fetch(new URL("config.json", document.baseURI), { cache: "no-store" }),
     fetch(new URL("blog/index.json", document.baseURI), { cache: "no-store" }),
-    fetch(blogFileUrl(aboutPath), { cache: "no-store" }),
-    fetch(blogFileUrl(coverPath), { cache: "no-store" })
+    fetch(blogMarkdownUrl(aboutPath), { cache: "no-store" }),
+    fetch(blogMarkdownUrl(coverPath), { cache: "no-store" })
   ]);
   if (!configResponse.ok) {
     throw new Error(`Could not load config.json: HTTP ${configResponse.status}`);
