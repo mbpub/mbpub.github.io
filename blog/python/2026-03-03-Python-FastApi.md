@@ -417,6 +417,23 @@ FastAPI dependencies provide a structured way to supply shared runtime objects t
 
 FastAPI dependency injection provides shared values such as database sessions, authenticated users, settings, or service objects. It is not a large container framework; it is a lightweight dependency mechanism built into [FastAPI](https://fastapi.tiangolo.com/).
 
+```mermaid
+flowchart TD
+    R["HTTP request"] --> Route["Route handler"]
+    Route --> ServiceDep["get_user_service()"]
+    ServiceDep --> DbDep["get_db()"]
+    ServiceDep --> SettingsDep["get_settings()"]
+    Route --> SettingsRoute["get_settings()"]
+    DbDep --> DbSession["AsyncSession<br/>request-scoped"]
+    SettingsDep --> SettingsShared["Settings instance<br/>shared across requests"]
+    SettingsRoute --> SettingsShared
+    ServiceDep --> Service["UserService<br/>request-scoped"]
+    Service --> DbSession
+    Service --> SettingsShared
+```
+
+This diagram shows one request path. `get_db()` creates a request-scoped object, `get_settings()` returns a shared object, and a service dependency can combine both before the route receives the final service instance.
+
 The important lifetime detail is that FastAPI dependencies are usually resolved per request. A dependency function runs while handling one HTTP request, and the produced value is then reused within that same request when the same dependency is needed again. That does not make it global across requests.
 
 Example database dependency with request scope:
