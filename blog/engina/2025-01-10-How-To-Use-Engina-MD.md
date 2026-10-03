@@ -3,7 +3,7 @@
 
 This is a short getting-started guide for **Engina-MD**.
 
-Engina-MD is a lightweight static Markdown blog. You write posts as `.md` files inside the `blog/` folder, regenerate the index, and open the site in a browser.
+Engina-MD is a lightweight static Markdown blog. Posts are written as `.md` files inside the `blog/` folder, the index is regenerated, and the site is opened in a browser.
 
 ## 1. Create a post
 
@@ -27,7 +27,7 @@ Within the first few lines, this heading becomes the post title shown by the blo
 
 ## 3. Optionally add tags
 
-You can add tags near the top of the file like this:
+Tags can be added near the top of the file like this:
 
 ```html
 <!-- tags: notes, example, getting-started -->
@@ -37,7 +37,7 @@ Tags are used by Search and tag filters.
 
 ## 4. Write content in Markdown
 
-You can use normal Markdown features such as:
+Normal Markdown features can be used, such as:
 
 - headings
 - paragraphs
@@ -54,7 +54,7 @@ For a full example, see [Markdown Sample](./2025-01-11-Markdown-Sample.md).
 
 ## 5. Add images and local files
 
-You can keep images and other files inside `blog/` and link to them with relative paths.
+Images and other files can stay inside `blog/` and be linked with relative paths.
 
 The sub-folder structure under `blog/` does not matter. Posts, images, and other local files can live in any nested folder as long as they stay inside `blog/`.
 
@@ -66,7 +66,7 @@ Example:
 
 Keep local assets inside the `blog/` folder so they work correctly in the site.
 
-You can also embed a YouTube video with an iframe like this:
+A YouTube video can also be embedded with an iframe like this:
 
 ```html
 <iframe width="560" height="315" src="https://www.youtube.com/embed/VIDEO_ID" title="YouTube video player" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
@@ -97,7 +97,7 @@ These feeds include the latest five public posts.
 
 ## 7. Private drafts
 
-If you want to keep notes or drafts out of the generated blog, start the file or folder name with `_`.
+To keep notes or drafts out of the generated blog, start the file or folder name with `_`.
 
 Examples:
 
@@ -147,7 +147,7 @@ If `blog/cover.md` exists, it is used as the Home page. It does not need a date-
 
 ## 12. Next steps
 
-After your first post works, you can:
+After the first post works, the next steps can include:
 
 - organize posts into subfolders
 - add images beside posts

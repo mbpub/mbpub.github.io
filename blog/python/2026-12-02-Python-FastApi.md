@@ -241,7 +241,7 @@ async def create_user(payload: UserCreate, db: AsyncSession = Depends(get_db)):
     return UserRead.model_validate(user)
 ```
 
-You can also inject service classes instead of putting all logic directly in the route.
+Service classes can also be injected instead of putting all logic directly in the route.
 
 ### Using a service layer
 
@@ -365,7 +365,7 @@ app.include_router(router)
 
 ### Alembic migrations
 
-If you use [SQLAlchemy](https://www.sqlalchemy.org/) seriously, add [Alembic](https://alembic.sqlalchemy.org/) early. It gives you a controlled way to evolve the database schema instead of changing tables manually.
+If [SQLAlchemy](https://www.sqlalchemy.org/) is used seriously, add [Alembic](https://alembic.sqlalchemy.org/) early. It provides a controlled way to evolve the database schema instead of changing tables manually.
 
 Install it:
 
@@ -461,5 +461,5 @@ A common FastAPI setup for a PostgreSQL-backed service is:
 - dependency injection for sessions and services
 - small explicit mapping between DTOs and ORM models
 
-That gives you a codebase that stays readable, testable, and easy to extend without forcing the API layer and database layer into the same types.
+That produces a codebase that stays readable, testable, and easy to extend without forcing the API layer and database layer into the same types.
 

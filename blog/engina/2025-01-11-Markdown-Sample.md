@@ -5,9 +5,9 @@ This post demonstrates the main Markdown elements supported by the blog renderer
 
 ## Paragraphs and emphasis
 
-Markdown is designed to stay readable in plain text while still producing structured HTML. You can write *italic text*, **bold text**, ***bold italic text***, ~~strikethrough~~, and `inline code` in the middle of a sentence.
+Markdown is designed to stay readable in plain text while still producing structured HTML. It supports *italic text*, **bold text**, ***bold italic text***, ~~strikethrough~~, and `inline code` in the middle of a sentence.
 
-You can also include links such as [the Archive](#archive), [the About page](../about.md), or an external link to [Marked.js](https://marked.js.org/).
+Links can also be included, such as [the Archive](#archive), [the About page](../about.md), or an external link to [Marked.js](https://marked.js.org/).
 
 ---
 
@@ -63,7 +63,7 @@ Azure DevOps-style image sizing is also supported:
 
 ![Sample image: Lena resized](./images/lena512color.jpg =220x120)
 
-You can set both width and height with `![Alt](./image.png =500x250)` or only width with `![Alt](./image.png =500x)`.
+Both width and height can be set with `![Alt](./image.png =500x250)`, or only width with `![Alt](./image.png =500x)`.
 
 ## Table
 
@@ -86,7 +86,7 @@ This blog supports a small built-in math subset.
 
 ### Inline math
 
-You can write inline expressions such as $a^2 + b^2 = c^2$, $x_1 + x_2 + x_3$, $\alpha + \beta \approx \gamma$, and $f(x) = \frac{1}{1 + x^2}$ inside normal paragraphs.
+Inline expressions such as $a^2 + b^2 = c^2$, $x_1 + x_2 + x_3$, $\alpha + \beta \approx \gamma$, and $f(x) = \frac{1}{1 + x^2}$ can be written inside normal paragraphs.
 
 ### Block math
 
@@ -114,7 +114,7 @@ The minimal renderer currently supports:
 
 ### Escaped dollar signs
 
-Use escaped dollar signs `\$` when you want a literal currency value instead of math, for example \$19.99.
+Use escaped dollar signs `\$` when a literal currency value is needed instead of math, for example \$19.99.
 
 ## Mermaid diagrams
 
@@ -190,7 +190,7 @@ Here is a paragraph followed by a nested list:
 
 ## Escaping and literals
 
-If you need to show Markdown syntax literally, you can escape with `\` characters like this: \*not italic\*, \# not a heading, and \[not a link\](#).
+If Markdown syntax needs to be shown literally, it can be escaped with `\` characters like this: \*not italic\*, \# not a heading, and \[not a link\](#).
 
 ## HTML inside Markdown
 

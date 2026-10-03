@@ -5,11 +5,11 @@ AWS networking building blocks and connectivity patterns across services such as
 
 ## Part 1: Virtual Networks and Connectivity
 
-At the center of AWS networking is the [Virtual Private Cloud (VPC)](https://docs.aws.amazon.com/vpc/), or VPC. It acts as the private network boundary for your AWS resources and gives you control over addressing, segmentation, routing, and connectivity.
+At the center of AWS networking is the [Virtual Private Cloud (VPC)](https://docs.aws.amazon.com/vpc/), or VPC. It acts as the private network boundary for AWS resources and provides control over addressing, segmentation, routing, and connectivity.
 
 ### Amazon VPC
 
-Amazon VPC is the foundational private network in AWS. It lets you define your own address space and organize workloads into isolated segments while still enabling controlled communication between resources.
+Amazon VPC is the foundational private network in AWS. It allows definition of an address space and organization of workloads into isolated segments while still enabling controlled communication between resources.
 
 - CIDR blocks
 - Subnets

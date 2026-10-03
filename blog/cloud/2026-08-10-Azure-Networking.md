@@ -5,11 +5,11 @@ Azure networking building blocks and connectivity patterns across services such 
 
 ## Part 1: Virtual Networks (Software-Designed Networking)
 
-At the center of Azure networking is the [Virtual Network (VNet)](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview), or VNet. It acts as the private network boundary for your Azure resources and gives you control over addressing, segmentation, routing, and connectivity.
+At the center of Azure networking is the [Virtual Network (VNet)](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview), or VNet. It acts as the private network boundary for Azure resources and provides control over addressing, segmentation, routing, and connectivity.
 
 ### Azure Virtual Network (VNET)
 
-Azure Virtual Network is the foundational private network in Azure. It lets you define your own address space and organize workloads into isolated segments while still enabling controlled communication between resources.
+Azure Virtual Network is the foundational private network in Azure. It allows definition of an address space and organization of workloads into isolated segments while still enabling controlled communication between resources.
 
 - CIDR - Subnets
 - VNET Peering
@@ -98,7 +98,7 @@ Azure provides several patterns for connecting VNets securely to platform servic
 - Subnet delegation: gives a service permission to use/manage the subnet
   - Azure App Service Environment, Azure Container Instances
 - Service endpoints: extends a subnet’s identity to Azure PaaS services securely
-- Private endpoints: gives a service a private IP in your VNet
+- Private endpoints: assign a service a private IP in the VNet
 
 #### Subnet delegation
 
@@ -110,7 +110,7 @@ Service endpoints extend a subnet’s identity to supported Azure PaaS services 
 
 #### Private endpoints
 
-Private endpoints give a service a private IP inside your VNet. This makes the service appear as a private resource from the consumer side and is a key building block for private access to Azure PaaS offerings.
+Private endpoints assign a service a private IP inside the VNet. This makes the service appear as a private resource from the consumer side and is a key building block for private access to Azure PaaS offerings.
 
 ```mermaid
 flowchart LR
@@ -452,7 +452,7 @@ NSGs can be applied to a subnet or directly to a NIC on a VM. This gives flexibi
 
 #### Application Security Groups (ASGs)
 
-Application Security Groups let you logically group NICs or VMs and reference those groups in NSG rules. This makes rules easier to read and maintain than relying only on raw IP addresses.
+Application Security Groups allow logical grouping of NICs or VMs and reference those groups in NSG rules. This makes rules easier to read and maintain than relying only on raw IP addresses.
 
 ### Azure Monitor / Networking -- Network Monitor
 
@@ -766,7 +766,7 @@ Typical direction:
 | **Subnet Delegation** | Allows certain Azure services to deploy/manage within a subnet |
 | **Service Endpoints** | Secure PaaS access from VNet while service remains on public endpoint |
 | **Private Link** | Private connectivity framework for supported services |
-| **Private Endpoint** | Gives a PaaS service a private IP in your VNet; use for private access |
+| **Private Endpoint** | Assigns a PaaS service a private IP in the VNet; use for private access |
 | **Azure DNS Public Zones** | Host public DNS domains |
 | **Azure DNS Private Zones** | Private DNS for resources in VNets |
 | **Azure Load Balancer** | Layer 4 load balancing for TCP/UDP workloads |

@@ -2,7 +2,7 @@
 
 # Python with Uv
 
-[`uv`](https://docs.astral.sh/uv/) is a fast Python package and environment manager that can cover several jobs that used to be split across `pip`, `venv`, `pip-tools`, and sometimes even Python installation helpers. For small and medium projects it gives a compact workflow for installing Python, creating isolated environments, managing dependencies, and running project commands.
+[`uv`](https://docs.astral.sh/uv/) is a fast Python package and environment manager that can cover several jobs that used to be split across `pip`, `venv`, `pip-tools`, and sometimes even Python installation helpers. For small and medium projects it provides a compact workflow for installing Python, creating isolated environments, managing dependencies, and running project commands.
 
 This page shows a `uv` setup for a small Python web project, including:
 
@@ -87,7 +87,7 @@ uv venv
 uv add fastapi uvicorn gunicorn ruff mypy
 ```
 
-That gives you:
+That creates:
 
 - a `pyproject.toml`
 - a local virtual environment in `.venv`
@@ -171,7 +171,7 @@ uv sync
 uv venv
 ```
 
-You can activate it manually if you want:
+Manual activation is also possible:
 
 ### PowerShell
 
@@ -285,7 +285,7 @@ COPY app ./app
 CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-This is intentionally minimal. For larger projects, you would usually:
+This is intentionally minimal. For larger projects, common additions are:
 
 - copy a lock file too
 - use Docker layer caching more carefully
@@ -382,7 +382,7 @@ A matching `.vscode/extensions.json` suggestion:
 }
 ```
 
-That gives you:
+That setup provides:
 
 - interpreter selection
 - formatting on save
@@ -447,14 +447,14 @@ uv run mypy app
 
 ## When `uv` fits the workflow
 
-`uv` is commonly used when you want:
+`uv` is commonly used in workflows that need:
 
 - one tool for Python installation and dependency management
 - fast environment creation and syncing
 - a minimal local workflow for small services and scripts
 - reproducible project setup from `pyproject.toml`
 
-It is a strong default for modern Python projects unless you already have a different workflow deeply established.
+It is a common default in modern Python projects unless a different workflow is already deeply established.
 
 ## Summary
 
@@ -469,5 +469,5 @@ A common `uv` workflow is:
 7. use Ruff and mypy for a lightweight quality baseline
 8. keep the project structure small and explicit
 
-That gives you a Python project that is easy to set up, easy to run, and easy to keep consistent across machines.
+That produces a Python project that is straightforward to set up, run, and keep consistent across machines.
 

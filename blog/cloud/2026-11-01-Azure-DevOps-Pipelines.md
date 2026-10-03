@@ -714,5 +714,5 @@ For Azure DevOps YAML pipelines, common habits are:
 - use pipeline resources when another pipeline should consume the build result
 - keep deployment logic explicit, especially for Azure App Service
 
-That gives you a pipeline that is easier to review, easier to extend, and less likely to drift between environments.
+That produces a pipeline that is easier to review, easier to extend, and less likely to drift between environments.
 
