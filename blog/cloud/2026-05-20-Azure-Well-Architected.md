@@ -1,5 +1,4 @@
 <!-- tags: azure, architecture -->
-
 # Reading an Azure architecture through the Well-Architected Framework
 
 ![](./images/azure-well-architected.jpg)

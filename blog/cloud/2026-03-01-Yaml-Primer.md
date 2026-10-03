@@ -1,5 +1,4 @@
 <!-- tags: languages -->
-
 # YAML syntax primer
 
 Core [YAML](https://yaml.org/spec/) syntax and structure.

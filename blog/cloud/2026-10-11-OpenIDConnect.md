@@ -1,5 +1,4 @@
 <!-- tags: oidc, iam, python -->
-
 # OpenID Connect for web apps: authorization code flow
 
 [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html), usually shortened to OIDC, is an identity layer built on top of [OAuth 2.0](https://www.rfc-editor.org/rfc/rfc6749). In a web application, the most common pattern is the **[authorization code flow](https://www.rfc-editor.org/rfc/rfc6749#section-4.1)**. For browser-based sign-in to a server-rendered or backend-driven web app, this flow is typically combined with **[PKCE](https://www.rfc-editor.org/rfc/rfc7636)**.

@@ -1,4 +1,3 @@
-
 <!-- tags: aws, cloudformation, devops, iac -->
 # AWS CloudFormation
 

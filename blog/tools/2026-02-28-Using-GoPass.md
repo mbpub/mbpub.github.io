@@ -1,5 +1,4 @@
 <!-- tags: tool, secrets -->
-
 # Using GoPass with Git Bash on Windows
 
 [`gopass`](https://www.gopass.pw/) works on Windows from [Git Bash](https://gitforwindows.org/) with [GPG](https://gnupg.org/documentation/) backed encryption, but the main friction point is usually the passphrase prompt flow. [Gpg4win](https://www.gpg4win.org/) exists as a Windows option, but this setup uses Git Bash with loopback mode instead.

@@ -1,5 +1,4 @@
 <!-- tags: python -->
-
 # Python with Uv
 
 [`uv`](https://docs.astral.sh/uv/) is a fast Python package and environment manager that can cover several jobs that used to be split across `pip`, `venv`, `pip-tools`, and sometimes even Python installation helpers. For small and medium projects it provides a compact workflow for installing Python, creating isolated environments, managing dependencies, and running project commands.

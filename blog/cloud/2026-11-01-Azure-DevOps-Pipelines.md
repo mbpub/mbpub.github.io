@@ -1,5 +1,4 @@
 <!-- tags: azure, azure-devops -->
-
 # Azure DevOps Pipelines
 
 [Azure DevOps YAML pipelines](https://learn.microsoft.com/azure/devops/pipelines/?view=azure-devops) let the build and deployment process live in source control, evolve with the application, and stay reviewable like any other code. For small projects a single pipeline file is often enough, but once a solution grows it helps to think in terms of [**stages**](https://learn.microsoft.com/azure/devops/pipelines/process/stages?view=azure-devops), [**jobs**](https://learn.microsoft.com/azure/devops/pipelines/process/phases?view=azure-devops), [**steps**](https://learn.microsoft.com/azure/devops/pipelines/yaml-schema/steps?view=azure-pipelines), [**artifacts**](https://learn.microsoft.com/azure/devops/pipelines/artifacts/pipeline-artifacts?view=azure-devops), and [**templates**](https://learn.microsoft.com/azure/devops/pipelines/process/templates?view=azure-devops).

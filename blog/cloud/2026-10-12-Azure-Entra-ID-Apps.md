@@ -1,5 +1,4 @@
 <!-- tags: azure, iam, python -->
-
 # Azure Entra ID App Registrations
 
 For a Python web application that signs users in with Microsoft, the usual starting point is an [app registration in Azure Entra ID](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app). That registration provides the application's identity: a **client ID**, optional **client secret**, redirect URIs, and the tenant context used for [OpenID Connect](https://learn.microsoft.com/entra/identity-platform/v2-protocols-oidc).

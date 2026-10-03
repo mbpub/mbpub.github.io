@@ -1,5 +1,4 @@
 <!-- tags: aws, python, fastapi, docker, elastic-beanstalk, app-runner, ecs -->
-
 # Deploying a Python App on AWS
 
 A Python web application can be deployed to AWS in several ways depending on how much platform control is needed and how much infrastructure should stay managed by AWS. For a small or medium API, the most common paths are [Elastic Beanstalk](https://docs.aws.amazon.com/elasticbeanstalk/), [App Runner](https://docs.aws.amazon.com/apprunner/), and [Amazon ECS](https://docs.aws.amazon.com/ecs/). A container image can also be used as the common deployment artifact across these options.

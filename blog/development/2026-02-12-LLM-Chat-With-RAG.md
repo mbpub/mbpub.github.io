@@ -1,4 +1,4 @@
-<!-- tags: csharp, dotnet, llm, rag, microsoft-extensions-ai, csharp -->
+<!-- tags: csharp, dotnet, llm, rag, microsoft-extensions-ai -->
 # Multi-model chat and local RAG with Microsoft.Extensions.AI
 
 [Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) provides common abstractions for chat and embeddings in .NET. The main interfaces are [IChatClient](https://learn.microsoft.com/dotnet/ai/ichatclient) and [IEmbeddingGenerator](https://learn.microsoft.com/dotnet/ai/iembeddinggenerator). Providers and models can therefore be switched without rewriting the application flow.
