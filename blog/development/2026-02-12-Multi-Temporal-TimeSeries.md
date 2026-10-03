@@ -42,7 +42,7 @@ Different visible answers are possible because later imports can
 append newer versions for Jan or Feb.
 ```
 
-### Mermaid diagram
+As a diagram:
 
 ```mermaid
 graph LR

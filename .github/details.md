@@ -79,7 +79,7 @@ The site uses bundled local webfonts from `code/css/inter/` and `code/css/source
 - Markdown tables with top-aligned cell content, and syntax highlighting for Bash, Dockerfile, Python, JavaScript, C#, R, PowerShell, YAML, JSON, XML, and additional common languages.
 - Mermaid diagrams in fenced `mermaid` code blocks, rendered client-side from the local `code/libs/mermaid.min.js` library without npm or a build step.
 - Minimal built-in math rendering for `$...$` and `$$...$$`, with support for superscripts, subscripts, `\frac{...}{...}`, `\sqrt{...}`, selected Greek letters, and a few common operators.
-- Copy button on fenced code blocks for copying raw code, plus a small wrap toggle for long lines. Code blocks use a very tight line height on the `<pre>` and code content so blank lines do not appear oversized.
+- Copy button on fenced code blocks for copying raw code, plus a small wrap toggle for long lines. Code blocks use a very tight line height on the `<pre>` and code content so blank lines do not appear oversized, and the code text is slightly smaller than the main body text.
 - Embedded YouTube videos through safe iframe embeds.
 - A `<noscript>` link to the generated Markdown archive.
 
