@@ -171,7 +171,23 @@ In practice, one complete Container App YAML definition usually contains:
 
 One such YAML file defines **one Container App resource**. It can contain several **containers** inside `template.containers`, but it does not usually define several different Container Apps at once. If the deployment has `frontend-app`, `backend-app`, and `worker-app`, that normally means three app definitions, whether those are stored as three YAML files or generated from a larger infrastructure template.
 
-* The inner workload shape looks familiar to **Kubernetes** in the places where containers are described: image, environment variables, probes, resources, and volume mounts are still attached to container entries. The main difference is where the variability points sit. In Kubernetes, those concerns are usually spread across several resource types such as `Deployment`, `Service`, `Ingress`, `Secret`, and sometimes `HorizontalPodAutoscaler`. In Container Apps, more of that app-level behavior is gathered into one resource definition under `configuration` and `template`, while the shared environment, private networking, and some storage registration stay outside the app definition.
+The inner workload shape looks familiar to **Kubernetes** in the places where containers are described: image, environment variables, probes, resources, and volume mounts are still attached to container entries. The main difference is where the variability points sit. In Kubernetes, those concerns are usually spread across several resource types such as `Deployment`, `Service`, `Ingress`, `Secret`, and sometimes `HorizontalPodAutoscaler`. In Container Apps, more of that app-level behavior is gathered into one resource definition under `configuration` and `template`, while the shared environment, private networking, and some storage registration stay outside the app definition.
+
+Azure CLI can also help read and apply that shape:
+
+```bash
+az containerapp show \
+  --resource-group rg-aca-demo \
+  --name backend-app \
+  --output yaml
+
+az containerapp update \
+  --resource-group rg-aca-demo \
+  --name backend-app \
+  --yaml backend-app.yaml
+```
+
+The `show` output is useful for inspection and comparison. A hand-maintained YAML file is usually cleaner for deployment because live output can include generated or environment-specific values that are not meant to be edited directly.
 
 ### One service per app as the default
 
