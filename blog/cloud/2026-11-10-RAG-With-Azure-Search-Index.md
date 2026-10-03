@@ -122,6 +122,23 @@ That choice keeps the ingestion path readable:
 7. the API sends the question plus retrieved context to the chat deployment
 8. the API returns the answer and the source paths used as citations
 
+The workflow can be summarized as follows:
+
+```mermaid
+flowchart LR
+    A[Source documents] --> B[Blob Storage]
+    B --> C[Indexer]
+    C --> D[Skillset]
+    D --> E[Search index]
+    F[User question] --> G[Python API]
+    G --> H[Embed question]
+    H --> E
+    E --> I[Hybrid retrieval]
+    I --> G
+    G --> J[Chat deployment]
+    J --> K[Answer with citations]
+```
+
 This minimal shape keeps one search record per source blob. A chunked variant adds a [text split skill](https://learn.microsoft.com/azure/search/cognitive-search-skill-textsplit) and index projections, but the runtime API contract remains the same: retrieve records, build context, answer, and return citations.
 
 The main reason for this split is responsibility separation:
@@ -140,19 +157,25 @@ The command set below creates:
 - one Azure AI Search service
 - one Key Vault
 - one [Azure Container Registry](https://learn.microsoft.com/azure/container-registry/container-registry-intro)
-- one [Log Analytics workspace](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview)
-- one [Azure Container Apps environment](https://learn.microsoft.com/azure/container-apps/environment)
+- optionally, one [Log Analytics workspace](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-workspace-overview) for the Container Apps path
+- optionally, one [Azure Container Apps environment](https://learn.microsoft.com/azure/container-apps/environment) for the Container Apps path
 - one Azure OpenAI resource that backs the Foundry model deployments
 
-The examples use Bash syntax, matching the repository tooling.
+The examples use Bash syntax for Git Bash on Windows.
 
 This resource set is deliberately broader than the pure local prototype because the final deployment path needs both build and runtime infrastructure:
 
 - Storage and Search cover document ingestion and retrieval
-- Key Vault covers runtime configuration and secrets
-- ACR and Container Apps cover image packaging and API hosting
-- Log Analytics gives the container environment a shared diagnostics sink
+- Key Vault stores the runtime contract used by the API, including service endpoints, deployment names, index names, and credentials, so those values do not have to live in local files or container image layers
+- ACR covers image packaging for the containerized API
+- Log Analytics gives the optional Container Apps environment a diagnostics sink
 - the Azure OpenAI resource provides the model deployments used by both indexing and chat
+
+The Key Vault entry is not only about secret storage. In this sample, it is the single runtime configuration source that the API reads when it starts. That includes secret values such as API keys and non-secret values such as deployment and index names, so the application resolves one consistent configuration shape at runtime.
+
+An identity-based variant is also possible. When the API runs on Azure, a managed identity can read Key Vault without embedding separate service credentials into the application configuration. For Azure services that accept Microsoft Entra tokens directly, managed identity can also replace additional stored credentials. The current post keeps the explicit Key Vault-based runtime contract throughout the example, so the hosted API still reads its resolved settings from the vault even when the host itself authenticates to Key Vault through managed identity.
+
+The article shows two later hosting options for the same container image: App Service and Container Apps. If only the App Service path is used, the Log Analytics workspace, `az containerapp env create`, and the Container Apps environment can be skipped.
 
 ### Common variables
 
@@ -187,9 +210,11 @@ APP_NAME="rag-api-${SUFFIX}"
 IMAGE_NAME="rag-api:2026-11-10"
 ```
 
+`ACR_NAME` and `IMAGE_NAME` belong to the shared containerized API path. `ACA_ENV` and `APP_NAME` are only used by the later Container Apps deployment branch. The Python application is packaged as a Docker image, pushed to Azure Container Registry, and then pulled by the chosen Azure host during deployment. In this sample, ACR is the private image store that sits between the image build step and the running API container.
+
 ### Azure login and extensions
 
-This step establishes the Azure CLI context before any resource creation. The `search` and `containerapp` extensions are included because later commands use service-specific operations that are not always present in the base CLI installation.
+This step establishes the Azure CLI context before any resource creation. The `search` extension is used for the Search commands below. The `containerapp` extension is only needed when following the later Container Apps deployment path.
 
 ```bash
 az login
@@ -198,7 +223,7 @@ az extension add --name search --upgrade
 az extension add --name containerapp --upgrade
 ```
 
-### Resource group, storage, search, vault, registry, and container environment
+### Resource group, storage, search, vault, registry, and optional Container Apps environment
 
 This block builds the platform foundation first:
 
@@ -207,8 +232,8 @@ This block builds the platform foundation first:
 - the search service stores the retrieval index and runs the indexer
 - Key Vault stores runtime configuration and secrets
 - ACR stores the API container image
-- Log Analytics provides the log sink required by the Container Apps environment
-- the Container Apps environment becomes the shared runtime boundary for the deployed API
+- Log Analytics provides the log sink required by the optional Container Apps environment
+- the Container Apps environment is only needed for the later Container Apps deployment path
 
 The SKUs stay on the smaller side because the sample is shaped for one service, one search index, and a small document corpus.
 
@@ -219,6 +244,38 @@ For a first Azure AI Search setup, it helps to separate the service from the obj
 - the index, data source, skillset, and indexer are created later inside that service
 
 So after this block finishes, the Search service exists but it still has no retrieval schema and no indexed content.
+
+The initial resource topology looks like this:
+
+```mermaid
+flowchart TB
+    RG["$RG<br/>Resource group"]
+
+    SA["$STORAGE_ACCOUNT<br/>Storage account<br/>Blob container: $BLOB_CONTAINER"]
+    SRCH["$SEARCH_SERVICE<br/>Azure AI Search service"]
+    KV["$KEY_VAULT<br/>Key Vault"]
+    ACR["$ACR_NAME<br/>Azure Container Registry"]
+    LAW["$LAW_NAME<br/>Log Analytics workspace"]
+    ACA["$ACA_ENV<br/>Azure Container Apps environment"]
+    APP["$APP_NAME<br/>Containerized Python API"]
+    AOAI["$OPENAI_ACCOUNT<br/>Azure OpenAI resource"]
+
+    RG --> SA
+    RG --> SRCH
+    RG --> KV
+    RG --> ACR
+    RG --> LAW
+    RG --> ACA
+    RG --> AOAI
+
+    SA --> SRCH
+    LAW --> ACA
+    ACR --> APP
+    ACA --> APP
+    KV --> APP
+    SRCH --> APP
+    AOAI --> APP
+```
 
 ```bash
 az group create --name "$RG" --location "$LOCATION"
@@ -253,6 +310,11 @@ az acr create \
   --location "$LOCATION" \
   --sku Basic \
   --admin-enabled true
+```
+
+The next two resources are only needed for the later Container Apps deployment path. If the application will be deployed only to App Service, skip this block.
+
+```bash
 
 az monitor log-analytics workspace create \
   --resource-group "$RG" \
@@ -279,7 +341,7 @@ az containerapp env create \
 
 ### Upload documents
 
-The upload step seeds the corpus before search objects are created. That order makes the first indexer run meaningful because the source container already contains files to extract and embed. The blob indexer can extract text from the document types supported by [Azure AI Search indexers](https://learn.microsoft.com/azure/search/search-how-to-index-azure-blob-storage#supported-document-formats).
+The upload step seeds the corpus before search objects are created. That order makes the first indexer run meaningful because the source container already contains files to extract and embed. The blob indexer can extract text from the document types supported by [Azure AI Search indexers](https://learn.microsoft.com/azure/search/search-how-to-index-azure-blob-storage#supported-document-formats), including formats such as PDF, DOCX, PPTX, XLSX, HTML, XML, JSON, CSV, and plain text.
 
 ```bash
 mkdir -p sample-docs
@@ -302,6 +364,21 @@ Two separate deployments are used because retrieval and answer generation have d
 - the embedding deployment converts both indexed content and user questions into vectors in the same vector space
 
 Using the same embedding deployment for indexing and querying is the key consistency rule. If the index is built with one embedding model and questions are embedded with another, nearest-neighbor retrieval no longer operates over a comparable vector space.
+
+In URL terms, the Azure OpenAI resource gives the application one base endpoint such as:
+
+```text
+https://<openai-resource-name>.openai.azure.com/
+```
+
+The deployment names are then inserted into deployment-scoped API paths. For example:
+
+```text
+https://<openai-resource-name>.openai.azure.com/openai/deployments/<chat-deployment>/chat/completions?api-version=<api-version>
+https://<openai-resource-name>.openai.azure.com/openai/deployments/<embedding-deployment>/embeddings?api-version=<api-version>
+```
+
+In this sample, `<openai-resource-name>` maps to `$OPENAI_ACCOUNT`, `<chat-deployment>` maps to `$CHAT_DEPLOYMENT`, and `<embedding-deployment>` maps to `$EMBEDDING_DEPLOYMENT`.
 
 ```bash
 az cognitiveservices account create \
@@ -412,6 +489,27 @@ For a first read of the Search security model:
 - the **query key** is the read-oriented credential for searching an existing index
 
 That is why the setup steps below use the admin key, while the FastAPI application only stores and uses the query key.
+
+For orientation, the resolved values look roughly like this:
+
+```text
+KEY_VAULT_URI=https://<key-vault-name>.vault.azure.net/
+
+openai-endpoint=https://<openai-resource-name>.openai.azure.com/
+openai-api-key=<openai-api-key>
+openai-api-version=<openai-api-version>
+chat-deployment=<chat-deployment-name>
+embedding-deployment=<embedding-deployment-name>
+
+search-endpoint=https://<search-service-name>.search.windows.net
+search-query-key=<search-query-key>
+search-index-name=<search-index-name>
+
+SEARCH_ADMIN_KEY=<search-admin-key>
+STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=<storage-account>;AccountKey=<storage-account-key>;EndpointSuffix=core.windows.net
+```
+
+The placeholder format is the important part here: endpoints are normal HTTPS URLs, deployment names and index names are plain strings, and the keys and connection string are opaque credential values returned by Azure.
 
 ## Search objects
 
@@ -592,6 +690,7 @@ In this sample, the skillset is small:
 - input: extracted document text from `/document/content`
 - transformation: embedding generation through the Azure OpenAI deployment
 - output: the vector written into `content_vector`
+- authentication in this first version: explicit Azure OpenAI API key
 
 ```bash
 cat > infra/search/skillset.json <<'EOF'
@@ -637,6 +736,8 @@ az rest \
   --headers "Content-Type=application/json" "api-key=${SEARCH_ADMIN_KEY}" \
   --body @infra/search/skillset.rendered.json
 ```
+
+The `apiKey` field in the skill definition is the explicit configuration path used in this sample. An identity-based variant is also possible: Azure AI Search can call the Azure OpenAI embedding deployment through a managed identity instead of a stored key, as long as the search service identity is enabled and granted the required permission on the Azure OpenAI resource. In that model, the skill authentication moves from an embedded key value to an Azure identity and role assignment. This post keeps the key-based form because it makes the first end-to-end wiring visible in one place.
 
 After this step, the enrichment pipeline exists, but it still does nothing until an indexer invokes it.
 
@@ -719,6 +820,32 @@ az rest \
   --headers "api-key=${SEARCH_ADMIN_KEY}"
 ```
 
+The important part of `indexer.json` is that it does not redefine the earlier objects. It connects them by name:
+
+- `"dataSourceName": "blob-docs-datasource"` points to the data source created earlier, which tells Search which blob container to read
+- `"targetIndexName": "rag-documents"` points to the index created earlier, which defines the final searchable schema
+- `"skillsetName": "rag-documents-skillset"` points to the skillset created earlier, which generates the embedding vector during ingestion
+
+The mapping arrays connect source-side fields to index-side fields:
+
+- `fieldMappings` moves extracted blob metadata such as `metadata_storage_name` and `metadata_storage_path` into index fields such as `title`, `source_path`, and `id`
+- `outputFieldMappings` takes the skill output from `/document/content_vector` and writes it into the index field `content_vector`
+
+Read as one connected flow, this indexer says: read from `blob-docs-datasource`, enrich with `rag-documents-skillset`, then write the final document into `rag-documents`.
+
+```mermaid
+flowchart LR
+    DS["blob-docs-datasource<br/>Data source"]
+    IXR["rag-documents-indexer<br/>Indexer"]
+    SK["rag-documents-skillset<br/>Skillset"]
+    IDX["rag-documents<br/>Search index"]
+
+    DS --> IXR
+    IXR --> SK
+    SK --> IXR
+    IXR --> IDX
+```
+
 After that run completes successfully, the Python API can retrieve from the `rag-documents` index.
 
 Check indexer status:
@@ -799,6 +926,122 @@ The typical transition point is:
 - retrieval should return only the relevant section rather than the whole document
 
 At that point, move from document-level embeddings to chunk-level embeddings by adding a [Text Split skill](https://learn.microsoft.com/azure/search/cognitive-search-skill-textsplit) and projecting chunks into the index. The query path in Python stays conceptually the same, but the retrieved units become chunks rather than whole files.
+
+The logical shape changes like this:
+
+```mermaid
+flowchart LR
+    DOC["One blob document<br/>for example: handbook.pdf"]
+    IDXR["rag-documents-indexer<br/>Indexer"]
+    SPLIT["Text Split skill<br/>chunk 1 / chunk 2 / chunk 3"]
+    EMBED["Embedding skill<br/>one vector per chunk"]
+    PROJ["Index projections<br/>map chunk outputs"]
+    IDX["Chunk-level search index<br/>many records from one source document"]
+    API["Python API query path<br/>retrieve chunks, build context, answer"]
+
+    DOC --> IDXR
+    IDXR --> SPLIT
+    SPLIT --> EMBED
+    EMBED --> PROJ
+    PROJ --> IDX
+    IDX --> API
+```
+
+The important structural difference is that one source document no longer maps to one search record. After the split step, one blob can produce many chunk records, each with its own text span, vector, and citation metadata. In the common shape, those chunk records are written into one target search index that the API queries at runtime. The extra object is not usually a second runtime index. The main change is that index projections control how chunk-level outputs are written into the final searchable records.
+
+A related ingestion variant appears when the source corpus contains scanned pages or image-heavy files.
+
+#### Image documents and OCR-derived text
+
+When source blobs are image files or documents whose readable content is primarily in rendered pages, the ingestion path can add OCR before the final JSON document is written into the search index. The goal stays the same: produce searchable text fields and, if needed, embeddings. The difference is that part of the text is derived from image pixels rather than directly from the original file format.
+
+The logical shape looks like this:
+
+```mermaid
+flowchart LR
+    DOC["Source blob<br/>for example: scan.pdf or receipt.png"]
+    IDXR["rag-documents-indexer<br/>imageAction enabled"]
+    NIMG["/document/normalized_images/*<br/>normalized image inputs"]
+    OCR["OcrSkill<br/>targetName: img2txt"]
+    MERGE["MergeSkill<br/>combine content + img2txt"]
+    EMBED["Embedding skill<br/>vectorize merged text"]
+    IDX["Search index JSON document<br/>content / img2txt / content_vector"]
+
+    DOC --> IDXR
+    IDXR --> NIMG
+    NIMG --> OCR
+    OCR --> MERGE
+    MERGE --> EMBED
+    MERGE --> IDX
+    EMBED --> IDX
+```
+
+The indexer first has to generate normalized image inputs for the skillset:
+
+```json
+"parameters": {
+  "configuration": {
+    "dataToExtract": "contentAndMetadata",
+    "parsingMode": "default",
+    "imageAction": "generateNormalizedImages"
+  }
+}
+```
+
+An OCR skill can then write recognized text into an `img2txt` field:
+
+```json
+{
+  "@odata.type": "#Microsoft.Skills.Vision.OcrSkill",
+  "name": "#ocr-images",
+  "description": "Extract printed text from normalized images.",
+  "context": "/document/normalized_images/*",
+  "defaultLanguageCode": "en",
+  "textExtractionAlgorithm": "printed",
+  "inputs": [
+    {
+      "name": "image",
+      "source": "/document/normalized_images/*"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "text",
+      "targetName": "img2txt"
+    }
+  ]
+}
+```
+
+If the final searchable document should combine OCR text with the regular extracted content, a merge step can build one field for downstream embedding and retrieval:
+
+```json
+{
+  "@odata.type": "#Microsoft.Skills.Text.MergeSkill",
+  "name": "#merge-content-and-ocr",
+  "context": "/document",
+  "insertPreTag": "\n",
+  "insertPostTag": "\n",
+  "inputs": [
+    {
+      "name": "text",
+      "source": "/document/content"
+    },
+    {
+      "name": "itemsToInsert",
+      "source": "/document/normalized_images/*/img2txt"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "mergedText",
+      "targetName": "content_for_embedding"
+    }
+  ]
+}
+```
+
+In that shape, the JSON document written into the search index can keep `img2txt` as a separate field, merge it into `content`, or embed the merged field. The runtime API contract still stays the same: retrieve records, build context, answer, and return citations.
 
 ## Python API with `uv`
 
@@ -1386,6 +1629,27 @@ For the current FastAPI sample, PostgreSQL extends the application model directl
 - one session can have many messages
 - one assistant message can store structured citations and later feedback
 
+The runtime shape now looks like this:
+
+```mermaid
+flowchart LR
+    U["Client"]
+    API["FastAPI application"]
+    KV["Key Vault"]
+    SRCH["Azure AI Search<br/>retrieval corpus"]
+    AOAI["Azure OpenAI<br/>chat + embeddings"]
+    DB["PostgreSQL<br/>chat_sessions + chat_messages"]
+
+    U --> API
+    API --> KV
+    API --> SRCH
+    API --> AOAI
+    API --> DB
+    DB --> API
+    SRCH --> API
+    AOAI --> API
+```
+
 ### PostgreSQL history model
 
 A minimal relational shape can use two core tables:
@@ -1941,6 +2205,30 @@ The operational flow changes slightly when history is persisted:
 6. store the assistant answer and citations
 7. return the answer together with the `session_id`
 
+```mermaid
+flowchart TD
+    U["User sends question + session_id?"]
+    S["Resolve or create chat session"]
+    W1["Write user message to PostgreSQL"]
+    H["Load recent session history"]
+    E["Embed current question"]
+    R1["Run Azure AI Search retrieval"]
+    C["Build prompt<br/>system + history + retrieved context + current question"]
+    M["Call chat deployment"]
+    W2["Write assistant answer + citations to PostgreSQL"]
+    OUT["Return answer + citations + session_id"]
+
+    U --> S
+    S --> W1
+    W1 --> H
+    H --> E
+    E --> R1
+    R1 --> C
+    C --> M
+    M --> W2
+    W2 --> OUT
+```
+
 That means Azure AI Search and PostgreSQL solve different problems in the same request:
 
 - PostgreSQL provides continuity across turns
@@ -2126,7 +2414,7 @@ If the app also authenticates to Azure services that support Microsoft Entra tok
 
 ## App Service deployment outline
 
-This is an alternative to the Container Apps path. It uses the same ACR image, keeps `KEY_VAULT_URI` as the runtime locator, and uses the App Service managed identity for Key Vault access.
+This is the first of two alternative hosting paths shown in the article. Choose either this App Service path or the later Container Apps path. Both reuse the same ACR image, keep `KEY_VAULT_URI` as the runtime locator, and use managed identity for Key Vault access.
 
 ### App Service variables
 
@@ -2425,7 +2713,7 @@ The web app then restarts on the new container image and continues to use the sa
 
 ## Container Apps deployment outline
 
-This step packages the API into a container image, stores it in Azure Container Registry, and runs it in Azure Container Apps. The general deployment boundary matches the separate [Azure Container Apps](<2026-09-21-Azure-Container-Apps.md>) notes, but the app here is only one retrieval service with public HTTP ingress.
+This is the second of two alternative hosting paths shown in the article. Choose either the earlier App Service path or this Container Apps path. The steps below reuse the same container image and run it in Azure Container Apps. The general deployment boundary matches the separate [Azure Container Apps](<2026-09-21-Azure-Container-Apps.md>) notes, but the app here is only one retrieval service with public HTTP ingress.
 
 Container Apps fits this sample because the runtime shape is one small HTTP API with no cluster management in the application setup flow. ACR stores the image, the Container Apps environment hosts the service boundary, and a [managed identity](https://learn.microsoft.com/azure/container-apps/managed-identity) is used for Key Vault access.
 
