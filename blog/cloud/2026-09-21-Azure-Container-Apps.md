@@ -119,7 +119,7 @@ Typical cases:
 - app container plus a local proxy
 - app container plus a log or metrics helper
 
-In practice, one complete Container App YAML definition usually contains:
+In practice, one complete Container App YAML definition usually contains. The official YAML shape is documented in Microsoft Learn for [Container Apps resource definitions](https://learn.microsoft.com/azure/container-apps/azure-resource-manager-api-spec):
 
 - top-level resource metadata such as `type`, `location`, and `identity`
 - `properties.managedEnvironmentId` to place the app in one Container Apps environment
