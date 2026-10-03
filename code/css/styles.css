@@ -494,6 +494,7 @@ button {
 
 .code-block-wrapper {
   position: relative;
+  margin-block-start: 1.6rem;
 }
 
 .mermaid-block {
@@ -545,8 +546,8 @@ button {
 
 .code-block-controls {
   position: absolute;
-  top: 0.45rem;
-  right: 0.45rem;
+  top: -1.95rem;
+  right: 0;
   z-index: 1;
   display: flex;
   gap: 0.3rem;

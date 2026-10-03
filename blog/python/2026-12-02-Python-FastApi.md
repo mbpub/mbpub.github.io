@@ -17,7 +17,11 @@ The focus is on how these pieces fit together, especially how to keep API DTOs a
 
 ## Project setup
 
+This section outlines a minimal local project layout and dependency setup for a small FastAPI service.
+
 ### Minimal `uv` project setup
+
+This example uses `uv` to initialize the project and add the core runtime dependencies.
 
 A small project can start like this:
 
@@ -48,9 +52,13 @@ Run the app locally with:
 uv run uvicorn app.main:app --reload
 ```
 
-## Core structure
+## Main Layers
+
+This section describes the main application layers and how they are separated.
 
 ### Core ideas
+
+The goal is to keep routing, validation, and persistence responsibilities in distinct parts of the codebase.
 
 A clean FastAPI application usually separates:
 
@@ -91,7 +99,11 @@ Then use `settings.database_url` when creating the engine.
 
 ## Data modeling and mapping
 
+This section covers the separation between persistence models and API-facing data models.
+
 ### SQLAlchemy model vs Pydantic DTO
+
+The distinction between ORM entities and DTOs keeps database concerns separate from HTTP contracts.
 
 These are usually kept as separate types.
 
@@ -207,7 +219,11 @@ If mapping becomes more complex, move it into explicit conversion helpers instea
 
 ## Request handling and services
 
+This section shows how request processing, dependencies, and service objects can be organized.
+
 ### Dependency injection in FastAPI
+
+FastAPI dependencies provide a structured way to supply shared runtime objects to route handlers.
 
 FastAPI dependency injection provides shared values such as database sessions, authenticated users, settings, or service objects. It is not a large container framework; it is a lightweight dependency mechanism built into [FastAPI](https://fastapi.tiangolo.com/).
 
@@ -301,7 +317,11 @@ But async is not magic. CPU-heavy work still needs separate handling.
 
 ## End-to-end example
 
+This section combines the earlier pieces into one small runnable example.
+
 ### Minimal complete example
+
+The example below keeps the application in one file to show the full request flow in a compact form.
 
 ```python
 from collections.abc import AsyncIterator
@@ -361,7 +381,11 @@ app.include_router(router)
 
 ## Database workflow
 
+This section covers schema migration and local database startup steps.
+
 ### Alembic migrations
+
+Schema changes are typically managed through versioned migration files rather than manual table edits.
 
 If [SQLAlchemy](https://www.sqlalchemy.org/) is used seriously, add [Alembic](https://alembic.sqlalchemy.org/) early. It provides a controlled way to evolve the database schema instead of changing tables manually.
 
@@ -438,7 +462,11 @@ postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb
 
 ## Practical notes
 
+This section collects short implementation points that affect day-to-day project structure.
+
 ### Implementation notes
+
+These notes summarize the main structural choices shown in the earlier examples.
 
 - keep ORM models and API DTOs separate
 - use `from_attributes=True` for direct ORM-to-response conversion
@@ -449,6 +477,8 @@ postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb
 - keep the first version minimal before adding repositories, unit-of-work patterns, or many abstractions
 
 ## Summary
+
+This section restates the main components of the example stack and their roles.
 
 A common FastAPI setup for a PostgreSQL-backed service is:
 
