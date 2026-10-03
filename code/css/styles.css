@@ -538,7 +538,7 @@ button {
 
 .code-block-wrapper {
   position: relative;
-  margin-block-start: 1.6rem;
+  margin-block-start: 2.1rem;
 }
 
 .mermaid-block {
@@ -564,7 +564,10 @@ button {
 
 .mermaid-block .code-block-controls {
   top: 0.45rem;
+  left: auto;
   right: 0.45rem;
+  width: max-content;
+  justify-content: flex-end;
 }
 
 .mermaid-error-message {
@@ -591,10 +594,30 @@ button {
 .code-block-controls {
   position: absolute;
   top: -1.95rem;
+  left: 0;
   right: 0;
   z-index: 1;
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 0.3rem;
+}
+
+.code-block-language {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  margin-inline-end: auto;
+  padding: 0.12rem 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  backdrop-filter: blur(2px);
 }
 
 .code-wrap-button,
@@ -1228,6 +1251,7 @@ button {
   .post-content iframe,
   .post-content .video-embed,
   .code-block-controls,
+  .code-block-language,
   .code-wrap-button,
   .code-copy-button,
   .heading-copy-button {
@@ -1248,6 +1272,10 @@ button {
     max-width: none;
     margin: 0;
     padding-block: 1rem;
+  }
+
+  .code-block-wrapper {
+    margin-block-start: 1rem;
   }
 
   .post-content table {

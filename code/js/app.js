@@ -481,11 +481,24 @@ function escapeHtml(value) {
 }
 
 const SHELL_LANGUAGES = new Set(["bash", "sh", "shell", "zsh"]);
+const CODE_LANGUAGE_LABELS = new Map([
+  ["csharp", "c#"],
+  ["plaintext", "text"]
+]);
 const SHELL_LITERALS = new Set(["false", "null", "true"]);
 const SHELL_COMMAND_TOKEN = /^(?:[A-Za-z][A-Za-z0-9:_-]*|\.{1,2}\/[A-Za-z0-9._-]+)$/;
 
 function highlightSpan(scope, value) {
   return `<span class="${scope}">${escapeHtml(value)}</span>`;
+}
+
+function formatCodeLanguageLabel(language) {
+  const normalized = typeof language === "string" ? language.trim().toLocaleLowerCase() : "";
+  if (!normalized || normalized === "mermaid" || normalized === "text" || normalized === "plaintext") {
+    return "";
+  }
+
+  return `@ ${CODE_LANGUAGE_LABELS.get(normalized) || normalized}`;
 }
 
 function shellTokenBoundary(value) {
@@ -1215,6 +1228,14 @@ async function appendHighlighting(container) {
 
     const controls = document.createElement("div");
     controls.className = "code-block-controls";
+
+    const languageLabel = formatCodeLanguageLabel(language);
+    if (languageLabel) {
+      const label = document.createElement("span");
+      label.className = "code-block-language";
+      label.textContent = languageLabel;
+      controls.append(label);
+    }
 
     const wrapButton = document.createElement("button");
     wrapButton.type = "button";
