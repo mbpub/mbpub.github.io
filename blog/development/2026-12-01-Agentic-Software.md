@@ -288,6 +288,8 @@ A common pattern is to keep a compact session summary for the agent, move large 
 
 Hidden model reasoning should not be treated as a durable session artifact. Systems can store structured rationales, plan summaries, and decision traces that the runtime explicitly asks for, but those artifacts are not equivalent to the model's internal reasoning process.
 
+Another pattern is to expose session history through tools instead of injecting it directly into every prompt. In that design, the model can query selected history slices on demand, while deterministic runtime code controls read scope, write rules, retention policy, and which records may be updated. History writes should stay constrained to structured artifacts such as summaries, checkpoints, or explicitly approved memory records, not arbitrary model-authored rewrites of prior conversation.
+
 ## Dealing with Agentic Output
 
 Agent output can appear as:
@@ -543,6 +545,8 @@ Validation usually spans several layers:
 * adversarial tests for prompt injection, malformed tool arguments, and policy bypass attempts
 
 LLM interaction testing is largely system-integration testing because model behavior depends on prompt wording, tool descriptions, retrieval quality, model version, and surrounding control logic.
+
+LLMs can also participate in the validation process itself. A model can review agent traces, prompts, tool schemas, and source code to classify failures, detect prompt-tool mismatches, extract repeated error patterns from logs, and grade outputs against a rubric. This does not replace deterministic tests or policy checks. It acts as an additional analysis layer for cases where the validation target is partly linguistic or behavioral, such as instruction coverage, output format drift, missing refusal behavior, or divergence between the implemented control flow and the prompt contract.
 
 Prompt and model behavior are version-dependent. When prompts, tools, retrieval pipelines, or model versions change, validation must be repeated against the cases that define acceptable behavior.
 
