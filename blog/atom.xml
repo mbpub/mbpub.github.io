@@ -7,8 +7,14 @@
   <updated>2026-12-10T00:00:00Z</updated>
   <entry>
     <title>Azure DevOps Pipelines</title>
-    <id>https://mbpub.github.io/#blog/cloud/2026-11-09-Azure-DevOps-Pipelines.md</id>
-    <link href="https://mbpub.github.io/#blog/cloud/2026-11-09-Azure-DevOps-Pipelines.md" />
+    <id>https://mbpub.github.io/#blog/cloud/2026-11-30-Azure-DevOps-Pipelines.md</id>
+    <link href="https://mbpub.github.io/#blog/cloud/2026-11-30-Azure-DevOps-Pipelines.md" />
+    <updated>2026-11-30T00:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>VM creation in Azure and AWS</title>
+    <id>https://mbpub.github.io/#blog/cloud/2026-11-09-VMs-Azure-AWS.md</id>
+    <link href="https://mbpub.github.io/#blog/cloud/2026-11-09-VMs-Azure-AWS.md" />
     <updated>2026-11-09T00:00:00Z</updated>
   </entry>
   <entry>
@@ -28,11 +34,5 @@
     <id>https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md</id>
     <link href="https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md" />
     <updated>2026-10-13T00:00:00Z</updated>
-  </entry>
-  <entry>
-    <title>Azure Entra ID App Registrations</title>
-    <id>https://mbpub.github.io/#blog/cloud/2026-10-12-Azure-Entra-ID-Apps.md</id>
-    <link href="https://mbpub.github.io/#blog/cloud/2026-10-12-Azure-Entra-ID-Apps.md" />
-    <updated>2026-10-12T00:00:00Z</updated>
   </entry>
 </feed>

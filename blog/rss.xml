@@ -7,8 +7,14 @@
   <lastBuildDate>Thu, 10 Dec 2026 00:00:00 UTC</lastBuildDate>
   <item>
     <title>Azure DevOps Pipelines</title>
-    <link>https://mbpub.github.io/#blog/cloud/2026-11-09-Azure-DevOps-Pipelines.md</link>
-    <guid>https://mbpub.github.io/#blog/cloud/2026-11-09-Azure-DevOps-Pipelines.md</guid>
+    <link>https://mbpub.github.io/#blog/cloud/2026-11-30-Azure-DevOps-Pipelines.md</link>
+    <guid>https://mbpub.github.io/#blog/cloud/2026-11-30-Azure-DevOps-Pipelines.md</guid>
+    <pubDate>Mon, 30 Nov 2026 00:00:00 UTC</pubDate>
+  </item>
+  <item>
+    <title>VM creation in Azure and AWS</title>
+    <link>https://mbpub.github.io/#blog/cloud/2026-11-09-VMs-Azure-AWS.md</link>
+    <guid>https://mbpub.github.io/#blog/cloud/2026-11-09-VMs-Azure-AWS.md</guid>
     <pubDate>Mon, 09 Nov 2026 00:00:00 UTC</pubDate>
   </item>
   <item>
@@ -28,12 +34,6 @@
     <link>https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md</link>
     <guid>https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md</guid>
     <pubDate>Tue, 13 Oct 2026 00:00:00 UTC</pubDate>
-  </item>
-  <item>
-    <title>Azure Entra ID App Registrations</title>
-    <link>https://mbpub.github.io/#blog/cloud/2026-10-12-Azure-Entra-ID-Apps.md</link>
-    <guid>https://mbpub.github.io/#blog/cloud/2026-10-12-Azure-Entra-ID-Apps.md</guid>
-    <pubDate>Mon, 12 Oct 2026 00:00:00 UTC</pubDate>
   </item>
 </channel>
 </rss>

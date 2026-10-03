@@ -5,7 +5,8 @@
 
 ### November
 
-- 2026-11-09 - [Azure DevOps Pipelines](<cloud/2026-11-09-Azure-DevOps-Pipelines.md>)
+- 2026-11-30 - [Azure DevOps Pipelines](<cloud/2026-11-30-Azure-DevOps-Pipelines.md>)
+- 2026-11-09 - [VM creation in Azure and AWS](<cloud/2026-11-09-VMs-Azure-AWS.md>)
 - 2026-11-08 - [Azure Bicep](<cloud/2026-11-08-Azure-Bicep.md>)
 - 2026-11-07 - [AWS CloudFormation](<cloud/2026-11-07-AWS-CloudFormation.md>)
 

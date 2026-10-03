@@ -790,6 +790,8 @@ Minimal slot example:
     package: $(Pipeline.Workspace)/webapp/webapp.zip
 ```
 
+If the deployment target is AWS instead of Azure, the AWS-specific pipeline tasks come from the [AWS Toolkit for Azure DevOps](https://marketplace.visualstudio.com/items?itemName=AmazonWebServices.aws-vsts-tools) extension.
+
 ## A common pattern for real projects
 
 A maintainable setup often looks like this:
