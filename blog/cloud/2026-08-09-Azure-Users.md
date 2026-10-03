@@ -20,11 +20,11 @@ az account show --output table
 
 ## 1. Get logged-in user ID
 
-One first step is identifying who is currently authenticated. That is useful when checking permissions, troubleshooting access, or using the current object ID in later commands.
+One first step is identifying who is currently authenticated. That is useful when checking permissions, troubleshooting access, or using the current object ID in later commands through the [Azure CLI account context](https://learn.microsoft.com/cli/azure/account?view=azure-cli-latest).
 
 ### Object ID of signed-in user
 
-This returns the Entra object ID of the currently signed-in user. That ID is needed for role assignments or identity lookups.
+This returns the Entra object ID of the currently signed-in user through [`az ad signed-in-user`](https://learn.microsoft.com/cli/azure/ad/signed-in-user?view=azure-cli-latest). That ID is needed for role assignments or identity lookups.
 
 ```bash
 az ad signed-in-user show --query id -o tsv
@@ -32,7 +32,7 @@ az ad signed-in-user show --query id -o tsv
 
 ### Show full signed-in user
 
-This returns the full user object for the signed-in account. It includes more than just the ID, such as display name, UPN, and other directory properties.
+This returns the full user object for the signed-in account through [`az ad signed-in-user`](https://learn.microsoft.com/cli/azure/ad/signed-in-user?view=azure-cli-latest). It includes more than just the ID, such as display name, UPN, and other directory properties.
 
 ```bash
 az ad signed-in-user show
@@ -40,7 +40,7 @@ az ad signed-in-user show
 
 ### Get signed-in username
 
-This shows the username from the current Azure account context. It confirms which account is active in the CLI session.
+This shows the username from the current [Azure account context](https://learn.microsoft.com/cli/azure/account?view=azure-cli-latest). It confirms which account is active in the CLI session.
 
 ```bash
 az account show --query user.name -o tsv
@@ -52,7 +52,7 @@ User lookups are a [Microsoft Entra ID](https://learn.microsoft.com/entra/fundam
 
 ### By UPN/email
 
-This looks up a user by UPN or email and returns the object ID. The object ID is used in RBAC assignments.
+This looks up a user by UPN or email through [`az ad user`](https://learn.microsoft.com/cli/azure/ad/user?view=azure-cli-latest) and returns the object ID. The object ID is used in RBAC assignments.
 
 ```bash
 az ad user show --id user@contoso.com --query id -o tsv
@@ -60,7 +60,7 @@ az ad user show --id user@contoso.com --query id -o tsv
 
 ### List users
 
-This lists users in the tenant in a table format. In large tenants, more targeted queries may be needed.
+This lists users in the [tenant](https://learn.microsoft.com/entra/fundamentals/whatis) in a table format. In large tenants, more targeted queries may be needed.
 
 ```bash
 az ad user list --output table
@@ -68,7 +68,7 @@ az ad user list --output table
 
 ### Create user
 
-This creates a new Entra user account. In many organizations this is restricted to administrators or delegated identity teams.
+This creates a new [Entra user account](https://learn.microsoft.com/entra/fundamentals/how-to-create-delete-users). In many organizations this is restricted to administrators or delegated identity teams.
 
 ```bash
 az ad user create \
@@ -84,11 +84,11 @@ Notes:
 
 ## 3. Create a group
 
-Groups let you assign permissions once and manage membership separately. This separates membership changes from RBAC assignment changes.
+Groups let you assign permissions once and manage membership separately. This separates membership changes from [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) assignment changes.
 
 ### Create group
 
-This creates a new Entra group with a display name and mail nickname. The group can later be used for membership management and RBAC assignments.
+This creates a new [Entra group](https://learn.microsoft.com/entra/fundamentals/how-to-manage-groups) with a display name and mail nickname. The group can later be used for membership management and RBAC assignments.
 
 ```bash
 az ad group create \
@@ -98,7 +98,7 @@ az ad group create \
 
 ### Get group ID
 
-This returns the object ID of the group. That ID is used when adding members or assigning roles.
+This returns the object ID of the group through [`az ad group`](https://learn.microsoft.com/cli/azure/ad/group?view=azure-cli-latest). That ID is used when adding members or assigning roles.
 
 ```bash
 az ad group show --group "app-readers" --query id -o tsv
@@ -106,7 +106,7 @@ az ad group show --group "app-readers" --query id -o tsv
 
 ### List groups
 
-This lists groups in the tenant. It can be used for inspection or confirming that a group was created successfully.
+This lists groups in the tenant through [`az ad group`](https://learn.microsoft.com/cli/azure/ad/group?view=azure-cli-latest). It can be used for inspection or confirming that a group was created successfully.
 
 ```bash
 az ad group list --output table
@@ -114,7 +114,7 @@ az ad group list --output table
 
 ### Add user to group
 
-This example first resolves the user ID and group ID, then adds the user as a member. This pattern appears in group-based access automation.
+This example first resolves the user ID and group ID, then adds the user as a member through [`az ad group member`](https://learn.microsoft.com/cli/azure/ad/group/member?view=azure-cli-latest). This pattern appears in group-based access automation.
 
 ```bash
 USER_ID=$(az ad user show --id user@contoso.com --query id -o tsv)
@@ -125,7 +125,7 @@ az ad group member add --group "$GROUP_ID" --member-id "$USER_ID"
 
 ### List group members
 
-This lists the members of a group. It is used for validation after adding users or troubleshooting access inherited through group membership.
+This lists the members of a group through [`az ad group member`](https://learn.microsoft.com/cli/azure/ad/group/member?view=azure-cli-latest). It is used for validation after adding users or troubleshooting access inherited through group membership.
 
 ```bash
 az ad group member list --group "$GROUP_ID" --output table
@@ -137,7 +137,7 @@ az ad group member list --group "$GROUP_ID" --output table
 
 ### Azure RBAC built-in roles
 
-This lists built-in role definitions in table format. It gives a broad overview of the roles available in the current environment.
+This lists [built-in Azure RBAC roles](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles) in table format. It gives a broad overview of the roles available in the current environment.
 
 ```bash
 az role definition list --output table
@@ -145,7 +145,7 @@ az role definition list --output table
 
 ### Filter one role
 
-This returns the full JSON definition for a specific role. It can be used to inspect allowed actions or compare roles in detail.
+This returns the full JSON definition for a specific role through [`az role definition`](https://learn.microsoft.com/cli/azure/role/definition?view=azure-cli-latest). It can be used to inspect allowed actions or compare roles in detail.
 
 ```bash
 az role definition list --name "Reader" --output json
@@ -167,7 +167,7 @@ Role assignment is where Entra identities and Azure RBAC come together. You firs
 
 ### First get subscription ID
 
-This stores the current subscription ID in a variable. It is reused in later scope definitions.
+This stores the current subscription ID in a variable from the [Azure account context](https://learn.microsoft.com/cli/azure/account?view=azure-cli-latest). It is reused in later scope definitions.
 
 ```bash
 SUB_ID=$(az account show --query id -o tsv)
@@ -175,7 +175,7 @@ SUB_ID=$(az account show --query id -o tsv)
 
 ### Assign Reader role to a user at subscription scope
 
-This grants the Reader role to a user across the whole subscription. This is a broad scope.
+This grants the [Reader role](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/general#reader) to a user across the whole subscription through [`az role assignment create`](https://learn.microsoft.com/cli/azure/role/assignment?view=azure-cli-latest#az-role-assignment-create). This is a broad scope.
 
 ```bash
 USER_ID=$(az ad user show --id user@contoso.com --query id -o tsv)
@@ -189,7 +189,7 @@ az role assignment create \
 
 ### Assign role to a group
 
-Assigning a role to a group separates membership changes from RBAC assignment changes. Membership can change over time without changing the RBAC assignment itself.
+Assigning a role to a group through [`az role assignment create`](https://learn.microsoft.com/cli/azure/role/assignment?view=azure-cli-latest#az-role-assignment-create) separates membership changes from RBAC assignment changes. Membership can change over time without changing the RBAC assignment itself.
 
 ```bash
 GROUP_ID=$(az ad group show --group "app-readers" --query id -o tsv)
@@ -203,7 +203,7 @@ az role assignment create \
 
 ### Assign role at resource group scope
 
-This grants Contributor at the resource group level instead of the whole subscription. Resource group scope is narrower than subscription scope.
+This grants [Contributor](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/privileged#contributor) at the resource group level instead of the whole subscription. Resource group scope is narrower than subscription scope.
 
 ```bash
 RG="my-rg"
@@ -217,7 +217,7 @@ az role assignment create \
 
 ### List role assignments for a principal
 
-This lists the RBAC assignments for a given principal. It can be used for auditing or checking whether a role assignment already exists.
+This lists the [RBAC assignments](https://learn.microsoft.com/cli/azure/role/assignment?view=azure-cli-latest) for a given principal. It can be used for auditing or checking whether a role assignment already exists.
 
 ```bash
 az role assignment list --assignee "$USER_ID" --output table
@@ -244,7 +244,7 @@ az identity create \
 
 ### Get UAMI details
 
-This returns the full managed identity resource. It can be used to inspect all properties after creation.
+This returns the full managed identity resource through [`az identity show`](https://learn.microsoft.com/cli/azure/identity?view=azure-cli-latest). It can be used to inspect all properties after creation.
 
 ```bash
 az identity show \
@@ -254,7 +254,7 @@ az identity show \
 
 ### Get UAMI principal ID
 
-The principal ID is the identity object used in RBAC assignments. This is the value used when granting permissions.
+The principal ID is the identity object used in [RBAC assignments](https://learn.microsoft.com/azure/role-based-access-control/overview). This is the value used when granting permissions.
 
 ```bash
 az identity show \
@@ -265,7 +265,7 @@ az identity show \
 
 ### Get UAMI resource ID
 
-The resource ID identifies the managed identity resource itself. This is needed when attaching the identity to Azure services.
+The resource ID identifies the managed identity resource itself. This is needed when attaching the identity to [Azure services that support managed identities](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview).
 
 ```bash
 az identity show \
@@ -276,7 +276,7 @@ az identity show \
 
 ### Assign a role to UAMI
 
-This grants a data-plane role to the managed identity at resource group scope. This pattern appears in storage, Key Vault, and other service access.
+This grants a data-plane role to the managed identity at resource group scope through [`az role assignment create`](https://learn.microsoft.com/cli/azure/role/assignment?view=azure-cli-latest#az-role-assignment-create). This pattern appears in storage, [Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), and other service access.
 
 ```bash
 UAMI_PRINCIPAL_ID=$(az identity show \
@@ -293,11 +293,11 @@ az role assignment create \
 
 ## 7. Create a service principal (SP)
 
-A service principal is an identity used by applications, scripts, or automation. Service principals are used in many environments.
+A [service principal](https://learn.microsoft.com/entra/identity-platform/app-objects-and-service-principals) is an identity used by applications, scripts, or automation. Service principals are used in many environments.
 
 ### Create SP with Contributor at subscription scope
 
-This creates a service principal and immediately assigns a role. This can grant broad permissions.
+This creates a service principal and immediately assigns a role through [`az ad sp create-for-rbac`](https://learn.microsoft.com/cli/azure/ad/sp?view=azure-cli-latest#az-ad-sp-create-for-rbac). This can grant broad permissions.
 
 ```bash
 az ad sp create-for-rbac \
@@ -313,7 +313,7 @@ This returns:
 
 ### Create SP without role assignment
 
-This creates the service principal without assigning RBAC permissions yet. This separates identity creation from authorization.
+This creates the service principal without assigning RBAC permissions yet through [`az ad sp create-for-rbac`](https://learn.microsoft.com/cli/azure/ad/sp?view=azure-cli-latest#az-ad-sp-create-for-rbac). This separates identity creation from authorization.
 
 ```bash
 az ad sp create-for-rbac --name "my-app-sp2" --skip-assignment
@@ -321,7 +321,7 @@ az ad sp create-for-rbac --name "my-app-sp2" --skip-assignment
 
 ### Get SP by appId
 
-This looks up a service principal by application ID. It can be used when the app registration identifier is already known and the corresponding service principal object is needed.
+This looks up a service principal by application ID through [`az ad sp`](https://learn.microsoft.com/cli/azure/ad/sp?view=azure-cli-latest). It can be used when the app registration identifier is already known and the corresponding service principal object is needed.
 
 ```bash
 az ad sp show --id "<appId>"
@@ -329,7 +329,7 @@ az ad sp show --id "<appId>"
 
 ### List service principals
 
-This lists service principals in the tenant. In larger environments, the result set can be large and additional filtering may be needed.
+This lists service principals in the tenant through [`az ad sp`](https://learn.microsoft.com/cli/azure/ad/sp?view=azure-cli-latest). In larger environments, the result set can be large and additional filtering may be needed.
 
 ```bash
 az ad sp list --output table
@@ -337,7 +337,7 @@ az ad sp list --output table
 
 ### Assign a role to SP later
 
-This resolves the service principal object ID and then assigns a Reader role. This pattern is used when the service principal was created earlier without permissions.
+This resolves the service principal object ID and then assigns a [Reader role](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles/general#reader). This pattern is used when the service principal was created earlier without permissions.
 
 ```bash
 SP_OBJECT_ID=$(az ad sp show --id "<appId>" --query id -o tsv)
@@ -351,11 +351,11 @@ az role assignment create \
 
 ## 8. Create an app registration
 
-The app registration can be created first and the service principal can be created separately. Separate control over the application object lifecycle is therefore possible.
+The [app registration](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app) can be created first and the service principal can be created separately. Separate control over the application object lifecycle is therefore possible.
 
 ### Create app
 
-This creates an Entra app registration. The app object represents the application definition, while the service principal represents its identity in the tenant.
+This creates an [Entra app registration](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app). The app object represents the application definition, while the service principal represents its identity in the tenant.
 
 ```bash
 az ad app create --display-name "my-app"
@@ -363,7 +363,7 @@ az ad app create --display-name "my-app"
 
 ### Get app ID
 
-This retrieves the application ID for the app registration. That value is used when creating or looking up the related service principal.
+This retrieves the application ID for the app registration through [`az ad app`](https://learn.microsoft.com/cli/azure/ad/app?view=azure-cli-latest). That value is used when creating or looking up the related service principal.
 
 ```bash
 az ad app list --display-name "my-app" --query "[0].appId" -o tsv
@@ -371,7 +371,7 @@ az ad app list --display-name "my-app" --query "[0].appId" -o tsv
 
 ### Create SP for that app
 
-This creates a service principal for the existing app registration. This is the next step when the application needs an identity in the tenant.
+This creates a [service principal](https://learn.microsoft.com/entra/identity-platform/app-objects-and-service-principals) for the existing app registration. This is the next step when the application needs an identity in the tenant.
 
 ```bash
 APP_ID=$(az ad app list --display-name "my-app" --query "[0].appId" -o tsv)
@@ -381,11 +381,11 @@ az ad sp create --id "$APP_ID"
 
 ## 9. ID lookups
 
-These lookups retrieve IDs used in scripts and identity or RBAC troubleshooting.
+These lookups retrieve IDs used in scripts and identity or [RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) troubleshooting.
 
 ### Get tenant ID
 
-This returns the current tenant ID. It is used when configuring authentication or cross-checking the active directory context.
+This returns the current [tenant ID](https://learn.microsoft.com/entra/fundamentals/whatis). It is used when configuring authentication or cross-checking the active directory context.
 
 ```bash
 az account show --query tenantId -o tsv
@@ -393,7 +393,7 @@ az account show --query tenantId -o tsv
 
 ### Get resource group ID
 
-This returns the full resource ID of a resource group. It is used when building scope strings or automation scripts.
+This returns the full resource ID of a [resource group](https://learn.microsoft.com/azure/azure-resource-manager/management/manage-resource-groups-cli). It is used when building scope strings or automation scripts.
 
 ```bash
 az group show --name my-rg --query id -o tsv
@@ -401,7 +401,7 @@ az group show --name my-rg --query id -o tsv
 
 ### Get current account object details
 
-These commands show the current Azure account context and the signed-in Entra user object. Together they confirm both subscription and identity context.
+These commands show the current [Azure account context](https://learn.microsoft.com/cli/azure/account?view=azure-cli-latest) and the signed-in Entra user object. Together they confirm both subscription and identity context.
 
 ```bash
 az account show
@@ -410,7 +410,7 @@ az ad signed-in-user show
 
 ## 10. Clean up examples
 
-Cleanup commands remove identities and objects that were created for testing or validation.
+Cleanup commands remove identities and objects that were created for testing or validation through the same [Azure CLI](https://learn.microsoft.com/cli/azure/) command surface.
 
 ### Delete group
 
@@ -444,7 +444,7 @@ az ad app delete --id "<appId>"
 
 ## Common gotchas
 
-Azure identity work mixes Entra concepts with Azure RBAC concepts. Keeping the distinction clear simplifies CLI usage.
+Azure identity work mixes [Entra](https://learn.microsoft.com/entra/fundamentals/whatis) concepts with [Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) concepts. Keeping the distinction clear simplifies CLI usage.
 
 - **Entra ID permissions** are separate from Azure subscription RBAC.
 - `az role assignment create` is for **Azure RBAC**.
@@ -454,7 +454,7 @@ Azure identity work mixes Entra concepts with Azure RBAC concepts. Keeping the d
 
 ## Appendix: Minimal cheat sheet
 
-This appendix keeps commands in a compact form for quick reuse.
+This appendix keeps [Azure CLI](https://learn.microsoft.com/cli/azure/) commands in a compact form for quick reuse.
 
 ```bash
 # logged-in user object id
@@ -488,7 +488,7 @@ az ad sp create-for-rbac --name my-sp --role Reader --scopes /subscriptions/<sub
 
 ## Appendix: Can `az ad sp create-for-rbac` create a role?
 
-A follow-up question is whether a custom role can be created inline while creating a service principal. The answer is no, but the command can assign an existing role.
+A follow-up question is whether a [custom Azure RBAC role](https://learn.microsoft.com/azure/role-based-access-control/custom-roles) can be created inline while creating a service principal. The answer is no, but [`az ad sp create-for-rbac`](https://learn.microsoft.com/cli/azure/ad/sp?view=azure-cli-latest#az-ad-sp-create-for-rbac) can assign an existing role.
 
 ### Capabilities of `create-for-rbac`
 

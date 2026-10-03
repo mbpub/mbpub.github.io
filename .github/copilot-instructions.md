@@ -45,3 +45,7 @@ When changing blog application code or behavior in `code/js/`, `code/css/`, `ind
 When changing `code/css/styles.css`, `code/css/math.css`, `code/js/app.js`, or other user-loaded local CSS or JS files referenced by `index.html`, update the related cache-busting `?v=...` query strings in `index.html` in the same change. Leave vendored library file references unchanged unless the library file itself changed.
 
 The configured blog name is `blogName` in the root `config.json`; optional `blogUrl` links the header and footer blog name to an HTTP(S) URL. Theme preference is stored in local storage.
+
+## Git Bash
+
+Copilot runs using a Git Bash shell on Windows.
