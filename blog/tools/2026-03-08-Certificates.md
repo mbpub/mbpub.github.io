@@ -1248,9 +1248,15 @@ If DNS delegation is used, the effective TXT record may live under the CNAME tar
 
 ## Nginx HTTPS configuration
 
-[Nginx](https://nginx.org/) commonly uses one certificate file and one private key file for a normal server-side TLS setup:
+[Nginx](https://nginx.org/) commonly uses one certificate file and one private key file for a normal server-side TLS setup. A separate port 80 server block can redirect plain HTTP requests to HTTPS:
 
 ```nginx
+server {
+    listen 80;
+    server_name example.com;
+    return 301 https://$host$request_uri;
+}
+
 server {
     listen 443 ssl;
     server_name example.com;
@@ -1264,6 +1270,8 @@ server {
     }
 }
 ```
+
+In that pattern, port 80 accepts the initial HTTP request and immediately redirects it to the same host and request URI on HTTPS.
 
 For a local CA-signed certificate created earlier, `ssl_certificate` can point to `server.crt` if the server does not need to send intermediates, or to a concatenated chain file when intermediates exist:
 
