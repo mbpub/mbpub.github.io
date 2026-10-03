@@ -69,14 +69,14 @@ The site uses bundled local webfonts from `code/css/inter/` and `code/css/source
 - The generator can emit `blog/rss.xml` and `blog/atom.xml` for the latest five public posts when `config.json` defines `blogUrl`; `index.html` advertises them with `<link rel="alternate">` tags and the footer shows icon-only links to both feeds.
 - Archive shows up to 10 posts per page. The current page is bookmarkable and the archive keeps its selected year, query, and tag in the URL; changing the year, query, or tag resets to page 1.
 - The Blog archive shows each year's post count, includes title/tag filtering, and can be filtered by available post years and tags.
-- Archive tag filters use compact buttons in a scrollable list, and archive listings show tags under each post title.
+- Archive tag filters use compact buttons in a scrollable list, and on narrower tablet-sized widths they move below the archive controls and pagination instead of staying in a side column. Archive listings show tags under each post title.
 - Automatically generated table of contents for post section headings; it moves beside the article on wide screens and stays above it on smaller screens.
 - Title/tag filtering and tag counts directly within the Archive page.
 - Light and dark themes, with the selected theme saved in local storage.
 - A footer button to return to the top of the current page.
 - Responsive layouts for phone and desktop widths; mobile navigation shows icons only while retaining accessible labels.
 - Print styles that omit interactive controls, hide embedded YouTube iframes, and keep post content legible on paper.
-- Markdown tables with top-aligned cell content, and syntax highlighting for Bash, Dockerfile, Python, JavaScript, C#, R, PowerShell, YAML, JSON, XML, and additional common languages.
+- Markdown tables keep top-aligned cell content, preserve readable minimum column widths, and scroll horizontally when the available width is too narrow. Syntax highlighting is available for Bash, Dockerfile, Python, JavaScript, C#, R, PowerShell, YAML, JSON, XML, and additional common languages.
 - Mermaid diagrams in fenced `mermaid` code blocks, rendered client-side from the local `code/libs/mermaid.min.js` library without npm or a build step.
 - Minimal built-in math rendering for `$...$` and `$$...$$`, with support for superscripts, subscripts, `\frac{...}{...}`, `\sqrt{...}`, selected Greek letters, and a few common operators.
 - Copy button on fenced code blocks for copying raw code, plus a small wrap toggle for long lines. Code blocks use a very tight line height on the `<pre>` and code content so blank lines do not appear oversized, and the code text is slightly smaller than the main body text.
