@@ -2,6 +2,10 @@
 
 # Using GitHub Copilot CLI with Azure Foundry Models
 
+We will use [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) locally in offline mode `COPILOT_OFFLINE=true` with external Azure Foundry models. In [offline mode](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli#offline-mode), no login to GutHub is needed.
+
+## Understanding Azure Foundry Model URLs
+
 [Azure Foundry](https://learn.microsoft.com/azure/ai-foundry/) can expose several related endpoint families. The main differences are host family, REST surface, and where the selected deployment or model is carried for each request.
 
 In the table below, `<deployment-id>` means the deployment alias used in requests. In Azure Foundry, a `<deployment-id>` such as `gpt-5.4-deployment` refers to a deployment backed by an underlying `<model-id>` such as `gpt-5.4`. `<model-id>` means that underlying model identifier behind the deployment.
@@ -192,27 +196,23 @@ On Windows, the setup starts by enabling the Hypervisor Platform feature in Powe
 Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All
 ```
 
-The remaining setup is done from Bash. This installs the GitHub CLI and Docker Sandboxes CLI, authenticates GitHub, stores a `github` secret for the sandbox from `gh auth token`, creates or signs in to the Docker sandbox environment, and runs Copilot inside the sandbox:
+Given we are using GitHub Copilot CLI with `COPILOT_OFFLINE=true`, we do **not** need to login to GitHub and copy `gt auth token`  as `sbx secret`. The remaining setup is done from Git Bash:
 
 ```bash
 export DO_NOT_TRACK=true
-export GH_TELEMETRY=false
-
-winget install GitHub.cli
-gh auth login
 
 winget install -h Docker.sbx
 sbx settings set telemetry.disabled true
 sbx daemon restart
 
-sbx secret set github --command 'gh auth token'
 sbx
 
 cd /path/to/project
-sbx run copilot
+# we need to set env variables before we run this
+# sbx run copilot
 ```
 
-Docker documents `telemetry.disabled` as the setting that disables usage analytics for the local `sbx` CLI and daemon, including the MCP gateway. The CLI uses the setting on the next invocation, and the daemon applies it after restart.
+> Docker documents `telemetry.disabled` as the setting that disables usage analytics for the local `sbx` CLI and daemon, including the MCP gateway. The CLI uses the setting on the next invocation, and the daemon applies it after restart.
 
 Sandboxed Copilot can receive configuration through secrets, direct environment variables, or a shell env file passed to `sbx run`. Docker also documents [`sbxenv.yaml` environment files](https://docs.docker.com/ai/sandboxes/configuration/environment-files/) for declaring workspace mounts and sandbox settings. Together, these make it possible to keep the Copilot process isolated while still passing provider configuration such as Azure Foundry endpoint and model settings into the container.
 
@@ -233,6 +233,7 @@ COPILOT_PROVIDER_TYPE=azure
 COPILOT_PROVIDER_API_KEY=...
 COPILOT_PROVIDER_WIRE_API=responses
 COPILOT_MODEL=<deployment-id>
+COPILOT_OFFLINE=true
 ```
 
 The sandbox can then run Copilot with that configuration:
@@ -241,9 +242,23 @@ The sandbox can then run Copilot with that configuration:
 sbx run --env-file /path/to/copilot.env copilot
 ```
 
-For one-off values, `sbx run --env ... copilot` can be used instead of `--env-file`. Persistent secret values can be stored with `sbx secret set ...` as documented in the Docker Sandboxes credentials documentation.
+For one-off values, `sbx run --env ... copilot` can be used instead of `--env-file`. Persistent secret values can be stored with `sbx secret set ...` as documented in the Docker Sandboxes credentials documentation. Te following can be added to `~/.bashrc`:
 
-`providers.json` also works in a sandbox, but sandboxes do not automatically use user-level host configuration. A host file such as `~/.copilot/providers.json` is therefore not picked up unless that file is made available inside the sandbox and `COPILOT_PROVIDERS_CONFIG` points to its in-sandbox path. When `providers.json` uses `apiKeyCommand`, that command runs inside the sandbox, so any referenced environment variables or helper commands must also exist inside the sandbox.
+```bash
+cop3() {
+
+  sbx run \
+    --env COPILOT_PROVIDER_BASE_URL=https://<your-resource>.services.ai.azure.com/ \
+    --env COPILOT_PROVIDER_TYPE=azure \
+    --env COPILOT_PROVIDER_API_KEY="${AZURE_OPENAI_API_KEY}" \
+    --env COPILOT_PROVIDER_WIRE_API=responses \
+    --env COPILOT_MODEL=<deployment-id> \
+    --env COPILOT_OFFLINE=true \
+    copilot . -- --disable-client-telemetry
+}
+```
+
+The `providers.json` also works in a sandbox, but sandboxes do not automatically use user-level host configuration. A host file such as `~/.copilot/providers.json` is therefore not picked up unless that file is made available inside the sandbox and `COPILOT_PROVIDERS_CONFIG` points to its in-sandbox path. When `providers.json` uses `apiKeyCommand`, that command runs inside the sandbox, so any referenced environment variables or helper commands must also exist inside the sandbox.
 
 Docker documents that `sbx run` mounts the current directory when no workspace path is passed, and that additional directories can be mounted as extra workspaces. That makes two straightforward layouts possible:
 
