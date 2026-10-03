@@ -10,8 +10,8 @@ This page shows a `uv` setup for a small Python web project, including:
 - installing and selecting Python versions with `uv`
 - creating a project with a virtual environment
 - understanding the project `pyproject.toml`
-- running the app with Uvicorn and Gunicorn
-- a minimal Dockerfile
+- running the app with [Uvicorn](https://www.uvicorn.org/) and [Gunicorn](https://gunicorn.org/)
+- a minimal [Docker](https://www.docker.com/) file
 - a small but complete project structure
 - linting, formatting, typing, and VS Code setup
 
@@ -244,11 +244,13 @@ This is small, but already enough for a real service skeleton.
 
 ## Running with Uvicorn
 
-For local development, Uvicorn is the usual choice.
+For local development, [Uvicorn](https://www.uvicorn.org/) is the usual choice.
 
 ```bash
 uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
+
+In `app.main:app`, `app.main` is the Python module path and `app` after the colon is the ASGI application object inside that module. With the earlier example layout, this means the `app` variable defined in `app/main.py`.
 
 That is usually enough for:
 
@@ -259,11 +261,13 @@ That is usually enough for:
 
 ## Running with Gunicorn
 
-For Linux server deployments, Gunicorn is often used as the process manager, with Uvicorn workers serving the ASGI app.
+For Linux server deployments, [Gunicorn](https://gunicorn.org/) is often used as the process manager, with [Uvicorn](https://www.uvicorn.org/) workers serving the ASGI app.
 
 ```bash
 uv run gunicorn app.main:app -k uvicorn.workers.UvicornWorker -w 2 -b 0.0.0.0:8000
 ```
+
+Here, `app.main:app` has the same meaning: load the `app.main` module and use the `app` object exported from it as the application entry point.
 
 Typical roles:
 
@@ -274,7 +278,7 @@ For many containerized deployments, running plain Uvicorn is also acceptable if 
 
 ## Minimal Dockerfile
 
-A small Dockerfile for a Python project managed with `uv` can stay minimal.
+A small [Docker](https://www.docker.com/) file for a Python project managed with `uv` can stay minimal.
 
 ```dockerfile
 FROM python:3.12-slim
@@ -285,7 +289,17 @@ COPY app ./app
 CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-This is intentionally minimal. For larger projects, common additions are:
+This is intentionally minimal.
+
+If the container should run [Gunicorn](https://gunicorn.org/) with Uvicorn workers instead, the command can look like this:
+
+```dockerfile
+CMD ["uv", "run", "gunicorn", "app.main:app", "-k", "uvicorn.workers.UvicornWorker", "-w", "2", "-b", "0.0.0.0:8000"]
+```
+
+That pattern is common when the container itself is responsible for running multiple worker processes.
+
+For larger projects, common additions are:
 
 - copy a lock file too
 - use Docker layer caching more carefully
@@ -296,8 +310,8 @@ This is intentionally minimal. For larger projects, common additions are:
 
 A common small-tool setup is:
 
-- **Ruff** for linting and formatting support
-- **mypy** or **[ty](https://docs.astral.sh/ty/)** for type checking
+- **[Ruff](https://docs.astral.sh/ruff/)** for linting and formatting support
+- **[mypy](https://mypy.readthedocs.io/)** or **[ty](https://docs.astral.sh/ty/)** for type checking
 
 `uv` is not an alternative linter or formatter like Ruff. It is the tool that installs, manages, and runs project tools. In that role, `uv` can install and execute tools such as Ruff, mypy, ty, pytest, Black, or other command-line utilities inside the project environment.
 
@@ -323,7 +337,7 @@ This provides a baseline for:
 
 ## PEP 8 and style
 
-PEP 8 is still the basic style reference, but in practice it is easier to let tools enforce the parts that matter.
+[PEP 8](https://peps.python.org/pep-0008/) is still the basic style reference, but in practice it is easier to let tools enforce the parts that matter.
 
 A reasonable approach is:
 
@@ -357,7 +371,7 @@ For a compact but complete Python developer experience, the usual baseline is Py
 
 When a project uses a local `.venv` created by `uv venv`, Visual Studio Code commonly detects that environment automatically through the Python extension. After the workspace is opened, the interpreter is often selected from `.venv` without manual activation, and new integrated terminals can activate that environment automatically when `python.terminal.activateEnvironment` is enabled. If automatic detection does not happen, selecting the interpreter once from the command palette or setting `python.defaultInterpreterPath` to the `.venv` Python path is usually enough.
 
-With the matching extensions installed, Visual Studio Code can also run several checks automatically while editing or saving files. Ruff can format on save when it is set as the Python formatter, and save actions can trigger fix-all and import organization. Pylance runs type analysis continuously in the editor, and the Mypy Type Checker extension can surface mypy diagnostics in the Problems view when that extension is enabled for the workspace.
+* With the matching extensions installed, Visual Studio Code can also run several checks automatically while editing or saving files. Ruff can format on save when it is set as the Python formatter, and save actions can trigger fix-all and import organization. Pylance runs type analysis continuously in the editor, and the Mypy Type Checker extension can surface mypy diagnostics in the Problems view when that extension is enabled for the workspace.
 
 A minimal `.vscode/settings.json` can look like this:
 
