@@ -1,6 +1,6 @@
 # Third-Party Libraries
 
-A small collection of links for the JavaScript libraries and fonts used by this site.
+Collection of links for the JavaScript libraries and fonts used by this site.
 
 ## libraries
 
