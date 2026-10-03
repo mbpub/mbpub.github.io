@@ -511,6 +511,8 @@ The two approaches can be mixed in one application, but the concepts stay separa
 
 This example uses `PublicClientApplication` with [device code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code) for a terminal application. The user signs in through the browser, Entra ID returns a delegated access token, and the Python script uses that token to call Graph as the signed-in user through direct REST requests.
 
+In the device-flow response, `flow["verification_uri"]` is the browser URL the user opens to complete sign-in. The same response also includes the short code the user enters there, usually in `flow["user_code"]`. MSAL also prepares `flow["message"]`, which combines those values into a ready-to-print instruction string.
+
 ```bash
 uv add msal requests
 ```
@@ -536,7 +538,9 @@ def main() -> None:
         authority=AUTHORITY,
     )
 
-    # The returned message contains the verification URL and user code.
+    # The flow dictionary contains the verification URL in flow["verification_uri"],
+    # the short user-entered code in flow["user_code"], and a ready-to-print
+    # combined instruction string in flow["message"].
     flow = app.initiate_device_flow(scopes=SCOPES)
     if "user_code" not in flow:
         raise RuntimeError(f"Device flow initialization failed: {flow}")
@@ -607,7 +611,7 @@ The same delegated rules still apply:
 
 `ConfidentialClientApplication` is commonly used by backend web applications that receive an authorization code on a callback endpoint and exchange it for a delegated token.
 
-In this flow, the callback is the web application's redirect URI endpoint such as `/callback`. After the user signs in at Entra ID, the browser is redirected back to that application endpoint with an authorization code. The backend code on that callback route then exchanges the code for tokens.
+In this flow, the callback is the web application's redirect URI endpoint such as `/callback`. After the user signs in at Entra ID, the browser is redirected back to that application endpoint with an authorization code. The backend code on that callback route then exchanges the code for tokens. MSAL returns that token response as a Python dictionary, and the delegated Graph access token is read from `result["access_token"]`.
 
 The method flow in the example is:
 
@@ -624,13 +628,14 @@ flowchart TD
 ```
 
 ```bash
-uv add msal
+uv add msal requests
 ```
 
 ```python
 import os
 
 import msal
+import requests
 
 TENANT_ID = os.environ["TENANT_ID"]
 CLIENT_ID = os.environ["CLIENT_ID"]
@@ -681,11 +686,15 @@ def callback_route(query_params: dict[str, str]) -> str:
 #    and get the delegated token.
 def callback_example(auth_code: str) -> str:
     token_result = exchange_code_for_token(auth_code)
-    return token_result["access_token"]
+    # MSAL returns the delegated Graph token in token_result["access_token"].
+    access_token = token_result["access_token"]
+    me = call_graph_me(access_token)
+    return f"Signed in as: {me['displayName']} <{me.get('userPrincipalName', '')}>"
 
 
 # 6. After Entra ID redirects the browser to the REDIRECT_URI callback with `code`,
-#    the backend callback handler exchanges that code for tokens.
+#    the backend callback handler exchanges that code for tokens and receives
+#    a result dictionary containing token_result["access_token"].
 def exchange_code_for_token(auth_code: str) -> dict:
     app = build_msal_app()
     result = app.acquire_token_by_authorization_code(
@@ -696,6 +705,17 @@ def exchange_code_for_token(auth_code: str) -> dict:
     if "access_token" not in result:
         raise RuntimeError(f"Token acquisition failed: {result}")
     return result
+
+
+# 7. Use the delegated access token returned by MSAL to call Microsoft Graph.
+def call_graph_me(access_token: str) -> dict:
+    response = requests.get(
+        "https://graph.microsoft.com/v1.0/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()
 ```
 
 In a web framework, the entry points are the route handlers:
@@ -706,7 +726,7 @@ In a web framework, the entry points are the route handlers:
 Those route handlers call the helper methods in sequence:
 
 - `login_route()` -> `login_redirect_example()` -> `build_sign_in_url()`
-- `callback_route()` -> `callback_example()` -> `exchange_code_for_token()`
+- `callback_route()` -> `callback_example()` -> `exchange_code_for_token()` -> `call_graph_me()`
 
 The browser is redirected to Entra ID from the login route. After sign-in, Entra ID redirects the browser back to the redirect URI route with the authorization code in the query string. The callback route then exchanges that code for the delegated token.
 
@@ -764,7 +784,14 @@ This client-credentials pattern is app-only. It does not produce a delegated use
 
 ### Recommended SDK equivalent of the same delegated flow
 
-The equivalent fully SDK-based pattern in Python uses `DeviceCodeCredential` from `azure-identity` together with `GraphServiceClient`. This is the usual choice when the goal is to stay on the recommended Graph SDK path instead of making raw HTTP calls after token acquisition.
+The equivalent fully SDK-based pattern in Python uses `azure-identity` together with `GraphServiceClient`. The recommended delegated SDK path differs slightly between public-client and confidential-client applications.
+
+| Client type | Typical delegated SDK path |
+|---|---|
+| public client | `DeviceCodeCredential` or another public-client credential from `azure-identity` |
+| confidential client | `AuthorizationCodeCredential` with a client secret or certificate-backed confidential setup |
+
+#### Recommended SDK public-client equivalent
 
 ```bash
 uv add msgraph-sdk azure-identity
@@ -809,7 +836,51 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-The delegated authorization model is identical in both variants:
+#### Recommended SDK confidential-client equivalent
+
+For a backend web application, the delegated SDK equivalent uses the authorization code received on the redirect URI callback together with `AuthorizationCodeCredential`.
+
+```bash
+uv add msgraph-sdk azure-identity
+```
+
+```python
+import asyncio
+import os
+
+from azure.identity.aio import AuthorizationCodeCredential
+from msgraph import GraphServiceClient
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+CLIENT_SECRET = os.environ["CLIENT_SECRET"]
+REDIRECT_URI = os.environ["REDIRECT_URI"]                   # http://localhost:8000/callback
+
+SCOPES = ["User.Read", "Files.Read", "Sites.Read.All"]
+
+
+async def callback_route(query_params: dict[str, str]) -> str:
+    auth_code = query_params["code"]
+
+    credential = AuthorizationCodeCredential(
+        tenant_id=TENANT_ID,
+        client_id=CLIENT_ID,
+        authorization_code=auth_code,
+        redirect_uri=REDIRECT_URI,
+        client_secret=CLIENT_SECRET,
+    )
+    client = GraphServiceClient(credentials=credential, scopes=SCOPES)
+
+    me = await client.me.get()
+    await credential.close()
+    return f"Signed in as: {me.display_name} <{me.user_principal_name}>"
+
+
+if __name__ == "__main__":
+    raise RuntimeError("This example is intended to run inside a web callback route.")
+```
+
+The delegated authorization model is identical in the MSAL and SDK variants:
 
 - the token still represents the app and the signed-in user
 - Graph still evaluates delegated scopes and the user's rights
@@ -820,7 +891,8 @@ The practical choice is:
 | Goal | Typical Python choice |
 |---|---|
 | direct control over token acquisition and raw REST calls | `msal` + `requests` |
-| recommended Graph SDK client path | `azure-identity` + `msgraph-sdk` |
+| recommended Graph SDK public-client path | `azure-identity` + `msgraph-sdk` with `DeviceCodeCredential` |
+| recommended Graph SDK confidential-client path | `azure-identity` + `msgraph-sdk` with `AuthorizationCodeCredential` |
 
 ## App-only access with client credentials
 
