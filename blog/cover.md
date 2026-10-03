@@ -7,3 +7,8 @@ A collection of software and cloud notes, kept primarily as a personal technical
 ![mbpub](./images/cover.jpg =640x)
 
 <!-- last -->
+
+## Projects
+
+- [Representative Project Work](./projects/projects.md)
+- [JS Book](https://github.com/mbpub/jsbook)
