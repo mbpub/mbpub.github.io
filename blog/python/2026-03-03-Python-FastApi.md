@@ -2701,6 +2701,150 @@ These notes summarize the main structural choices shown in the earlier examples.
 - move business logic out of route functions once routes start growing
 - keep the first version minimal before adding repositories, unit-of-work patterns, or many abstractions
 
+### Testing
+
+The main test layers in a FastAPI service are service-level unit tests and HTTP-level integration tests. Database code usually sits between them: pure business rules can be tested without a real database, while route and ORM behavior usually needs one.
+
+Add common test dependencies:
+
+```bash
+uv add --dev pytest pytest-asyncio httpx
+```
+
+For synchronous tests only, `pytest-asyncio` is not needed. For async routes, async services, and async database code, an async test runner keeps the test shape aligned with the application code.
+
+#### Service-level unit tests
+
+Unit tests are usually the smallest tests in the stack. They call service methods directly and replace the database-facing dependency with a fake object or stub so the test stays focused on validation rules, branching, and payload mapping.
+
+Example service:
+
+```python
+class UserGateway:
+    async def get_by_email(self, email: str) -> User | None: ...
+    async def create(self, payload: UserCreate) -> User: ...
+
+class UserService:
+    def __init__(self, gateway: UserGateway):
+        self.gateway = gateway
+
+    async def register_user(self, payload: UserCreate) -> UserRead:
+        existing = await self.gateway.get_by_email(payload.email)
+        if existing is not None:
+            raise ValueError("email already exists")
+
+        user = await self.gateway.create(payload)
+        return UserRead.model_validate(user)
+```
+
+Example test with a fake gateway:
+
+```python
+import pytest
+
+class FakeUserGateway:
+    def __init__(self):
+        self.users: dict[str, User] = {}
+
+    async def get_by_email(self, email: str) -> User | None:
+        return self.users.get(email)
+
+    async def create(self, payload: UserCreate) -> User:
+        user = User(id=len(self.users) + 1, email=payload.email, full_name=payload.full_name)
+        self.users[user.email] = user
+        return user
+
+@pytest.mark.asyncio
+async def test_register_user_rejects_duplicate_email():
+    gateway = FakeUserGateway()
+    gateway.users["alice@example.com"] = User(id=1, email="alice@example.com", full_name="Alice")
+    service = UserService(gateway)
+
+    with pytest.raises(ValueError, match="email already exists"):
+        await service.register_user(
+            UserCreate(email="alice@example.com", full_name="Alice Again")
+        )
+```
+
+That style keeps the test fast and local to the service rule being checked. The test does not verify SQL syntax, transaction behavior, migrations, or route wiring.
+
+#### API-level integration tests
+
+Integration tests exercise the FastAPI app through HTTP and verify routing, dependency wiring, status codes, and serialized responses. A common pattern is to run the application in-process and send requests through [`httpx`](https://www.python-httpx.org/).
+
+Example:
+
+```python
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+@pytest.mark.asyncio
+async def test_create_user_returns_success():
+    transport = ASGITransport(app=app)
+
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.post(
+            "/users/",
+            json={"email": "alice@example.com", "full_name": "Alice"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "alice@example.com"
+```
+
+When the route depends on `get_db()` or other injected objects, the test can override those dependencies before sending requests:
+
+```python
+from collections.abc import AsyncIterator
+
+async def get_test_db() -> AsyncIterator[AsyncSession]:
+    async with TestSessionLocal() as session:
+        yield session
+
+app.dependency_overrides[get_db] = get_test_db
+```
+
+That keeps the route code unchanged while the test swaps in a test session factory or a fake service.
+
+#### Database handling in tests
+
+Mocking the ORM session itself usually becomes awkward once queries, transactions, flushes, and refresh behavior matter. Database-facing tests therefore often use a real database engine and isolate test data instead of mocking every SQLAlchemy call.
+
+Common patterns are:
+
+- **service unit tests without a database** for pure business rules
+- **integration tests with a real PostgreSQL database** for routes, ORM queries, transactions, and migrations
+- **a separate test database or schema** created for the test run
+- **table cleanup or transaction rollback** between tests so one test does not leak rows into another
+
+For PostgreSQL-specific behavior such as `JSONB`, `FOR UPDATE SKIP LOCKED`, row locks, or visibility-timeout queue logic, SQLite is not a full substitute. Those cases need PostgreSQL in the test path as well.
+
+A minimal database test fixture can create a dedicated engine and session factory for tests:
+
+```python
+import pytest_asyncio
+from collections.abc import AsyncIterator
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+TEST_DATABASE_URL = "postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb_test"
+
+test_engine = create_async_engine(TEST_DATABASE_URL, echo=False)
+TestSessionLocal = async_sessionmaker(test_engine, expire_on_commit=False, class_=AsyncSession)
+
+@pytest_asyncio.fixture
+async def db_session() -> AsyncIterator[AsyncSession]:
+    async with TestSessionLocal() as session:
+        yield session
+```
+
+One common cleanup model is:
+
+1. apply migrations to the test database before the test session starts
+2. open a fresh session for each test
+3. truncate modified tables, recreate the schema, or roll back an outer transaction after each test
+
+Container-based PostgreSQL test runs are also common. A local Docker container or a test container started by the test harness keeps the SQL dialect, locking behavior, and transaction semantics aligned with production.
+
 ### Hosting under a URL prefix
 
 When a FastAPI app is published under a subpath such as `/api`, the FastAPI and ASGI concept that matches ASP.NET path-base handling is `root_path`.
