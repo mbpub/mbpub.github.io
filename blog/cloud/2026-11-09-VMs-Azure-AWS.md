@@ -3,8 +3,8 @@
 
 Study path for a small but complete VM-based application example:
 
-- **Part 1 Azure**: [VNet](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview), public and private subnets, [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) or [Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), [VM](https://learn.microsoft.com/azure/virtual-machines/overview) or [Virtual Machine Scale Set](https://learn.microsoft.com/azure/virtual-machine-scale-sets/overview), [Private DNS zones](https://learn.microsoft.com/azure/dns/private-dns-privatednszone), [Azure Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction), [Azure Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview), [private endpoints](https://learn.microsoft.com/azure/private-link/private-endpoint-overview), [managed identity](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview), and outbound or operations resources.
-- **Part 2 AWS**: [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html), public and private subnets, [Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) or [Network Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html), [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html) or [Auto Scaling group](https://docs.aws.amazon.com/autoscaling/ec2/userguide/auto-scaling-groups.html), [Route 53 private hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html), [Amazon EFS](https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html), [Amazon SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html), [VPC endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints.html), [IAM role](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html), and outbound or operations resources.
+- **Part 1 Azure**: [VNet](https://learn.microsoft.com/azure/virtual-network/virtual-networks-overview), public and private subnets, [Application Gateway](https://learn.microsoft.com/azure/application-gateway/overview) or [Load Balancer](https://learn.microsoft.com/azure/load-balancer/load-balancer-overview), [VM](https://learn.microsoft.com/azure/virtual-machines/overview) or [Virtual Machine Scale Set](https://learn.microsoft.com/azure/virtual-machine-scale-sets/overview), [Private DNS zones](https://learn.microsoft.com/azure/dns/private-dns-privatednszone), [Azure Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction), [Azure Service Bus](https://learn.microsoft.com/azure/service-bus-messaging/service-bus-messaging-overview), [private endpoints](https://learn.microsoft.com/azure/private-link/private-endpoint-overview), [managed identity](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview), [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview), and outbound or operations resources.
+- **Part 2 AWS**: [VPC](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html), public and private subnets, [Application Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html) or [Network Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html), [EC2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/concepts.html) or [Auto Scaling group](https://docs.aws.amazon.com/autoscaling/ec2/userguide/auto-scaling-groups.html), [Route 53 private hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html), [Amazon EFS](https://docs.aws.amazon.com/efs/latest/ug/whatisefs.html), [Amazon SQS](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html), [VPC endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints.html), [IAM role](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles.html), [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html), [Amazon CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html), and outbound or operations resources.
 
 The reference shape is one HTTP application exposed through a public ingress tier, with compute kept in private subnets and storage or messaging reached through private network paths where the platform supports them.
 
@@ -38,6 +38,7 @@ flowchart LR
 | private service access | private endpoint | VPC endpoint or service-native private attachment | keep control-plane traffic off the public internet when the service supports it |
 | file share | Azure Files | Amazon EFS | shared file system mounted by the VM instances |
 | queue or bus | Azure Service Bus | Amazon SQS | asynchronous message handoff |
+| secret store | Key Vault | Secrets Manager | read application secrets through the instance identity |
 
 ## Complete example checklist
 
@@ -55,6 +56,8 @@ For a VM example to stay operational beyond the first boot, these pieces usually
 | messaging | decouples background work | Service Bus queue | SQS queue |
 | private connectivity to platform services | keeps supported traffic private | private endpoints | VPC endpoints |
 | identity and authorization | removes embedded credentials | managed identity and RBAC | IAM role and policy |
+| application secrets | centralizes secret values | Key Vault with RBAC | Secrets Manager with IAM policy |
+| application telemetry | keeps request, dependency, and error visibility | Application Insights and Azure Monitor | CloudWatch Logs and CloudWatch metrics |
 | bootstrap | installs packages and app configuration at first boot | cloud-init or Custom Script Extension | user data |
 | health and replacement | removes failed instances from service | probes and VMSS health | target group health checks and Auto Scaling |
 | operations | retains diagnostics and remote management path | Log Analytics, boot diagnostics, Bastion | CloudWatch, SSM Session Manager |
@@ -75,9 +78,11 @@ For the Azure half, the compact production-style shape is:
 - one NAT Gateway when the private VM subnet needs outbound internet access without public IPs
 - one storage account with Azure Files
 - one Service Bus namespace with one queue
+- one Key Vault for application secrets
 - private endpoints for Azure Files and Service Bus
 - private DNS zones linked to the VNet
 - one system-assigned managed identity on the VM or VMSS
+- one Application Insights resource and one Log Analytics workspace for telemetry and guest logs
 
 ### Azure reading path
 
@@ -89,8 +94,8 @@ Read the deployment in this order:
 4. VM or VM Scale Set
 5. storage and messaging resources
 6. private endpoints and private DNS zones
-7. managed identity and role assignments
-8. bootstrap and diagnostics
+7. managed identity, Key Vault access, and role assignments
+8. bootstrap, diagnostics, and telemetry
 
 ### Azure resource mapping
 
@@ -105,6 +110,8 @@ Read the deployment in this order:
 | file share | `Microsoft.Storage/storageAccounts/fileServices/shares` |
 | message queue | `Microsoft.ServiceBus/namespaces/queues` |
 | private service path | `Microsoft.Network/privateEndpoints` |
+| secret store | `Microsoft.KeyVault/vaults` |
+| application telemetry | `microsoft.insights/components` and `Microsoft.OperationalInsights/workspaces` |
 
 ### Azure portal direct access
 
@@ -1020,8 +1027,10 @@ For the AWS half, the compact production-style shape is:
 - one Route 53 private hosted zone
 - one EFS file system with mount targets in the private subnets
 - one SQS queue
+- one Secrets Manager secret for application credentials or connection values
 - one instance profile with IAM permissions
 - VPC endpoints where service access should stay private
+- one CloudWatch log group and metrics or alarms for observability
 
 ### AWS reading path
 
@@ -1034,7 +1043,7 @@ Read the deployment in this order:
 5. EFS and mount targets
 6. SQS and VPC endpoints
 7. Route 53 private hosted zone
-8. IAM role, user data, and CloudWatch or SSM integration
+8. IAM role, Secrets Manager access, user data, and CloudWatch or SSM integration
 
 ### AWS resource mapping
 
@@ -1049,6 +1058,8 @@ Read the deployment in this order:
 | file share | `AWS::EFS::FileSystem` and mount targets |
 | queue | `AWS::SQS::Queue` |
 | private service path | `AWS::EC2::VPCEndpoint` |
+| secret store | `AWS::SecretsManager::Secret` |
+| application telemetry | `AWS::Logs::LogGroup` and CloudWatch alarms |
 
 ### AWS console direct access
 
@@ -1972,6 +1983,92 @@ aws cloudformation execute-change-set \
 - SQS is queue-based messaging. Azure Service Bus queues overlap partially, but Service Bus topics, subscriptions, sessions, and broker features do not map one-to-one to SQS.
 - SQS and Systems Manager private access use interface VPC endpoints. EFS private access is native inside the VPC through mount targets, not through a separate private endpoint resource.
 
+## Secret retrieval through instance identity
+
+In both clouds, the VM can read secrets from the platform secret store without embedding a credential in the application configuration. The difference is the identity object attached to the instance:
+
+| Cloud | Secret store | VM identity | Authorization shape |
+|---|---|---|---|
+| Azure | [Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview) | [managed identity](https://learn.microsoft.com/entra/identity/managed-identities-azure-resources/overview) | RBAC role such as `Key Vault Secrets User` on the vault or secret |
+| AWS | [Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html) | [IAM role via instance profile](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html) | IAM policy allowing `secretsmanager:GetSecretValue` on the secret ARN |
+
+The application-side flow stays small in both cases. The SDK resolves the VM identity from the platform metadata service and then calls the secret service API.
+
+Azure role assignment for the VM Scale Set identity:
+
+```bash
+KEYVAULT_ID=$(az keyvault show \
+  --resource-group rg-vm-demo \
+  --name kv-vm-demo \
+  --query id \
+  --output tsv)
+
+az role assignment create \
+  --assignee-object-id "$VMSS_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role "Key Vault Secrets User" \
+  --scope "$KEYVAULT_ID"
+```
+
+Azure application code on the VM:
+
+```python
+from azure.identity import DefaultAzureCredential
+from azure.keyvault.secrets import SecretClient
+
+vault_url = "https://kv-vm-demo.vault.azure.net/"
+credential = DefaultAzureCredential()
+client = SecretClient(vault_url=vault_url, credential=credential)
+
+db_password = client.get_secret("DbPassword").value
+```
+
+AWS inline policy attached to the EC2 role:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:GetSecretValue"
+      ],
+      "Resource": "arn:aws:secretsmanager:eu-west-1:123456789012:secret:vm-demo/db-*"
+    }
+  ]
+}
+```
+
+AWS application code on the EC2 instance:
+
+```python
+import boto3
+
+client = boto3.client("secretsmanager", region_name="eu-west-1")
+db_password = client.get_secret_value(SecretId="vm-demo/db")["SecretString"]
+```
+
+In the Azure example, `DefaultAzureCredential` uses the managed identity when the code runs on the VM or VM Scale Set. In the AWS example, the SDK uses the temporary credentials from the instance profile attached to the EC2 instance.
+
+## Application telemetry and instance logs
+
+The same VM example also needs one observability path for application telemetry and one for guest or instance logs.
+
+| Cloud | Application telemetry | VM or guest logs | Typical shape |
+|---|---|---|---|
+| Azure | [Application Insights](https://learn.microsoft.com/azure/azure-monitor/app/app-insights-overview) | [Azure Monitor](https://learn.microsoft.com/azure/azure-monitor/overview) and [Log Analytics](https://learn.microsoft.com/azure/azure-monitor/logs/log-analytics-overview) | app sends traces, requests, dependencies, and exceptions; the VM sends guest logs and metrics through the Azure Monitor agent |
+| AWS | [CloudWatch](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html) | [CloudWatch Logs](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html) and the [CloudWatch agent](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Install-CloudWatch-Agent.html) | app and OS logs are shipped to log groups, and instance metrics are collected by the agent or the platform |
+
+For this post's scope, the compact model is:
+
+1. keep the load balancer or gateway probe on `/health`
+2. write structured application logs
+3. send application telemetry to Application Insights on Azure or to CloudWatch on AWS
+4. ship guest logs and VM metrics through the platform monitoring agent
+
+This is less symmetric than the secret-access example because Azure commonly separates application telemetry in Application Insights from guest log collection in Azure Monitor, while AWS uses CloudWatch for both logs and metrics.
+
 ## Side-by-side design rules
 
 | Rule | Azure | AWS |
@@ -1980,6 +2077,8 @@ aws cloudformation execute-change-set \
 | keep ingress public and isolated | Application Gateway or public Load Balancer in its own subnet | ALB or NLB in public subnets |
 | scale the same image | VM Scale Set model | launch template plus Auto Scaling group |
 | use identity, not embedded secrets | managed identity | IAM role and instance profile |
+| read secrets from a managed service | Key Vault through managed identity | Secrets Manager through the EC2 role |
+| keep application telemetry outside the VM | Application Insights and Azure Monitor | CloudWatch and CloudWatch Logs |
 | use explicit private name resolution | Private DNS zones linked to the VNet | Route 53 private hosted zone linked to the VPC |
 | keep shared file access inside the network | private endpoint plus Azure Files DNS mapping | EFS mount targets in app subnets |
 | keep queue access private where supported | Service Bus private endpoint | SQS VPC endpoint |
@@ -2008,8 +2107,10 @@ The same infrastructure shape appears in both clouds:
 - private compute tier
 - shared file storage
 - queue-based messaging
+- secret retrieval through instance identity
 - private DNS and private service access
 - identity-based authorization
+- application telemetry and instance logs
 - health, bootstrap, and operations resources
 
-The Azure implementation centers on VNet, Application Gateway, VM Scale Set, private endpoints, Private DNS zones, Azure Files, and Service Bus. The AWS implementation centers on VPC, ALB, Auto Scaling group, VPC endpoints, Route 53 private hosted zones, EFS, and SQS.
+The Azure implementation centers on VNet, Application Gateway, VM Scale Set, private endpoints, Private DNS zones, Azure Files, Service Bus, Key Vault, and Application Insights. The AWS implementation centers on VPC, ALB, Auto Scaling group, VPC endpoints, Route 53 private hosted zones, EFS, SQS, Secrets Manager, and CloudWatch.
