@@ -211,6 +211,45 @@ The tool surface itself can be exposed in two different ways. One design gives t
 
 The indirection pattern keeps the full operational surface out of the model context. The model first interacts with a deterministic routing layer that maps the current task, namespace, permission scope, or tenant context to an approved subset of capabilities. This is relevant when the underlying API surface is too large to expose in one call or when tool visibility depends on policy evaluated outside the model.
 
+The difference between the two patterns is easier to see when the workflow is drawn directly:
+
+```mermaid
+flowchart LR
+    TASK[Task or workflow step]
+
+    subgraph FIXED[Fixed tool surface]
+        direction TB
+        FA[Agent]
+        FT[Approved tools for this step]
+        FR[Structured result]
+        FA -->|direct tool call| FT
+        FT --> FR
+        FR --> FA
+    end
+
+    subgraph DYNAMIC[Dynamic tool surface through query tool]
+        direction TB
+        DA[Agent]
+        DQ[Query or capability-discovery tool]
+        DR[Deterministic routing or policy layer]
+        DS[Approved scoped tool set]
+        DT[Selected tool call]
+        DX[Structured result]
+        DA -->|query current task, scope, or namespace| DQ
+        DQ --> DR
+        DR --> DS
+        DS -->|expose handles for next step| DA
+        DA -->|call selected scoped tool| DT
+        DT --> DX
+        DX --> DA
+    end
+
+    TASK --> FA
+    TASK --> DA
+```
+
+In the fixed pattern, the workflow decides the tool set before the model call. In the dynamic pattern, the workflow first exposes a query path into a deterministic routing layer, and that layer decides which narrower capability set becomes visible for the following tool call.
+
 Large binary payloads such as images, archives, or generated reports should remain outside normal chat history. The agent can first retrieve references or metadata, then request the large object through a separate tool when needed.
 
 Structured tool interfaces usually exchange JSON. That makes validation, schema checking, and post-processing deterministic. Tool calls and tool arguments can be validated before execution, and tool results can be normalized before the agent sees them.
@@ -289,6 +328,40 @@ Session history design aims to keep the active context window small while preser
 * working summaries and checkpoints
 
 A common pattern is to keep a compact session summary for the agent, move large retrieval results outside chat history, and rebuild context on demand through tools. Summary generation can itself be delegated to helper components, but the runtime must still control when summaries replace raw history and what data remains attributable.
+
+The two common history-management patterns are easier to compare when the workflow is shown directly:
+
+```mermaid
+flowchart LR
+    TURN[New user turn or workflow event]
+
+    subgraph INLINE[Inline managed history]
+        direction TB
+        IA[Agent]
+        IS[Session summary and current task state]
+        IR[Retrieval and memory tools]
+        IP[Prompt assembly]
+        TURN --> IP
+        IS --> IP
+        IP --> IA
+        IA -->|retrieve more context if needed| IR
+        IR --> IA
+    end
+
+    subgraph TOOL[History exposed through tools]
+        direction TB
+        TA[Agent]
+        TQ[History query tool]
+        TH[History store]
+        TP[Minimal prompt assembly]
+        TURN --> TP --> TA
+        TA -->|query needed history slice| TQ
+        TQ --> TH
+        TH -->|selected records| TA
+    end
+```
+
+In the inline pattern, the runtime decides before the model call which summary and current state enter the prompt. In the tool-based pattern, the prompt stays smaller and the model retrieves history slices on demand through a constrained interface.
 
 Hidden model reasoning should not be treated as a durable session artifact. Systems can store structured rationales, plan summaries, and decision traces that the runtime explicitly asks for, but those artifacts are not equivalent to the model's internal reasoning process.
 
