@@ -8,7 +8,7 @@ This web site contains *personal* reference technical notes on software, cloud, 
 ## Selected work
 
 - [My Experience Profile](./projects/experience.md)
-- [JS Book](https://github.com/mbpub/jsbook) - this book code and text are written *without* AI.
+- [JS Book](https://github.com/mbpub/jsbook) - this book's code and text are written *without* AI.
 
 ## References
 
