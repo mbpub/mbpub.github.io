@@ -379,7 +379,146 @@ APP_ID=$(az ad app list --display-name "my-app" --query "[0].appId" -o tsv)
 az ad sp create --id "$APP_ID"
 ```
 
-## 9. ID lookups
+## 9. FastAPI app: use `client_id` and `client_secret` for Azure access
+
+A Python FastAPI app can use a [service principal](https://learn.microsoft.com/entra/identity-platform/app-objects-and-service-principals) together with [`ClientSecretCredential`](https://learn.microsoft.com/python/api/azure-identity/azure.identity.clientsecretcredential?view=azure-python) to get tokens for Azure resources. The app uses the tenant ID, client ID, and client secret issued for the app registration or service principal.
+
+### Environment variables
+
+This pattern usually keeps the secret in environment variables or a secret store and passes only configuration into the app process.
+
+```bash
+export AZURE_TENANT_ID="<tenant-id>"
+export AZURE_CLIENT_ID="<app-or-sp-client-id>"
+export AZURE_CLIENT_SECRET="<client-secret>"
+export AZURE_STORAGE_ACCOUNT="mystorageaccount"
+export PGHOST="my-pg.postgres.database.azure.com"
+export PGDATABASE="appdb"
+export PGUSER="my-app-sp"
+```
+
+`PGUSER` should match the PostgreSQL principal name created for the service principal.
+
+### Minimal FastAPI example
+
+This example uses one [client secret credential](https://learn.microsoft.com/python/api/azure-identity/azure.identity.clientsecretcredential?view=azure-python) for [Azure Blob Storage](https://learn.microsoft.com/azure/storage/blobs/storage-blobs-introduction), [Azure Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction), and [Azure Database for PostgreSQL Flexible Server with Microsoft Entra authentication](https://learn.microsoft.com/azure/postgresql/flexible-server/security-entra-configure).
+
+```python
+import os
+
+import psycopg
+from fastapi import FastAPI
+from azure.identity import ClientSecretCredential
+from azure.storage.blob import BlobServiceClient
+from azure.storage.fileshare import ShareServiceClient
+
+app = FastAPI()
+
+credential = ClientSecretCredential(
+    tenant_id=os.environ["AZURE_TENANT_ID"],
+    client_id=os.environ["AZURE_CLIENT_ID"],
+    client_secret=os.environ["AZURE_CLIENT_SECRET"],
+)
+
+blob_service = BlobServiceClient(
+    account_url=f"https://{os.environ['AZURE_STORAGE_ACCOUNT']}.blob.core.windows.net",
+    credential=credential,
+)
+
+share_service = ShareServiceClient(
+    account_url=f"https://{os.environ['AZURE_STORAGE_ACCOUNT']}.file.core.windows.net",
+    credential=credential,
+)
+
+
+def open_pg_connection():
+    token = credential.get_token(
+        "https://ossrdbms-aad.database.windows.net/.default"
+    ).token
+    return psycopg.connect(
+        host=os.environ["PGHOST"],
+        dbname=os.environ["PGDATABASE"],
+        user=os.environ["PGUSER"],
+        password=token,
+        sslmode="require",
+    )
+
+
+@app.get("/azure-check")
+def azure_check():
+    container_names = [item["name"] for item in blob_service.list_containers()]
+    share_names = [item["name"] for item in share_service.list_shares()]
+
+    with open_pg_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("select current_user")
+            current_user = cur.fetchone()[0]
+
+    return {
+        "blob_containers": container_names,
+        "file_shares": share_names,
+        "db_user": current_user,
+    }
+```
+
+This pattern requires Python packages such as `fastapi`, `uvicorn`, `azure-identity`, `azure-storage-blob`, `azure-storage-file-share`, and `psycopg`.
+
+### Give the service principal rights to blobs
+
+For [Azure Blob Storage data access](https://learn.microsoft.com/azure/storage/blobs/authorize-access-azure-active-directory), the service principal needs a blob data role at the required scope. Common examples are `Storage Blob Data Reader` and `Storage Blob Data Contributor`.
+
+```bash
+SP_OBJECT_ID=$(az ad sp show --id "$APP_ID" --query id -o tsv)
+STORAGE_ID=$(az storage account show --name "$AZURE_STORAGE_ACCOUNT" --resource-group "$RG" --query id -o tsv)
+
+az role assignment create \
+ --assignee-object-id "$SP_OBJECT_ID" \
+ --assignee-principal-type ServicePrincipal \
+ --role "Storage Blob Data Contributor" \
+ --scope "$STORAGE_ID"
+```
+
+### Give the service principal rights to Azure Files shares
+
+For [Azure Files](https://learn.microsoft.com/azure/storage/files/storage-files-introduction), the service principal also needs a file-share data role. For SDK or REST-based access, one example is `Storage File Data Privileged Contributor`. Narrower scope at the share level is possible, but storage account scope is a common starting point.
+
+```bash
+az role assignment create \
+ --assignee-object-id "$SP_OBJECT_ID" \
+ --assignee-principal-type ServicePrincipal \
+ --role "Storage File Data Privileged Contributor" \
+ --scope "$STORAGE_ID"
+```
+
+If the app mounts Azure Files over SMB instead of using the SDK, the authorization model differs from the REST data plane pattern shown here.
+
+### Give the service principal rights to Azure Database for PostgreSQL
+
+For [Azure Database for PostgreSQL Flexible Server](https://learn.microsoft.com/azure/postgresql/flexible-server/overview), Azure RBAC on the server resource and SQL permissions inside the database are separate. A role assignment such as `Reader` on the server is control-plane access only. Database access for the service principal requires [Microsoft Entra authentication](https://learn.microsoft.com/azure/postgresql/flexible-server/security-entra-configure) and database-level grants.
+
+First configure an Entra admin on the server:
+
+```bash
+az postgres flexible-server ad-admin create \
+ --resource-group "$RG" \
+ --server-name "my-pg-server" \
+ --display-name "<entra-admin-name>" \
+ --object-id "<entra-admin-object-id>"
+```
+
+Then, as that Entra admin, create or map the database principal for the service principal and grant database rights in PostgreSQL:
+
+```sql
+GRANT CONNECT ON DATABASE appdb TO "my-app-sp";
+GRANT USAGE ON SCHEMA public TO "my-app-sp";
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "my-app-sp";
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "my-app-sp";
+```
+
+The FastAPI app then uses the Entra access token from `ClientSecretCredential` as the PostgreSQL password, as shown in the Python example above.
+
+## 10. ID lookups
 
 These lookups retrieve IDs used in scripts and identity or [RBAC](https://learn.microsoft.com/azure/role-based-access-control/overview) troubleshooting.
 
@@ -408,7 +547,7 @@ az account show
 az ad signed-in-user show
 ```
 
-## 10. Clean up examples
+## 11. Clean up examples
 
 Cleanup commands remove identities and objects that were created for testing or validation through the same [Azure CLI](https://learn.microsoft.com/cli/azure/) command surface.
 
