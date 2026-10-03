@@ -114,7 +114,18 @@ The minimal renderer currently supports:
 
 ### Escaped dollar signs
 
-Use escaped dollar signs `\$` when a literal currency value is needed instead of math, for example \$19.99.
+Use escaped dollar signs `\$` in normal prose when a literal currency value is needed instead of math, for example \$19.99.
+
+Dollar signs stay literal inside inline code and fenced code blocks, so code examples do not need `\$` only to avoid math parsing.
+
+Inline code example: ``db.series.aggregate([{ $match: { value: { $gte: 10 } } }])``
+
+```javascript
+db.series.aggregate([
+  { $match: { value: { $gte: 10, $lte: 100 } } },
+  { $project: { timestamp: 1, value: 1 } }
+]);
+```
 
 ## Mermaid diagrams
 

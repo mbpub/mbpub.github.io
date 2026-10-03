@@ -74,12 +74,107 @@ function findClosingDelimiter(text, startIndex, delimiter) {
   return -1;
 }
 
+function findLineStart(text, index) {
+  let lineStart = index;
+  while (lineStart > 0 && text[lineStart - 1] !== "\n") {
+    lineStart -= 1;
+  }
+  return lineStart;
+}
+
+function readFencedCodeBlock(text, startIndex) {
+  const marker = text[startIndex];
+  if (marker !== "`" && marker !== "~") {
+    return null;
+  }
+
+  const lineStart = findLineStart(text, startIndex);
+  if (!/^[ \t]{0,3}$/.test(text.slice(lineStart, startIndex))) {
+    return null;
+  }
+
+  let fenceLength = 0;
+  while (text[startIndex + fenceLength] === marker) {
+    fenceLength += 1;
+  }
+
+  if (fenceLength < 3) {
+    return null;
+  }
+
+  let cursor = text.indexOf("\n", startIndex);
+  if (cursor === -1) {
+    return { endIndex: text.length };
+  }
+
+  cursor += 1;
+
+  while (cursor < text.length) {
+    const lineEnd = text.indexOf("\n", cursor);
+    const nextCursor = lineEnd === -1 ? text.length : lineEnd + 1;
+    const line = text.slice(cursor, lineEnd === -1 ? text.length : lineEnd).replace(/\r$/, "");
+    const match = line.match(/^[ \t]{0,3}([`~]+)[ \t]*$/);
+    if (match && match[1][0] === marker && match[1].length >= fenceLength) {
+      return { endIndex: nextCursor };
+    }
+    cursor = nextCursor;
+  }
+
+  return { endIndex: text.length };
+}
+
+function readInlineCodeSpan(text, startIndex) {
+  if (text[startIndex] !== "`") {
+    return null;
+  }
+
+  let fenceLength = 0;
+  while (text[startIndex + fenceLength] === "`") {
+    fenceLength += 1;
+  }
+
+  let cursor = startIndex + fenceLength;
+  while (cursor < text.length) {
+    const closingIndex = text.indexOf("`".repeat(fenceLength), cursor);
+    if (closingIndex === -1) {
+      return null;
+    }
+
+    let closingLength = 0;
+    while (text[closingIndex + closingLength] === "`") {
+      closingLength += 1;
+    }
+
+    if (closingLength === fenceLength) {
+      return { endIndex: closingIndex + fenceLength };
+    }
+
+    cursor = closingIndex + closingLength;
+  }
+
+  return null;
+}
+
 function extractMathSegments(markdown) {
   const segments = [];
   let output = "";
   let index = 0;
 
   while (index < markdown.length) {
+    const fencedCodeBlock = readFencedCodeBlock(markdown, index);
+    if (fencedCodeBlock) {
+      output += markdown.slice(index, fencedCodeBlock.endIndex);
+      index = fencedCodeBlock.endIndex;
+      continue;
+    }
+
+    const inlineCodeSpan = readInlineCodeSpan(markdown, index);
+    if (inlineCodeSpan) {
+      output += markdown.slice(index, inlineCodeSpan.endIndex);
+      index = inlineCodeSpan.endIndex;
+      continue;
+    }
+
     if (markdown.startsWith("$$", index) && !isEscaped(markdown, index)) {
       const closingIndex = findClosingDelimiter(markdown, index + 2, "$$");
       if (closingIndex !== -1) {

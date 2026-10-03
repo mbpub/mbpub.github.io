@@ -1,4 +1,4 @@
-import { prepareMarkdownWithMath, renderMathPlaceholders } from "./math.js";
+import { prepareMarkdownWithMath, renderMathPlaceholders } from "./math.js?v=20261210-2";
 
 const content = document.querySelector("#content");
 const siteTitle = document.querySelector("#site-title");
