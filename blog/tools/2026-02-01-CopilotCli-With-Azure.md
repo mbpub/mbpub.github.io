@@ -78,10 +78,10 @@ copilot --disable-client-telemetry "$@"
 
 ## Bashrc
 
-The following `.bashrc` helper functions wrap the same settings for Git Bash on Windows. They define `cop` and `cop2` side by side:
+The following `~/.bashrc` helper functions wrap the same settings for Git Bash on Windows. They define `cop1` and `cop2` side by side:
 
 ```bash
-cop() {
+cop1() {
 
 export COPILOT_PROVIDER_BASE_URL=https://<your-hub-id>.services.ai.azure.com/
 export COPILOT_PROVIDER_TYPE=azure
