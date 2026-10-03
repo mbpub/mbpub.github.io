@@ -613,13 +613,13 @@ The method flow in the example is:
 
 ```mermaid
 flowchart TD
-    A[GET /login -> login_route] --> B[login_redirect_example]
-    B --> C[build_sign_in_url]
+    A[1. GET /login -> login_route] --> B[2. login_redirect_example]
+    B --> C[3. build_sign_in_url]
     C --> D[Browser redirect to Entra ID]
     D --> E[Entra ID sign-in]
-    E --> F[Redirect to GET /callback -> callback_route]
-    F --> G[callback_example]
-    G --> H[exchange_code_for_token]
+    E --> F[4. Redirect to GET /callback -> callback_route]
+    F --> G[5. callback_example]
+    G --> H[6. exchange_code_for_token]
     H --> I[Delegated access token]
 ```
 
@@ -649,7 +649,19 @@ def build_msal_app() -> msal.ConfidentialClientApplication:
     )
 
 
-# 1. Build the browser redirect URL that sends the user to Entra ID sign-in.
+# 1. Route entry point example for GET /login.
+def login_route() -> str:
+    return login_redirect_example()
+
+
+# 2. Login helper example: send the browser to the Entra ID sign-in URL.
+def login_redirect_example() -> str:
+    # The state value is bound to the browser session and validated on callback.
+    state = "replace-with-request-bound-state"
+    return build_sign_in_url(state)
+
+
+# 3. Build the browser redirect URL that sends the user to Entra ID sign-in.
 def build_sign_in_url(state: str) -> str:
     app = build_msal_app()
     return app.get_authorization_request_url(
@@ -659,7 +671,20 @@ def build_sign_in_url(state: str) -> str:
     )
 
 
-# 2. After Entra ID redirects the browser to the REDIRECT_URI callback with `code`,
+# 4. Route entry point example for GET /callback?code=...
+def callback_route(query_params: dict[str, str]) -> str:
+    auth_code = query_params["code"]
+    return callback_example(auth_code)
+
+
+# 5. Callback helper example: receive the auth code on the REDIRECT_URI endpoint
+#    and get the delegated token.
+def callback_example(auth_code: str) -> str:
+    token_result = exchange_code_for_token(auth_code)
+    return token_result["access_token"]
+
+
+# 6. After Entra ID redirects the browser to the REDIRECT_URI callback with `code`,
 #    the backend callback handler exchanges that code for tokens.
 def exchange_code_for_token(auth_code: str) -> dict:
     app = build_msal_app()
@@ -671,31 +696,6 @@ def exchange_code_for_token(auth_code: str) -> dict:
     if "access_token" not in result:
         raise RuntimeError(f"Token acquisition failed: {result}")
     return result
-
-
-# 3. Login handler example: send the browser to the Entra ID sign-in URL.
-def login_redirect_example() -> str:
-    # The state value is bound to the browser session and validated on callback.
-    state = "replace-with-request-bound-state"
-    return build_sign_in_url(state)
-
-
-# 4. Callback handler example: receive the auth code on the REDIRECT_URI endpoint
-#    and get the delegated token.
-def callback_example(auth_code: str) -> str:
-    token_result = exchange_code_for_token(auth_code)
-    return token_result["access_token"]
-
-
-# 5. Route entry point example for GET /login.
-def login_route() -> str:
-    return login_redirect_example()
-
-
-# 6. Route entry point example for GET /callback?code=...
-def callback_route(query_params: dict[str, str]) -> str:
-    auth_code = query_params["code"]
-    return callback_example(auth_code)
 ```
 
 In a web framework, the entry points are the route handlers:
