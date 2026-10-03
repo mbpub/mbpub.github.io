@@ -18,6 +18,27 @@
 | DER | binary ASN.1 encoding of one object | common in Windows export flows and some APIs |
 | PKCS#12 / PFX | bundle that can contain certs and private keys, usually password-protected | common for export, import, and transport between systems |
 
+## How CSR, X.509, DER, and PEM fit together
+
+These terms describe related but different layers.
+
+- a **CSR** is a certificate signing request, usually in [PKCS#10](https://en.wikipedia.org/wiki/Certificate_signing_request) form
+- an **X.509 certificate** is the signed certificate document that the CA issues
+- **DER** is the binary ASN.1 encoding of one object such as a certificate, CSR, or key
+- **PEM** is Base64 text armor around DER bytes, wrapped in `-----BEGIN ...-----` / `-----END ...-----` lines
+
+The practical connection is:
+
+```text
+[private key] -> derives -> [public key]
+[public key + subject/SAN + other requested fields] -> included in -> [CSR]
+[CA validates the request and builds an X.509 certificate] -> signed with -> [CA private key]
+[resulting certificate or CSR] -> encoded as -> [DER binary]
+[DER binary] -> optionally wrapped as -> [PEM text]
+```
+
+So a certificate is not literally "CSR plus a CA signature". A CSR and a certificate both contain a public key and identity-related fields, but they are different ASN.1 structures with different purposes. The CSR is signed by the requester's private key to prove possession of that key. The certificate is signed by the issuer's private key to bind the subject identity and public key into an X.509 certificate that others can verify.
+
 ## Example filenames used in this article
 
 | Example file | Meaning |
@@ -149,7 +170,7 @@ The normal flow is:
 ```text
 [private key] -> derives -> [public key]
 [public key + subject/SAN data] -> included in -> [CSR]
-[CA signs CSR data] -> produces -> [certificate containing the public key]
+[CA copies the approved identity and public-key data into an X.509 certificate] -> signs with -> [CA private key]
 ```
 
 That means:
