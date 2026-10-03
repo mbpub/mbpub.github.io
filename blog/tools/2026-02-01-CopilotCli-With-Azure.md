@@ -456,10 +456,19 @@ When the project directory is mounted from `/mnt/c/...`, restoring the snapshot 
 > If the saved base state needs to be replaced:
 >
 > ```bash
+> incus stop copilot-dev --force
+> incus snapshot restore copilot-dev clean-base
+>
+> incus start copilot-dev
 > incus exec copilot-dev -- su - dev
 > # edit as needed ...
-> incus config device remove copilot-dev project
-> incus stop copilot-dev --force && incus snapshot delete copilot-dev clean-base && incus snapshot create copilot-dev clean-base
+>
+> # ensure the mounted project device is absent before saving the base snapshot
+> incus config device remove copilot-dev project  # only if it exists
+>
+> incus stop copilot-dev --force
+> incus snapshot delete copilot-dev clean-base
+> incus snapshot create copilot-dev clean-base
 > incus start copilot-dev
 > ```
 
