@@ -521,7 +521,11 @@ Example in an OpenSSL-style configuration:
 subjectAltName = URI:spiffe://example.org/ns/shop/sa/checkout
 ```
 
-The certificate used with SPIFFE is commonly called an **SVID** (SPIFFE Verifiable Identity Document). A control plane or identity issuer attests the workload, issues a short-lived certificate containing the SPIFFE ID, and the workload presents that certificate during mTLS.
+The identity document used with SPIFFE is called an **SVID** (SPIFFE Verifiable Identity Document). An SVID is the credential that carries the SPIFFE ID. SPIFFE defines multiple SVID formats, including **X.509-SVID** and **JWT-SVID**.
+
+For mTLS, the usual form is an **X.509-SVID**. In that case, the SVID is an ordinary X.509 certificate, typically together with its chain, and the SPIFFE ID is carried in the certificate's SAN URI entry. The certificate is still an X.509 certificate in the normal PKI sense. SPIFFE adds rules about how the workload identity is represented and validated.
+
+A control plane or identity issuer attests the workload, issues a short-lived X.509 certificate containing the SPIFFE ID, and the workload presents that certificate during mTLS.
 
 Example flow:
 
