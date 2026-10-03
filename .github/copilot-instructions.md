@@ -13,9 +13,13 @@ There is no Node.js/npm workflow, build step, automated test suite, or linter.
 - Optionally validate generated JSON when Python is available: `python -m json.tool blog/index.json`.
 - No single-test command exists. Smoke-test the app in a browser using the local server; check archive, search/tag filtering, post links, relative assets, theme persistence, and previous/next navigation.
 
-## Content and manifest
+## Content layout and manifest
 
 Posts are recursively discovered from `blog/` and use `YYYY-MM-DD-title.md` filenames. The date comes from the filename. Within the first five lines, the first `# ` heading sets the title; if absent, the filename's title portion is used. An optional `<!-- tags: tag1, tag2 -->` comment supplies tags.
+
+The manifest is generated, not hand-maintained. Each entry has a blog-relative `path`, `title`, ISO `date`, and `tags` array. The generator sorts newest first, warns about invalid filenames/dates and relative Markdown links that escape `blog/`, and writes `blog/index.md` as a Markdown archive. `index.html` links to that archive inside `<noscript>`.
+
+## Content guidelines
 
 These posts are primarily personal learning notes and reference material, with some value as polished showcase content. When editing or rewriting posts, prioritize:
 
@@ -28,7 +32,7 @@ These posts are primarily personal learning notes and reference material, with s
 
 Blog post style must stay factual and impersonal. Do not add opinions, recommendations, preference language, or option-style phrasing such as "good", "better", "best", "useful", "practical", "recommended", "prefer", or "Option A/B/C". Do not use rhetorical questions or question-and-answer phrasing where the text asks and then answers its own question. State facts directly.
 
-The manifest is generated, not hand-maintained. Each entry has a blog-relative `path`, `title`, ISO `date`, and `tags` array. The generator sorts newest first, warns about invalid filenames/dates and relative Markdown links that escape `blog/`, and writes `blog/index.md` as a Markdown archive. `index.html` links to that archive inside `<noscript>`.
+Blog post structure should avoid stacked headings with no bridge text. When a section heading is immediately followed by a subsection heading, add a short lead-in sentence or paragraph under the parent heading that explains what the following subsections cover, unless the parent heading is only the document title.
 
 ## Routing and rendering
 

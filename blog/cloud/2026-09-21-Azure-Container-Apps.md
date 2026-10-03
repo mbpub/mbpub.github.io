@@ -85,6 +85,8 @@ The public boundary is the frontend ingress. Database and secret access stay beh
 
 ## Application shape
 
+This section moves from the high-level deployment split to the application-level design choices inside that environment: how to divide services into separate apps, when to place more than one container in one app, and how those choices affect ingress, scaling, identity, and rollout behavior.
+
 ### Example application layout
 
 Assume an application split into:
@@ -174,6 +176,8 @@ The frontend stays public while the backend stays reachable only inside the envi
 
 ## Platform integration
 
+This section covers the Azure services that usually sit around the apps themselves: image registry access, secret storage, private networking to platform services, shared file storage, and database connectivity.
+
 ### Images in Azure Container Registry
 
 Use [Azure Container Registry](https://learn.microsoft.com/azure/container-registry/container-registry-intro) for application images. Container Apps can pull from ACR with admin credentials, registry username/password secrets, or a [managed identity](https://learn.microsoft.com/azure/container-apps/managed-identity-image-pull). Managed identity keeps registry access out of application configuration.
@@ -237,6 +241,8 @@ az role assignment create \
 ```
 
 ## Application examples
+
+This section turns the earlier structure into concrete app-level examples: a minimal frontend, a public/private split, platform service access, storage mounts, and database connectivity.
 
 ### Minimal Express frontend
 
@@ -751,6 +757,8 @@ The backend app can then read:
 - password: Key Vault reference such as `postgres-admin-password` or another secret source
 
 ## Runtime and operations
+
+This section covers how the apps behave after deployment: internal service discovery, startup dependencies, revisions, observability, health checks, and scaling behavior.
 
 ### Internal service discovery
 
@@ -2123,6 +2131,8 @@ resource "azurerm_container_app" "backend" {
 This Terraform example keeps the same shared-identity idea as the CLI and Bicep sections. `backend_base_url` is an input because the frontend usually depends on a backend hostname or output discovered earlier in the deployment flow. Production Terraform usually also includes ACR, role assignments, VNet integration, private DNS, Key Vault, Storage, PostgreSQL, and monitoring resources.
 
 ## Design guidance
+
+This section collects the design rules that tie the earlier examples together: what a typical deployment shape looks like, which boundaries to keep separate, and how to think about revisions, secrets, and identities.
 
 ### Example deployment shape
 
