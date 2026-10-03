@@ -117,6 +117,7 @@ One app registration can contain both a production callback URL and a localhost 
 The same registration can be created with [Azure CLI](https://learn.microsoft.com/cli/azure/) by supplying both web redirect URIs when the app is created, then creating a service principal and client secret for the confidential web-app flow:
 
 ```bash
+# Create the Entra ID app registration with both deployed and local redirect URIs.
 APP_NAME="oidc-web-app"
 APP_ID=$(az ad app create \
   --display-name "$APP_NAME" \
@@ -125,10 +126,14 @@ APP_ID=$(az ad app create \
     "http://localhost:8000/callback" \
   --query appId -o tsv)
 
+# Create the tenant service principal backing that app registration.
 az ad sp create --id "$APP_ID" >/dev/null
+# Generate a client secret for confidential-client token requests.
 CLIENT_SECRET=$(az ad app credential reset --id "$APP_ID" --query password -o tsv)
+# Read the current tenant ID to build tenant-specific OIDC URLs.
 TENANT_ID=$(az account show --query tenantId -o tsv)
 
+# Print the values later used in the app configuration.
 echo "TENANT_ID=$TENANT_ID"
 echo "CLIENT_ID=$APP_ID"
 echo "CLIENT_SECRET=$CLIENT_SECRET"
@@ -224,7 +229,150 @@ In a Python application, the generic placeholders from the later examples map to
 - `CLIENT_SECRET` → client secret value from the app registration, if the app uses one
 - `REDIRECT_URI` → callback URI configured under the Web platform in the app registration
 
-For the direct Key Vault example below, only `TENANT_ID`, `CLIENT_ID`, and `CLIENT_SECRET` are used. `OIDC_CONFIG_URL` and `REDIRECT_URI` belong to the browser sign-in flow rather than the Azure SDK client-credentials call.
+The same Entra ID values can also be wired into a server-side FastAPI sign-in flow. In the following example, the callback setting is named `REDIRECT_URL`, but it still corresponds to the redirect URI registered on the app registration's **Web** platform entry.
+
+#### Python example: FastAPI SSO with Entra ID
+
+This example uses `OIDC_CONFIG_URL` for discovery, redirects the browser to the Entra ID authorization endpoint, stores `state`, `nonce`, and `code_verifier` in the session, and exchanges the authorization code on the callback route.
+
+```python
+import base64
+import hashlib
+import json
+import os
+import secrets
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from starlette.middleware.sessions import SessionMiddleware
+
+app = FastAPI()
+app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"])
+
+OIDC_CONFIG_URL = os.environ["OIDC_CONFIG_URL"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+CLIENT_SECRET = os.environ["CLIENT_SECRET"]
+REDIRECT_URL = os.environ["REDIRECT_URL"]
+SCOPES = ["openid", "profile", "email"]
+
+
+# Encode bytes with Base64URL so the values fit OIDC and PKCE parameters.
+def base64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+# Create the high-entropy PKCE verifier kept in the server-side session.
+def create_code_verifier() -> str:
+    return base64url(secrets.token_bytes(32))
+
+
+# Derive the PKCE challenge sent on the authorization request.
+def create_code_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64url(digest)
+
+
+# Decode JWT claims for inspection after the token response.
+def decode_jwt_payload(token: str) -> dict:
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise ValueError("Invalid JWT format")
+    payload = parts[1]
+    padding = "=" * (-len(payload) % 4)
+    return json.loads(base64.urlsafe_b64decode(payload + padding))
+
+
+async def fetch_oidc_config() -> dict:
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.get(OIDC_CONFIG_URL)
+        response.raise_for_status()
+        return response.json()
+
+
+@app.get("/login")
+async def login(request: Request):
+    # Resolve the current Entra ID endpoints from the discovery document.
+    config = await fetch_oidc_config()
+    verifier = create_code_verifier()
+    challenge = create_code_challenge(verifier)
+    state = secrets.token_urlsafe(24)
+    nonce = secrets.token_urlsafe(24)
+
+    # Store the original login-request values so the callback can validate them.
+    request.session["oidc"] = {
+        "state": state,
+        "nonce": nonce,
+        "code_verifier": verifier,
+    }
+
+    # Send the browser to the Entra ID authorization endpoint.
+    params = {
+        "client_id": CLIENT_ID,
+        "response_type": "code",
+        "redirect_uri": REDIRECT_URL,
+        "response_mode": "query",
+        "scope": " ".join(SCOPES),
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    return RedirectResponse(f"{config['authorization_endpoint']}?{urlencode(params)}")
+
+
+@app.get("/callback")
+async def callback(request: Request, code: str | None = None, state: str | None = None):
+    oidc_session = request.session.get("oidc", {})
+    # Confirm that the callback belongs to the login request started earlier.
+    if state != oidc_session.get("state"):
+        raise HTTPException(status_code=400, detail="invalid_state")
+    if not code:
+        raise HTTPException(status_code=400, detail="missing_code")
+
+    config = await fetch_oidc_config()
+    async with httpx.AsyncClient(timeout=10) as client:
+        # Exchange the authorization code for tokens at the token endpoint.
+        token_response = await client.post(
+            config["token_endpoint"],
+            data={
+                "grant_type": "authorization_code",
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
+                "code": code,
+                "redirect_uri": REDIRECT_URL,
+                "code_verifier": oidc_session["code_verifier"],
+            },
+        )
+        token_response.raise_for_status()
+
+    tokens = token_response.json()
+    # Read claims from the ID token and validate the original nonce.
+    id_token_claims = decode_jwt_payload(tokens["id_token"])
+    if id_token_claims.get("nonce") != oidc_session.get("nonce"):
+        raise HTTPException(status_code=400, detail="invalid_nonce")
+
+    # Keep the authenticated user identity in the server-side session.
+    request.session["user"] = {
+        "sub": id_token_claims.get("sub"),
+        "name": id_token_claims.get("name"),
+        "preferred_username": id_token_claims.get("preferred_username"),
+        "tid": id_token_claims.get("tid"),
+    }
+    request.session["access_token"] = tokens.get("access_token")
+
+    return {
+        "user": request.session["user"],
+        "has_access_token": bool(tokens.get("access_token")),
+    }
+```
+
+With tenant-specific values, `OIDC_CONFIG_URL` points to `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`, and `REDIRECT_URL` must exactly match one of the redirect URIs registered on the app registration. In production, the ID token still needs signature, issuer, audience, and expiration validation against the keys exposed through `jwks_uri`.
+
+#### Python example: Key Vault access with the same app registration
+
+For the direct Key Vault example below, only `TENANT_ID`, `CLIENT_ID`, and `CLIENT_SECRET` are used. `OIDC_CONFIG_URL` and `REDIRECT_URL` belong to the browser sign-in flow rather than the Azure SDK client-credentials call.
 
 Those Entra ID values can also be used outside the browser login flow. If the app registration's service principal has already been granted Key Vault data-plane permission to **list** and **get** keys in a target vault, Python code can authenticate with the same tenant ID, client ID, and client secret and call the Key Vault keys API directly.
 
@@ -241,19 +389,23 @@ CLIENT_ID = os.environ["CLIENT_ID"]
 CLIENT_SECRET = os.environ["CLIENT_SECRET"]
 VAULT_URL = "https://example-vault.vault.azure.net/"
 
+# Authenticate as the app registration's service principal.
 credential = ClientSecretCredential(
     tenant_id=TENANT_ID,
     client_id=CLIENT_ID,
     client_secret=CLIENT_SECRET,
 )
 
+# Bind that identity to the target Key Vault.
 client = KeyClient(vault_url=VAULT_URL, credential=credential)
 
 print("Keys visible to this service principal:")
+# Enumerate the keys the service principal is allowed to see.
 for key_properties in client.list_properties_of_keys():
     print(f"- {key_properties.name}")
 
 key_name = "signing-key"
+# Fetch one concrete key by name.
 retrieved_key = client.get_key(key_name)
 
 print("Retrieved key:")
@@ -291,6 +443,7 @@ Minimal MSAL configuration:
 ```js
 import { PublicClientApplication } from "@azure/msal-browser";
 
+// Configure the SPA as a public client against the Entra ID tenant.
 export const msal = new PublicClientApplication({
   auth: {
     clientId: "<application-client-id>",
@@ -298,6 +451,7 @@ export const msal = new PublicClientApplication({
     redirectUri: "http://localhost:5173",
   },
   cache: {
+    // Keep tokens in browser session storage for this example.
     cacheLocation: "sessionStorage",
   },
 });
@@ -316,16 +470,19 @@ const accessToken = ref("");
 const apiResponse = ref("");
 
 async function ensureMsal() {
+  // Initialize MSAL before any interactive or silent token operations.
   await msal.initialize();
 }
 
 async function signIn() {
   await ensureMsal();
 
+  // Start interactive sign-in and request the basic OIDC scopes.
   const loginResult = await msal.loginPopup({
     scopes: ["openid", "profile", "email"],
   });
 
+  // Cache the signed-in account and expose the returned ID token.
   account.value = loginResult.account;
   idToken.value = loginResult.idToken;
   msal.setActiveAccount(loginResult.account);
@@ -334,6 +491,7 @@ async function signIn() {
 async function getAccessToken() {
   await ensureMsal();
 
+  // Request an access token for the protected API scope.
   const result = await msal.acquireTokenSilent({
     account: msal.getActiveAccount(),
     scopes: ["api://<api-app-id>/access_as_user"],
@@ -346,6 +504,7 @@ async function getAccessToken() {
 async function callApi() {
   const token = await getAccessToken();
 
+  // Send the access token to the API as a bearer token.
   const response = await fetch("https://api.example.com/messages", {
     headers: {
       Authorization: `Bearer ${token}`,
@@ -414,6 +573,7 @@ EXPECTED_AUDIENCE = API_CLIENT_ID
 
 
 def extract_bearer_token(authorization: str | None) -> str:
+    # Pull the incoming API access token from the Authorization header.
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="missing_bearer_token")
     return authorization.removeprefix("Bearer ").strip()
@@ -421,7 +581,6 @@ def extract_bearer_token(authorization: str | None) -> str:
 
 def validate_api_access_token(token: str) -> dict:
     # Production code validates signature, issuer, audience, expiry, and token version.
-    # The validated claims object is returned here as a placeholder.
     claims = decode_and_verify_jwt_somehow(
         token,
         issuer=EXPECTED_ISSUER,
@@ -431,12 +590,14 @@ def validate_api_access_token(token: str) -> dict:
 
 
 def acquire_graph_token_on_behalf_of(user_access_token: str) -> str:
+    # Create a confidential client that can perform the OBO exchange.
     app = msal.ConfidentialClientApplication(
         client_id=API_CLIENT_ID,
         client_credential=API_CLIENT_SECRET,
         authority=AUTHORITY,
     )
 
+    # Exchange the incoming API token for a second token for Microsoft Graph.
     result = app.acquire_token_on_behalf_of(
         user_assertion=user_access_token,
         scopes=["https://graph.microsoft.com/User.Read"],
@@ -448,9 +609,11 @@ def acquire_graph_token_on_behalf_of(user_access_token: str) -> str:
 
 @app.get("/messages")
 def messages(authorization: str | None = Header(default=None)):
+    # Validate the token originally issued to this API.
     incoming_token = extract_bearer_token(authorization)
     claims = validate_api_access_token(incoming_token)
 
+    # Acquire a different access token for the downstream API call.
     graph_token = acquire_graph_token_on_behalf_of(incoming_token)
 
     return {
@@ -603,25 +766,30 @@ REDIRECT_URI = "http://127.0.0.1:5000/callback"
 SCOPES = ["openid", "profile", "email"]
 
 
+# Encode bytes in the URL-safe format used by JWT and PKCE values.
 def base64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
+# Create a random PKCE verifier for the authorization flow.
 def create_code_verifier() -> str:
     return base64url(secrets.token_bytes(32))
 
 
+# Derive the PKCE challenge sent on the authorization request.
 def create_code_challenge(verifier: str) -> str:
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64url(digest)
 
 
+# Fetch the provider endpoints from the OIDC discovery document.
 def fetch_oidc_config() -> dict:
     response = requests.get(OIDC_CONFIG_URL, timeout=10)
     response.raise_for_status()
     return response.json()
 
 
+# Decode the ID token payload after the token response arrives.
 def decode_jwt_payload(token: str) -> dict:
     parts = token.split(".")
     if len(parts) != 3:
@@ -633,16 +801,19 @@ def decode_jwt_payload(token: str) -> dict:
 
 @app.route("/login")
 def login():
+    # Resolve the authorization endpoint and prepare PKCE and replay-protection values.
     config = fetch_oidc_config()
     verifier = create_code_verifier()
     challenge = create_code_challenge(verifier)
     state = secrets.token_urlsafe(24)
     nonce = secrets.token_urlsafe(24)
 
+    # Keep request-bound values in the server session for callback validation.
     session["code_verifier"] = verifier
     session["state"] = state
     session["nonce"] = nonce
 
+    # Redirect the browser to the provider authorization endpoint.
     params = {
         "client_id": CLIENT_ID,
         "response_type": "code",
@@ -658,6 +829,7 @@ def login():
 
 @app.route("/callback")
 def callback():
+    # Verify that the callback belongs to the login request started earlier.
     if request.args.get("state") != session.get("state"):
         return {"error": "invalid_state"}, 400
 
@@ -666,6 +838,7 @@ def callback():
         return {"error": "missing_code"}, 400
 
     config = fetch_oidc_config()
+    # Exchange the authorization code for tokens.
     token_response = requests.post(
         config["token_endpoint"],
         data={
@@ -681,10 +854,12 @@ def callback():
     token_response.raise_for_status()
     tokens = token_response.json()
 
+    # Inspect ID token claims and confirm the original nonce.
     id_token_claims = decode_jwt_payload(tokens["id_token"])
     if id_token_claims.get("nonce") != session.get("nonce"):
         return {"error": "invalid_nonce"}, 400
 
+    # Store the authenticated user and token state on the backend side.
     session["user"] = {
         "sub": id_token_claims.get("sub"),
         "iss": id_token_claims.get("iss"),
@@ -722,9 +897,11 @@ JWKS_URL = "https://issuer.example.com/.well-known/jwks.json"
 
 
 def validate_id_token(id_token: str, expected_nonce: str) -> dict:
+    # Download the provider's signing keys and pick the matching key for this token.
     jwk_client = PyJWKClient(JWKS_URL)
     signing_key = jwk_client.get_signing_key_from_jwt(id_token)
 
+    # Verify signature and core registered claims.
     claims = jwt.decode(
         id_token,
         signing_key.key,
@@ -736,6 +913,7 @@ def validate_id_token(id_token: str, expected_nonce: str) -> dict:
         },
     )
 
+    # Confirm the ID token belongs to the original login request.
     if claims.get("nonce") != expected_nonce:
         raise ValueError("Invalid nonce")
 
@@ -881,6 +1059,7 @@ import requests
 
 
 def refresh_access_token(token_endpoint: str, refresh_token: str) -> dict:
+    # Exchange the refresh token for a new token response.
     response = requests.post(
         token_endpoint,
         data={
@@ -924,16 +1103,19 @@ from flask import session
 
 
 def get_valid_access_token(token_endpoint: str) -> str:
+    # Reuse the current access token until it is close to expiry.
     access_token = session.get("access_token")
     expires_at = session.get("access_token_expires_at", 0)
 
     if access_token and time.time() < expires_at - 30:
         return access_token
 
+    # Fall back to the stored refresh token when the access token is no longer usable.
     refresh_token = session.get("refresh_token")
     if not refresh_token:
         raise RuntimeError("No refresh token in session")
 
+    # Request a fresh access token from the token endpoint.
     response = requests.post(
         token_endpoint,
         data={
@@ -947,9 +1129,11 @@ def get_valid_access_token(token_endpoint: str) -> str:
     response.raise_for_status()
     tokens = response.json()
 
+    # Update the session with the new token lifetime information.
     session["access_token"] = tokens["access_token"]
     session["access_token_expires_at"] = time.time() + int(tokens.get("expires_in", 3600))
 
+    # Replace the refresh token if the provider rotated it.
     if "refresh_token" in tokens:
         session["refresh_token"] = tokens["refresh_token"]
 
