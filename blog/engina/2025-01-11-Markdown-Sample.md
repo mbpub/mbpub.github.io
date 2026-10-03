@@ -150,6 +150,8 @@ sequenceDiagram
 
 ## Code blocks
 
+Fenced code blocks use matching backtick or tilde delimiters. When a fenced example contains another fenced block, the outer fence must be longer than any fence used inside it; `~~~~` also works as an outer fence.
+
 ### JavaScript
 
 ```javascript
