@@ -217,7 +217,7 @@ Text is the natural medium of LLMs, but large text corpora still need preprocess
 
 A text pipeline normally performs ingestion, normalization, chunking, metadata extraction, indexing, and freshness tracking. Query access is then exposed through tools that return narrow, attributable slices of the corpus.
 
-Retrieval-Augmented Generation (RAG) commonly uses vector embeddings and a database or index that stores:
+[Retrieval-Augmented Generation (RAG)](https://arxiv.org/abs/2005.11401) commonly uses vector embeddings and a database or index that stores:
 
 * chunk embeddings
 * chunk metadata
