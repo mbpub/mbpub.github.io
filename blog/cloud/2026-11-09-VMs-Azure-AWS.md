@@ -57,6 +57,8 @@ For a VM example to stay operational beyond the first boot, these pieces usually
 | private connectivity to platform services | keeps supported traffic private | private endpoints | VPC endpoints |
 | identity and authorization | removes embedded credentials | managed identity and RBAC | IAM role and policy |
 | application secrets | centralizes secret values | Key Vault with RBAC | Secrets Manager with IAM policy |
+| public DNS and TLS | publishes the public hostname and terminates HTTPS | Azure DNS and Application Gateway certificate binding | Route 53 public record and ACM on ALB |
+| scaling policy | adjusts instance count from load signals | Azure Monitor autoscale | Auto Scaling policy or target tracking |
 | application telemetry | keeps request, dependency, and error visibility | Application Insights and Azure Monitor | CloudWatch Logs and CloudWatch metrics |
 | bootstrap | installs packages and app configuration at first boot | cloud-init or Custom Script Extension | user data |
 | health and replacement | removes failed instances from service | probes and VMSS health | target group health checks and Auto Scaling |
@@ -73,15 +75,18 @@ For the Azure half, the compact production-style shape is:
 - one resource group
 - one VNet with `agw`, `app`, and `private-endpoints` subnets
 - one public Application Gateway for HTTP or HTTPS ingress
+- one public DNS record for the application hostname
 - one private VM or VM Scale Set in the app subnet
 - one NSG per subnet or per workload boundary
 - one NAT Gateway when the private VM subnet needs outbound internet access without public IPs
 - one storage account with Azure Files
 - one Service Bus namespace with one queue
 - one Key Vault for application secrets
+- one TLS certificate for HTTPS on Application Gateway
 - private endpoints for Azure Files and Service Bus
 - private DNS zones linked to the VNet
 - one system-assigned managed identity on the VM or VMSS
+- one autoscale setting for the VM Scale Set
 - one Application Insights resource and one Log Analytics workspace for telemetry and guest logs
 
 ### Azure reading path
@@ -95,7 +100,9 @@ Read the deployment in this order:
 5. storage and messaging resources
 6. private endpoints and private DNS zones
 7. managed identity, Key Vault access, and role assignments
-8. bootstrap, diagnostics, and telemetry
+8. bootstrap, Azure Files mount details, diagnostics, and telemetry
+9. public DNS and HTTPS listener or certificate binding
+10. autoscale settings
 
 ### Azure resource mapping
 
@@ -111,6 +118,8 @@ Read the deployment in this order:
 | message queue | `Microsoft.ServiceBus/namespaces/queues` |
 | private service path | `Microsoft.Network/privateEndpoints` |
 | secret store | `Microsoft.KeyVault/vaults` |
+| public DNS and TLS | `Microsoft.Network/dnsZones` and Application Gateway HTTPS listener configuration |
+| scaling policy | `Microsoft.Insights/autoscalesettings` |
 | application telemetry | `microsoft.insights/components` and `Microsoft.OperationalInsights/workspaces` |
 
 ### Azure portal direct access
@@ -205,10 +214,28 @@ az network nat gateway create \
   --name nat-vm-demo \
   --public-ip-addresses pip-nat
 
+az network nsg create \
+  --resource-group rg-vm-demo \
+  --name nsg-app
+
+az network nsg rule create \
+  --resource-group rg-vm-demo \
+  --nsg-name nsg-app \
+  --name allow-http-from-agw \
+  --priority 100 \
+  --direction Inbound \
+  --access Allow \
+  --protocol Tcp \
+  --source-address-prefixes 10.40.1.0/24 \
+  --source-port-ranges '*' \
+  --destination-address-prefixes '*' \
+  --destination-port-ranges 80
+
 az network vnet subnet update \
   --resource-group rg-vm-demo \
   --vnet-name vnet-vm-demo \
   --name snet-app \
+  --network-security-group nsg-app \
   --nat-gateway nat-vm-demo
 
 az network public-ip create \
@@ -286,6 +313,32 @@ az servicebus queue create \
   --namespace-name sb-vm-demo \
   --name jobs
 ```
+
+Minimal `cloud-init.yaml` for the `--custom-data` file:
+
+```yaml
+#cloud-config
+package_update: true
+packages:
+  - nginx
+  - cifs-utils
+write_files:
+  - path: /var/www/html/index.html
+    permissions: '0644'
+    content: |
+      vm-demo app
+  - path: /var/www/html/health
+    permissions: '0644'
+    content: |
+      ok
+runcmd:
+  - systemctl enable nginx
+  - systemctl restart nginx
+  - mkdir -p /mnt/appshare
+  - printf "FILE_SHARE_HOST=stvmdemoweu001.file.core.windows.net\nSERVICEBUS_HOST=sb-vm-demo.servicebus.windows.net\n" > /etc/vm-demo.env
+```
+
+That bootstrap matches the Application Gateway backend HTTP settings on port `80` and the `/health` probe path.
 
 Private connectivity and name resolution:
 
@@ -778,8 +831,20 @@ var cloudInit = '''
 #cloud-config
 package_update: true
 packages:
+  - nginx
   - cifs-utils
+write_files:
+  - path: /var/www/html/index.html
+    permissions: '0644'
+    content: |
+      vm-demo app
+  - path: /var/www/html/health
+    permissions: '0644'
+    content: |
+      ok
 runcmd:
+  - systemctl enable nginx
+  - systemctl restart nginx
   - mkdir -p /mnt/appshare
   - printf "FILE_SHARE_HOST=${fileShareFqdn}\nSERVICEBUS_HOST=${serviceBusFqdn}\n" > /etc/vm-demo.env
 '''
@@ -1022,14 +1087,17 @@ For the AWS half, the compact production-style shape is:
 - two private subnets for EC2 instances
 - one Auto Scaling group from one launch template
 - one ALB for HTTP or HTTPS ingress
+- one public DNS record for the application hostname
 - one security group for the ALB and one for the app instances
 - one NAT Gateway when private instances need outbound internet access
 - one Route 53 private hosted zone
 - one EFS file system with mount targets in the private subnets
 - one SQS queue
 - one Secrets Manager secret for application credentials or connection values
+- one ACM certificate for HTTPS on the ALB
 - one instance profile with IAM permissions
 - VPC endpoints where service access should stay private
+- one scaling policy for the Auto Scaling group
 - one CloudWatch log group and metrics or alarms for observability
 
 ### AWS reading path
@@ -1042,8 +1110,10 @@ Read the deployment in this order:
 4. launch template and Auto Scaling group
 5. EFS and mount targets
 6. SQS and VPC endpoints
-7. Route 53 private hosted zone
-8. IAM role, Secrets Manager access, user data, and CloudWatch or SSM integration
+7. Route 53 private and public DNS records
+8. IAM role, Secrets Manager access, and user data
+9. ACM certificate and HTTPS listener
+10. scaling policy and CloudWatch or SSM integration
 
 ### AWS resource mapping
 
@@ -1059,6 +1129,8 @@ Read the deployment in this order:
 | queue | `AWS::SQS::Queue` |
 | private service path | `AWS::EC2::VPCEndpoint` |
 | secret store | `AWS::SecretsManager::Secret` |
+| public DNS and TLS | `AWS::Route53::RecordSet`, `AWS::CertificateManager::Certificate`, and ALB HTTPS listener |
+| scaling policy | `AWS::AutoScaling::ScalingPolicy` |
 | application telemetry | `AWS::Logs::LogGroup` and CloudWatch alarms |
 
 ### AWS console direct access
@@ -1303,7 +1375,7 @@ aws ec2 create-launch-template \
     "InstanceType":"t3.small",
     "IamInstanceProfile":{"Name":"ec2-vm-demo"},
     "SecurityGroupIds":["sg-app"],
-    "UserData":"IyEvYmluL2Jhc2gKZG5mIC15IHVwZGF0ZSB8fCB5dW0gLXkgdXBkYXRlCm1rZGlyIC1wIC9tbnQvYXBwc2hhcmUK"
+    "UserData":"<base64-encoded-user-data-web.sh>"
   }'
 
 aws autoscaling create-auto-scaling-group \
@@ -1315,6 +1387,26 @@ aws autoscaling create-auto-scaling-group \
   --vpc-zone-identifier subnet-private-a,subnet-private-b \
   --target-group-arns arn:aws:elasticloadbalancing:eu-west-1:123456789012:targetgroup/tg-vm-demo/abc123
 ```
+
+Minimal `user-data-web.sh` before Base64 encoding:
+
+```bash
+#!/bin/bash
+set -eux
+FILE_SYSTEM_ID="<file-system-id>"
+QUEUE_URL="<queue-url>"
+dnf -y update || yum -y update
+dnf -y install nginx amazon-efs-utils || yum -y install nginx amazon-efs-utils
+mkdir -p /mnt/appshare
+mount -t efs "${FILE_SYSTEM_ID}":/ /mnt/appshare
+printf 'vm-demo app\n' > /usr/share/nginx/html/index.html
+printf 'ok\n' > /usr/share/nginx/html/health
+printf "QUEUE_URL=${QUEUE_URL}\n" > /etc/vm-demo.env
+systemctl enable nginx
+systemctl restart nginx
+```
+
+That bootstrap matches the ALB listener and target group on port `80`, with the health check path set to `/health`.
 
 Private service access and DNS:
 
@@ -1884,11 +1976,16 @@ Resources:
         UserData:
           Fn::Base64: !Sub |
             #!/bin/bash
+            set -eux
             dnf -y update || yum -y update
-            dnf -y install amazon-efs-utils || yum -y install amazon-efs-utils
+            dnf -y install nginx amazon-efs-utils || yum -y install nginx amazon-efs-utils
             mkdir -p /mnt/appshare
             mount -t efs ${FileSystemId}:/ /mnt/appshare
+            printf 'vm-demo app\n' > /usr/share/nginx/html/index.html
+            printf 'ok\n' > /usr/share/nginx/html/health
             printf "QUEUE_URL=${QueueUrl}\n" > /etc/vm-demo.env
+            systemctl enable nginx
+            systemctl restart nginx
 
   AppAsg:
     Type: AWS::AutoScaling::AutoScalingGroup
@@ -2069,18 +2166,115 @@ For this post's scope, the compact model is:
 
 This is less symmetric than the secret-access example because Azure commonly separates application telemetry in Application Insights from guest log collection in Azure Monitor, while AWS uses CloudWatch for both logs and metrics.
 
+## Public DNS and HTTPS
+
+The web-server path is complete only after the public hostname resolves to the internet-facing gateway or load balancer and HTTPS is terminated there.
+
+| Cloud | Public DNS | Certificate source | HTTPS termination point |
+|---|---|---|---|
+| Azure | [Azure DNS](https://learn.microsoft.com/azure/dns/dns-overview) or another public DNS provider with an `A` record to the Application Gateway public IP | [Key Vault certificate integration for Application Gateway](https://learn.microsoft.com/azure/application-gateway/key-vault-certs) or uploaded PFX | Application Gateway listener on port `443` |
+| AWS | [Route 53 public hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/AboutHZWorkingWith.html) with an alias record to the ALB | [AWS Certificate Manager](https://docs.aws.amazon.com/acm/latest/userguide/acm-overview.html) | ALB listener on port `443` |
+
+Compact shape:
+
+1. create a public DNS record for `app.example.com`
+2. attach a certificate for that hostname
+3. terminate HTTPS on Application Gateway or ALB
+4. forward decrypted HTTP traffic to the VM instances on port `80`
+
+That keeps the VM or VM Scale Set private while the gateway or load balancer owns the public entry point, hostname, and certificate lifecycle.
+
+## Autoscaling rules
+
+The VM-set example is more complete when the instance count can change from a metric instead of staying fixed.
+
+Azure VM Scale Set autoscale with CPU-based scale-out and scale-in:
+
+```bash
+az monitor autoscale create \
+  --resource-group rg-vm-demo \
+  --resource vmss-app \
+  --resource-type Microsoft.Compute/virtualMachineScaleSets \
+  --name autoscale-vm-demo \
+  --min-count 2 \
+  --max-count 6 \
+  --count 2
+
+az monitor autoscale rule create \
+  --resource-group rg-vm-demo \
+  --autoscale-name autoscale-vm-demo \
+  --condition "Percentage CPU > 70 avg 5m" \
+  --scale out 1
+
+az monitor autoscale rule create \
+  --resource-group rg-vm-demo \
+  --autoscale-name autoscale-vm-demo \
+  --condition "Percentage CPU < 30 avg 10m" \
+  --scale in 1
+```
+
+AWS Auto Scaling target tracking on average CPU:
+
+```bash
+aws autoscaling put-scaling-policy \
+  --auto-scaling-group-name asg-vm-demo \
+  --policy-name cpu-target-60 \
+  --policy-type TargetTrackingScaling \
+  --target-tracking-configuration '{
+    "PredefinedMetricSpecification": {
+      "PredefinedMetricType": "ASGAverageCPUUtilization"
+    },
+    "TargetValue": 60.0
+  }'
+```
+
+These rules sit above the existing health checks. The load balancer decides whether an instance can serve traffic, while the autoscale policy decides how many instances should exist.
+
+## Azure Files mount details on Linux
+
+The AWS half already mounts EFS in user data. The Azure half needs one additional detail when the VM should mount the file share on Linux.
+
+The compact Linux path in this example is:
+
+1. keep the Azure Files endpoint private with the existing private endpoint and DNS zone
+2. store the storage account key in Key Vault
+3. let the VM managed identity read that secret from Key Vault
+4. mount the share over SMB with `mount.cifs`
+
+Minimal mount step after retrieving the storage account key from Key Vault:
+
+```bash
+STORAGE_ACCOUNT="stvmdemoweu001"
+STORAGE_KEY="<storage-account-key-from-key-vault>"
+
+mkdir -p /etc/smbcredentials
+cat > /etc/smbcredentials/${STORAGE_ACCOUNT}.cred <<EOF
+username=${STORAGE_ACCOUNT}
+password=${STORAGE_KEY}
+EOF
+chmod 600 /etc/smbcredentials/${STORAGE_ACCOUNT}.cred
+
+mkdir -p /mnt/appshare
+mount -t cifs //${STORAGE_ACCOUNT}.file.core.windows.net/appshare /mnt/appshare \
+  -o vers=3.1.1,credentials=/etc/smbcredentials/${STORAGE_ACCOUNT}.cred,serverino,nosharesock,mfsymlinks,dir_mode=0770,file_mode=0660
+```
+
+This is the simplest Linux mount pattern to pair with the rest of the post. The managed identity is used to reach Key Vault; the SMB mount itself still presents the storage account credential to Azure Files. The Linux mount details are documented in [Mount SMB Azure file share on Linux](https://learn.microsoft.com/azure/storage/files/storage-how-to-use-files-linux).
+
 ## Side-by-side design rules
 
 | Rule | Azure | AWS |
 |---|---|---|
 | keep compute private | VM or VMSS without public IP | EC2 or ASG in private subnets |
 | keep ingress public and isolated | Application Gateway or public Load Balancer in its own subnet | ALB or NLB in public subnets |
+| bind a public hostname and certificate at the edge | public DNS record and Application Gateway HTTPS listener | Route 53 public record and ALB HTTPS listener |
 | scale the same image | VM Scale Set model | launch template plus Auto Scaling group |
+| scale instance count from metrics | Azure Monitor autoscale | Auto Scaling target tracking or step scaling |
 | use identity, not embedded secrets | managed identity | IAM role and instance profile |
 | read secrets from a managed service | Key Vault through managed identity | Secrets Manager through the EC2 role |
 | keep application telemetry outside the VM | Application Insights and Azure Monitor | CloudWatch and CloudWatch Logs |
 | use explicit private name resolution | Private DNS zones linked to the VNet | Route 53 private hosted zone linked to the VPC |
-| keep shared file access inside the network | private endpoint plus Azure Files DNS mapping | EFS mount targets in app subnets |
+| keep shared file access inside the network | private endpoint plus Azure Files DNS mapping, then SMB mount from the VM | EFS mount targets in app subnets and mount from user data |
 | keep queue access private where supported | Service Bus private endpoint | SQS VPC endpoint |
 | make health visible to the ingress tier | Application Gateway probe or Load Balancer probe | target group health checks |
 
@@ -2095,7 +2289,9 @@ For both clouds, the short study sequence is:
 5. add shared file storage
 6. add queue access
 7. add private DNS and private connectivity
-8. add identity, bootstrap, health checks, and diagnostics
+8. add identity, secrets, and storage mount details
+9. add public DNS, HTTPS, and health checks
+10. add autoscaling, diagnostics, and telemetry
 
 That order keeps the model stable while the example grows from one instance into a small multi-instance application layout.
 
@@ -2108,9 +2304,11 @@ The same infrastructure shape appears in both clouds:
 - shared file storage
 - queue-based messaging
 - secret retrieval through instance identity
+- public DNS and HTTPS at the edge
 - private DNS and private service access
 - identity-based authorization
+- autoscaling from platform metrics
 - application telemetry and instance logs
 - health, bootstrap, and operations resources
 
-The Azure implementation centers on VNet, Application Gateway, VM Scale Set, private endpoints, Private DNS zones, Azure Files, Service Bus, Key Vault, and Application Insights. The AWS implementation centers on VPC, ALB, Auto Scaling group, VPC endpoints, Route 53 private hosted zones, EFS, SQS, Secrets Manager, and CloudWatch.
+The Azure implementation centers on VNet, Application Gateway, VM Scale Set, private endpoints, Private DNS zones, Azure Files, Service Bus, Key Vault, Azure DNS, autoscale settings, and Application Insights. The AWS implementation centers on VPC, ALB, Auto Scaling group, VPC endpoints, Route 53 hosted zones, EFS, SQS, Secrets Manager, scaling policies, ACM, and CloudWatch.
