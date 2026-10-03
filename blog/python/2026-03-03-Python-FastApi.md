@@ -411,6 +411,94 @@ The last approach removes part of the mapping layer and can avoid creating a sep
 
 This section shows how request processing, dependencies, and service objects can be organized.
 
+### Route handlers and HTTP verbs
+
+FastAPI maps HTTP verbs directly to route decorators such as `@app.get(...)`, `@app.post(...)`, `@app.put(...)`, `@app.patch(...)`, and `@app.delete(...)`.
+
+A compact CRUD-style example looks like this:
+
+```python
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+class UserCreate(BaseModel):
+    email: str
+    full_name: str
+
+class UserRead(UserCreate):
+    id: int
+
+fake_db: dict[int, UserRead] = {}
+
+@router.get("/{user_id}", response_model=UserRead)
+async def get_user(user_id: int) -> UserRead:
+    user = fake_db.get(user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+@router.post("/", response_model=UserRead, status_code=201)
+async def create_user(payload: UserCreate) -> UserRead:
+    # FastAPI reads the JSON request body and validates it as `UserCreate`.
+    user = UserRead(id=len(fake_db) + 1, **payload.model_dump())
+    fake_db[user.id] = user
+    return user
+
+@router.put("/{user_id}", response_model=UserRead)
+async def replace_user(user_id: int, payload: UserCreate) -> UserRead:
+    if user_id not in fake_db:
+        raise HTTPException(status_code=404, detail="User not found")
+    user = UserRead(id=user_id, **payload.model_dump())
+    fake_db[user_id] = user
+    return user
+
+@router.delete("/{user_id}", status_code=204)
+async def delete_user(user_id: int) -> None:
+    fake_db.pop(user_id, None)
+```
+
+In that example:
+
+- `GET` reads data and usually takes identifiers from the path or filters from the query string
+- `POST` creates a new resource and commonly reads a JSON request body into a DTO
+- `PUT` replaces a resource with a full request body
+- `PATCH` is usually used for partial updates
+- `DELETE` removes a resource and often returns no body
+
+FastAPI decides where values come from based on the function signature:
+
+- path parameters such as `user_id: int` come from the route path
+- simple scalar values not in the path are usually read from the query string
+- Pydantic models such as `payload: UserCreate` are read from the JSON request body
+- header values can be read with `Header(...)`
+
+Example with path, query, body, and headers together:
+
+```python
+from fastapi import Header
+
+class MessageCreate(BaseModel):
+    text: str
+
+@router.post("/{user_id}/messages")
+async def create_message(
+    user_id: int,
+    notify: bool = False,
+    payload: MessageCreate,
+    correlation_id: str | None = Header(default=None, alias="X-Correlation-ID"),
+) -> dict[str, str | bool | int]:
+    return {
+        "user_id": user_id,
+        "notify": notify,
+        "text": payload.text,
+        "correlation_id": correlation_id,
+    }
+```
+
+Here `user_id` comes from the path, `notify` comes from the query string, `payload` comes from the JSON body, and `correlation_id` comes from the `X-Correlation-ID` request header.
+
 ### Dependency injection in FastAPI
 
 FastAPI dependencies provide a structured way to supply shared runtime objects to route handlers.
