@@ -31,6 +31,6 @@
   {"path":"development/2026-02-14-MongoDB-Aggregations-For-TimeSeries.md","title":"MongoDB aggregations for time series","date":"2026-02-14","tags":["mongodb","aggregation","timeseries"]},
   {"path":"development/2026-02-12-LLM-Chat-With-RAG.md","title":"Multi-model chat and local RAG with Microsoft.Extensions.AI","date":"2026-02-12","tags":["csharp","dotnet","llm","rag","microsoft-extensions-ai","csharp"]},
   {"path":"development/2026-02-02-Vue-in-Browser.md","title":"Vue SPA in the Browser Without Node.js","date":"2026-02-02","tags":["vue","javascript","spa"]},
-  {"path":"development/2026-01-10-Multi-Temporal-TimeSeries.md","title":"Multi-Temporal Time Series in SQL","date":"2026-01-10","tags":["sql","duckdb","time-series"]},
+  {"path":"development/2026-01-10-Multi-Temporal-TimeSeries.md","title":"Multi-Temporal Time Series in SQL","date":"2026-01-10","tags":["sql","duckdb","timeseries"]},
   {"path":"engina/2025-01-11-Markdown-Sample.md","title":"Markdown Sample","date":"2025-01-11","tags":["markdown","engina"]},
   {"path":"engina/2025-01-10-Using-Engina-MD.md","title":"Using Engina-MD","date":"2025-01-10","tags":["engina"]}]
