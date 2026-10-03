@@ -565,7 +565,7 @@ copilot
 
 ## Appendix: Using Charm Crush
 
-[Charm Crush](https://github.com/charmbracelet/crush) can be configured to use the same Azure Foundry endpoint family. On Windows, one installation layout is to keep the binary and local language servers under `C:\tools\crush` and keep the user config in `C:\Users\d7\.config\crush\crushrc`.
+[Charm Crush](https://github.com/charmbracelet/crush) can be configured to use the same Azure Foundry endpoint family. On Windows, one installation layout is to keep the binary and local language servers under `C:\tools\crush` and keep the user config in `C:\Users\<user>\.config\crush\crushrc`.
 
 A minimal provider and model setup in `crushrc` is:
 
@@ -595,6 +595,8 @@ option ui diff unified
 option metrics false
 option default-providers false
 option provider-auto-update false
+option attribution-trailer-style co-authored-by none
+option attribution-generated-with false
 
 permissions allow ls grep rg curl find
 
