@@ -10,6 +10,8 @@ This pattern is useful when the runtime is hosted as a regular ASP.NET Core appl
 
 ## Runtime contract and state
 
+Modeling durable functions as a HTTP server runtime.
+
 ### Durable-style HTTP contract
 
 The minimal HTTP contract follows the same shape as a durable HTTP starter described in the [Durable Functions HTTP features documentation](https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-http-features):
@@ -132,6 +134,8 @@ public sealed class TaskRuntimeController : ControllerBase
 ```
 
 ## MongoDB-backed execution model
+
+This section explain use of MongoDB as queue storage for durable functions state.
 
 ### Queue and durable state in one MongoDB collection
 
@@ -414,6 +418,8 @@ public sealed record TaskExecutionContext
 ```
 
 ## Operations and performance
+
+The durable function runtime must be performant to handle function execution state look up, in any machine node, in the case of horizontal scaling of the runtime.
 
 ### Performance characteristics
 
