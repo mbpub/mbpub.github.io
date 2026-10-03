@@ -182,61 +182,6 @@ Select the model with `--model deepseek/deepseek-flash` when using `providers.js
 
 DeepSeek also documents `deepseek-v4-pro` on the same Responses API endpoint. For that model, replace `deepseek-flash` with `deepseek-v4-pro`. The DeepSeek Responses API guide documents image input for `deepseek-flash`.
 
-## Appendix: Using Hax with Azure OpenAI-compatible endpoints
-
-The [Hax provider documentation](https://usehax.dev/man/hax-providers.7.html) states that for an OpenAI-shaped endpoint elsewhere, such as Azure OpenAI-compatible `/openai/v1/...` endpoints, Hax uses either a custom provider in `config.json` or the one-off `openai-compatible` provider. The examples below use the `openai.azure.com` host family; the same pattern also applies to `services.ai.azure.com` when that resource exposes `/openai/v1`.
-
-For a persistent setup, add a custom provider to `config.json`:
-
-```json
-{
-  "providers": {
-    "azure-foundry": {
-      "display_name": "Azure Foundry",
-      "api": "openai-responses",
-      "base_url": "https://<your-resource>.openai.azure.com/openai/v1",
-      "api_key_env": "AZURE_OPENAI_API_KEY",
-      "system_message": "developer"
-    }
-  }
-}
-```
-
-With that provider configured, select the Azure deployment name as the model:
-
-```bash
-export AZURE_OPENAI_API_KEY=...
-hax --provider=azure-foundry --model=<deployment-id>
-```
-
-The same documentation also defines a one-off `openai-compatible` provider for quick tests and scripts. For Azure OpenAI-compatible Responses endpoints, set the base URL, API key, and Responses dialect explicitly:
-
-```bash
-export HAX_PROVIDER=openai-compatible
-export HAX_OPENAI_DISPLAY_NAME="Azure Foundry"
-export HAX_OPENAI_BASE_URL="https://<your-resource>.openai.azure.com/openai/v1"
-export HAX_OPENAI_API_KEY=...
-export HAX_OPENAI_API=responses
-export HAX_OPENAI_SYSTEM_MESSAGE=developer
-export HAX_MODEL=<deployment-id>
-
-hax
-```
-
-In both configurations, `<deployment-id>` is the Azure deployment alias passed as the OpenAI-compatible `model` value. Hax documents `system_message=developer` for proxies in front of OpenAI models so the system prompt is sent in the developer-message form used by recent GPT models.
-
-To get `@`+TAB work in `hax` we need to install `fxf`
-
-```bash
-sudo apt install fzf
-```
-
-And to avoid `Failed to open /dev/tty` if used with `inclus`, we need to use:
-
-```bash
-incus exec -t copilot-dev -- runuser -l dev -c 'script -q -c "bash -ic hax" /dev/null'
-```
-
 ## Appendix: Docker SBX for Copilot CLI
 
 [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) provides an `sbx` CLI for running tools such as Copilot inside a containerized sandbox. The Docker documentation for installation, the Copilot agent page, credentials, environment files, and settings is:
