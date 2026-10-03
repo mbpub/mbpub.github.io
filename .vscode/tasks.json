@@ -6,7 +6,7 @@
         {
             "label": "bash: commit",
             "type": "process",
-            "command": "C:\\Program Files\\Git\\bin\\bash.exe",
+            "command": "bash",
             "args": [
                 "-lc",
                 "./code/bash/commit.sh"
@@ -14,12 +14,15 @@
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "windows": {
+                "command": "C:\\Program Files\\Git\\bin\\bash.exe"
+            }
         },
         {
             "label": "bash: index",
             "type": "process",
-            "command": "C:\\Program Files\\Git\\bin\\bash.exe",
+            "command": "bash",
             "args": [
                 "-lc",
                 "./code/bash/index.sh"
@@ -27,12 +30,15 @@
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "windows": {
+                "command": "C:\\Program Files\\Git\\bin\\bash.exe"
+            }
         },
         {
             "label": "bash: push",
             "type": "process",
-            "command": "C:\\Program Files\\Git\\bin\\bash.exe",
+            "command": "bash",
             "args": [
                 "-lc",
                 "./code/bash/push.sh"
@@ -40,7 +46,10 @@
             "options": {
                 "cwd": "${workspaceFolder}"
             },
-            "problemMatcher": []
+            "problemMatcher": [],
+            "windows": {
+                "command": "C:\\Program Files\\Git\\bin\\bash.exe"
+            }
         }
     ]
 }
