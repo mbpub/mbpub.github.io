@@ -588,13 +588,18 @@ That can be followed by local options and manual LSP registration:
 ```bash
 option debug false
 option debug-lsp false
-default-providers false
-permissions allow ls grep rg curl find
 option ui images true
 option ui mouse true
 option ui diff unified
 
+option metrics false
+option default-providers false
+option provider-auto-update false
+
+permissions allow ls grep rg curl find
+
 if [[ -n "$MSYSTEM" ]]; then
+    # Running with Git for Windows environment
     option coreutils system
 fi
 
@@ -671,9 +676,8 @@ A Git Bash helper function in `~/.bashrc` can wrap the telemetry-related environ
 
 ```bash
 crush1() {
-  export DO_NOT_TRACK=t1
-  export CRUSH_DISABLE_METRICS=1
-
+  export DO_NOT_TRACK=1
+  
   /c/tools/crush/crush.exe "$@"
 }
 ```
