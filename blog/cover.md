@@ -1,6 +1,6 @@
 # Welcome
 
-A collection of personal software and cloud notes, kept as technical reference.
+A collection of personal software and cloud notes kept as technical reference.
 
 ![mbpub](./images/cover.jpg =640x)
 
