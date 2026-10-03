@@ -6,18 +6,6 @@
   <description>mbpub latest posts</description>
   <lastBuildDate>Thu, 10 Dec 2026 00:00:00 UTC</lastBuildDate>
   <item>
-    <title>Python FastAPI</title>
-    <link>https://mbpub.github.io/#blog/python/2026-12-02-Python-FastApi.md</link>
-    <guid>https://mbpub.github.io/#blog/python/2026-12-02-Python-FastApi.md</guid>
-    <pubDate>Wed, 02 Dec 2026 00:00:00 UTC</pubDate>
-  </item>
-  <item>
-    <title>Python with Uv</title>
-    <link>https://mbpub.github.io/#blog/python/2026-12-01-Python-With-Uv.md</link>
-    <guid>https://mbpub.github.io/#blog/python/2026-12-01-Python-With-Uv.md</guid>
-    <pubDate>Tue, 01 Dec 2026 00:00:00 UTC</pubDate>
-  </item>
-  <item>
     <title>Azure Bicep</title>
     <link>https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md</link>
     <guid>https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md</guid>
@@ -34,6 +22,18 @@
     <link>https://mbpub.github.io/#blog/cloud/2026-11-01-Azure-DevOps-Pipelines.md</link>
     <guid>https://mbpub.github.io/#blog/cloud/2026-11-01-Azure-DevOps-Pipelines.md</guid>
     <pubDate>Sun, 01 Nov 2026 00:00:00 UTC</pubDate>
+  </item>
+  <item>
+    <title>AWS Cognito with FastAPI and Vue SPA</title>
+    <link>https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md</link>
+    <guid>https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md</guid>
+    <pubDate>Tue, 13 Oct 2026 00:00:00 UTC</pubDate>
+  </item>
+  <item>
+    <title>Azure Entra ID App Registrations</title>
+    <link>https://mbpub.github.io/#blog/cloud/2026-10-12-Azure-Entra-ID-Apps.md</link>
+    <guid>https://mbpub.github.io/#blog/cloud/2026-10-12-Azure-Entra-ID-Apps.md</guid>
+    <pubDate>Mon, 12 Oct 2026 00:00:00 UTC</pubDate>
   </item>
 </channel>
 </rss>

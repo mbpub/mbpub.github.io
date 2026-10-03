@@ -3,11 +3,6 @@
 
 ## 2026
 
-### December
-
-- 2026-12-02 - [Python FastAPI](<python/2026-12-02-Python-FastApi.md>)
-- 2026-12-01 - [Python with Uv](<python/2026-12-01-Python-With-Uv.md>)
-
 ### November
 
 - 2026-11-08 - [Azure Bicep](<cloud/2026-11-08-Azure-Bicep.md>)
@@ -50,8 +45,10 @@
 
 ### March
 
-- 2026-03-02 - [Docker Commands and Dockerfile Basics](<cloud/2026-03-02-Docker.md>)
-- 2026-03-01 - [YAML syntax primer](<cloud/2026-03-01-Yaml-Primer.md>)
+- 2026-03-12 - [Docker Commands and Dockerfile Basics](<cloud/2026-03-12-Docker.md>)
+- 2026-03-10 - [YAML syntax primer](<cloud/2026-03-10-Yaml-Primer.md>)
+- 2026-03-03 - [Python FastAPI](<python/2026-03-03-Python-FastApi.md>)
+- 2026-03-02 - [Python with Uv](<python/2026-03-02-Python-With-Uv.md>)
 
 ### February
 

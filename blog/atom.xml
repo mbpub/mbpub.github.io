@@ -6,18 +6,6 @@
   <link href="https://mbpub.github.io/blog/atom.xml" rel="self" />
   <updated>2026-12-10T00:00:00Z</updated>
   <entry>
-    <title>Python FastAPI</title>
-    <id>https://mbpub.github.io/#blog/python/2026-12-02-Python-FastApi.md</id>
-    <link href="https://mbpub.github.io/#blog/python/2026-12-02-Python-FastApi.md" />
-    <updated>2026-12-02T00:00:00Z</updated>
-  </entry>
-  <entry>
-    <title>Python with Uv</title>
-    <id>https://mbpub.github.io/#blog/python/2026-12-01-Python-With-Uv.md</id>
-    <link href="https://mbpub.github.io/#blog/python/2026-12-01-Python-With-Uv.md" />
-    <updated>2026-12-01T00:00:00Z</updated>
-  </entry>
-  <entry>
     <title>Azure Bicep</title>
     <id>https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md</id>
     <link href="https://mbpub.github.io/#blog/cloud/2026-11-08-Azure-Bicep.md" />
@@ -34,5 +22,17 @@
     <id>https://mbpub.github.io/#blog/cloud/2026-11-01-Azure-DevOps-Pipelines.md</id>
     <link href="https://mbpub.github.io/#blog/cloud/2026-11-01-Azure-DevOps-Pipelines.md" />
     <updated>2026-11-01T00:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>AWS Cognito with FastAPI and Vue SPA</title>
+    <id>https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md</id>
+    <link href="https://mbpub.github.io/#blog/cloud/2026-10-13-AWS-Cognito.md" />
+    <updated>2026-10-13T00:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>Azure Entra ID App Registrations</title>
+    <id>https://mbpub.github.io/#blog/cloud/2026-10-12-Azure-Entra-ID-Apps.md</id>
+    <link href="https://mbpub.github.io/#blog/cloud/2026-10-12-Azure-Entra-ID-Apps.md" />
+    <updated>2026-10-12T00:00:00Z</updated>
   </entry>
 </feed>
