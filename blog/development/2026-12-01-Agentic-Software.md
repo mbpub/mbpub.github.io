@@ -431,6 +431,104 @@ The same distributed-system concerns therefore apply:
 
 Agents need to operate inside these constraints, not outside them. If an agent can trigger external actions, the surrounding runtime must make repeated execution safe or explicitly block unsafe retries.
 
+## Protocols and Interoperability
+
+As agentic systems move across process, product, and organization boundaries, protocol design becomes part of the system architecture. The protocol defines message structure, capability discovery, state transfer, tool invocation shape, and the trust boundary between participants.
+
+Several protocol families now cover different integration edges:
+
+| Protocol | Primary boundary | Main focus |
+| --- | --- | --- |
+| [Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-started/introduction) | agent client to agent service | standard request and response flow for invoking agents from clients and developer tools |
+| [Agent2Agent (A2A)](https://a2a-protocol.org/latest/) | agent to agent | inter-agent communication, capability exchange, and task handoff |
+| [Model Context Protocol (MCP)](https://modelcontextprotocol.io/docs/2026-07-28/getting-started/intro) | model runtime to tools and data sources | uniform access to external tools, resources, and prompts |
+| [OpenAPI](https://www.openapis.org/) / [JSON-RPC](https://www.jsonrpc.org/specification) / [gRPC](https://grpc.io/docs/what-is-grpc/introduction/) | general service boundaries | ordinary service contracts often used under or beside agent-specific protocols |
+
+These protocols solve different problems and can appear together in one system. A user-facing tool can call an agent through [ACP](https://agentclientprotocol.com/get-started/introduction), that agent can access tools through [MCP](https://modelcontextprotocol.io/docs/2026-07-28/getting-started/intro), and a specialist agent can delegate part of the work to another agent through [A2A](https://a2a-protocol.org/latest/).
+
+### Agent Client Protocol (ACP)
+
+[ACP](https://agentclientprotocol.com/get-started/introduction) standardizes the boundary between an agent client and an agent service. It focuses on how a client submits work to an agent, how the agent reports status and results, how observability can be attached to those interactions, and how an implementation exposes capabilities in a form that clients can integrate consistently.
+
+This boundary matters when the same agent service needs to be consumed by different developer tools, UIs, or automation layers without a separate custom integration for each client.
+
+```mermaid
+flowchart LR
+    CLIENT[Client or developer tool] --> REQ[ACP request]
+    REQ --> AGENT[Agent service]
+    AGENT --> STATUS[Status or progress]
+    AGENT --> RESULT[Final result]
+    STATUS --> CLIENT
+    RESULT --> CLIENT
+```
+
+### Agent2Agent (A2A)
+
+[A2A](https://a2a-protocol.org/latest/) standardizes communication between agents rather than between a human-facing client and a single agent endpoint. It covers how one agent describes its capabilities, receives delegated work, returns intermediate or final results, and participates in multi-agent task execution.
+
+This boundary matters when systems decompose work into cooperating agents that may run in different runtimes, products, or trust domains.
+
+```mermaid
+flowchart LR
+    AGENTA[Agent A] --> DISCOVER[Capability discovery]
+    DISCOVER --> AGENTB[Agent B]
+    AGENTA --> DELEGATE[Task delegation]
+    DELEGATE --> AGENTB
+    AGENTB --> UPDATE[Intermediate or final result]
+    UPDATE --> AGENTA
+```
+
+### Model Context Protocol (MCP)
+
+[MCP](https://modelcontextprotocol.io/docs/2026-07-28/getting-started/intro) standardizes how a model runtime connects to external tools, resources, and prompt-like reusable context. It separates the model host from the implementation details of file access, database access, web retrieval, or other tool surfaces.
+
+This boundary matters because tool access is one of the main control points in agentic software. MCP provides a common protocol for exposing that access, while deterministic policy code still decides what a given user, session, or agent is allowed to call.
+
+Implementations around MCP often introduce additional host-side concepts for routing or separating interaction flows. One example is Claude Code's documented channel model at [channels reference](https://code.claude.com/docs/en/channels-reference), which shows how a host can partition communication paths around tools and agent workflows without changing the underlying need for explicit protocol and policy boundaries.
+
+```mermaid
+flowchart LR
+    HOST[Model host or agent runtime] --> MCP[MCP boundary]
+    MCP --> TOOLS[Tools]
+    MCP --> RESOURCES[Resources]
+    MCP --> PROMPTS[Prompt or context sources]
+    TOOLS --> EXT1[External systems]
+    RESOURCES --> EXT2[Data sources]
+    PROMPTS --> HOST
+```
+
+#### Exposing MCP tools to agents
+
+When a system has many MCP-exposed tools, the main design question is not only how to expose them, but also how much of that tool surface should be visible to a given agent at one time.
+
+Several design rules keep this boundary manageable:
+
+* expose only the tools that match the agent's role, tenant scope, and execution context
+* keep tool descriptions short, explicit, and operational rather than broad or ambiguous
+* separate capability discovery from side-effect execution when the tool catalog is large
+* validate every selected tool call against deterministic policy before execution
+
+One common pattern is to place a deterministic capability-selection layer in front of the full MCP tool set. Instead of exposing hundreds of concrete functions directly, the runtime exposes a smaller discovery or routing tool that returns the subset of tools relevant to the current task, resource type, or user scope.
+
+In that model, the agent first asks the discovery tool what capabilities exist for the current situation. The runtime then exposes or authorizes only that narrower set of tools for the next step. This keeps the active tool surface smaller, reduces accidental misuse, and makes auditing easier because capability selection becomes an explicit event in the execution trace.
+
+```mermaid
+flowchart LR
+    AGENT[Agent] --> DISCOVERY[Discovery or routing tool]
+    DISCOVERY --> POLICY[Deterministic policy and scope filter]
+    POLICY --> TOOLSET[Relevant MCP tool subset]
+    TOOLSET --> CALL[Selected tool call]
+    CALL --> EXEC[Deterministic execution wrapper]
+    EXEC --> RESULT[Tool result]
+    RESULT --> AGENT
+```
+
+### General Service Protocols
+
+Not every boundary in an agentic system needs an agent-specific protocol. Conventional protocols such as HTTP with [OpenAPI](https://www.openapis.org/), [JSON-RPC](https://www.jsonrpc.org/specification), [gRPC](https://grpc.io/docs/what-is-grpc/introduction/), queues, and event streams still carry much of the deterministic service-to-service communication in production systems.
+
+These conventional protocols are often the stable substrate below the agent layer. An MCP server can wrap an existing HTTP or gRPC service, and an A2A participant can internally rely on ordinary APIs, message buses, and workflow engines.
+
 ## Testing and Software Validation
 
 Agentic systems need the same component testing as other software and additional evaluation for model-dependent behavior.
