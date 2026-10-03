@@ -107,12 +107,28 @@ The TLS handshake proves two things at different layers:
 1. the server presents a certificate chain whose issuer path leads to a CA trusted by the client
 2. the server proves possession of the matching private key during the handshake
 
-When a client validates a server certificate, the practical checks are usually:
+In TLS 1.3, the main handshake messages fit together like this:
 
-- the certificate is currently within its validity period
-- the requested host name matches a [SAN](https://en.wikipedia.org/wiki/SubjectAltName) entry
-- the certificate purpose allows server authentication
-- the signature chain leads to a trusted CA
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Server
+
+    C->>S: ClientHello
+    Note over C,S: supported TLS versions, cipher suites, extensions, key share, SNI
+    S->>C: ServerHello
+    Note over C,S: selected version, cipher suite, and server key share
+    S->>C: EncryptedExtensions
+    S->>C: Certificate
+    Note over C: client validates certificate chain, validity, SAN, and EKU
+    S->>C: CertificateVerify
+    Note over C: signature proves possession of the server private key
+    S->>C: Finished
+    C->>S: Finished
+    Note over C,S: handshake complete, application data can now flow
+```
+
+The early part of the handshake is not fully encrypted. In normal TLS 1.3, the `ClientHello` and `ServerHello` are sent before application traffic encryption is active. That means items such as the target server name in [SNI](https://en.wikipedia.org/wiki/Server_Name_Indication), the supported protocol versions, cipher suites, and key-share metadata are visible on the network path. After `ServerHello`, TLS 1.3 derives handshake keys, so messages such as `EncryptedExtensions`, `Certificate`, `CertificateVerify`, and `Finished` are encrypted. Application data is encrypted only after the handshake completes. Without [ECH](https://datatracker.ietf.org/doc/html/draft-ietf-tls-esni), the server host name carried in SNI is not encrypted.
 
 For [mutual TLS](https://en.wikipedia.org/wiki/Mutual_authentication#mTLS), the same pattern exists in both directions:
 
@@ -120,6 +136,32 @@ For [mutual TLS](https://en.wikipedia.org/wiki/Mutual_authentication#mTLS), the 
 [server trusts client CA] <- signs <- [client certificate]
 [client trusts server CA] <- signs <- [server certificate]
 ```
+
+### ECH and DNS-based server-name privacy
+
+[ECH](https://datatracker.ietf.org/doc/html/rfc9849) (Encrypted ClientHello) hides the real server name by encrypting the inner ClientHello, including the actual SNI value. The server or fronting TLS endpoint still receives the real name and can route the connection correctly, but a passive observer on the path sees only the outer ClientHello.
+
+In practice, ECH is usually combined with the domain's HTTPS or SVCB DNS records, which publish the `ECHConfigList` that the client needs. If that DNS lookup also uses an encrypted resolver path such as [DoH](https://en.wikipedia.org/wiki/DNS_over_HTTPS) or [DoT](https://en.wikipedia.org/wiki/DNS_over_TLS), both the DNS query name and the cleartext SNI leak are reduced. [DNSSEC](https://en.wikipedia.org/wiki/Domain_Name_System_Security_Extensions) authenticates DNS data but does not encrypt the query, so it does not hide the hostname by itself.
+
+ECH does **not** hide the destination server IP address from the ISP or other network observer. The connection still goes to a visible IP address, so the network path can usually see the destination network, hosting provider, or CDN edge. ECH hides the hostname carried in the TLS handshake, not the routed IP layer destination.
+
+With an OpenSSL build that supports ECH options, the basic check is:
+
+```bash
+openssl s_client -connect example.com:443 \
+  -servername example.com \
+  -ech_config_list BASE64_ECHCONFIGLIST
+```
+
+The `BASE64_ECHCONFIGLIST` value comes from the domain's HTTPS or SVCB DNS record. If the handshake succeeds with `-ech_config_list`, the server path accepted ECH for that configuration. If `openssl s_client -help` does not list `-ech_config_list` and related `-ech_*` flags, that OpenSSL build cannot test ECH directly.
+
+When a client validates a server certificate, the practical checks are usually:
+
+- the certificate is currently within its validity period
+- the requested host name matches a [SAN](https://en.wikipedia.org/wiki/SubjectAltName) entry
+- the certificate purpose allows server authentication
+- the signature chain leads to a trusted CA
+
 
 ## Key pairs, signatures, and what is stored where
 
@@ -163,32 +205,53 @@ A CA uses its private key differently: it signs CSRs or certificates to produce 
 
 Clients use the public key from the certificate to validate handshake signatures and to bind the presented identity to that certificate. The client does not trust the public key by itself. It trusts the certificate only when the certificate signature chain leads to a trusted CA.
 
+In a digital signature flow, the signer uses the private key to sign handshake data or a document digest. The verifier then uses the public key to check that signature. If the check succeeds, the verifier knows that the matching private key created the signature and that the signed data was not changed after signing.
+
+```mermaid
+graph LR
+    DATA[data or handshake transcript] --> SIGN[sign with private key]
+    PRIV[private key] --> SIGN
+    SIGN --> SIG[signature]
+    DATA --> VERIFY[verify with public key]
+    SIG --> VERIFY
+    PUB[public key] --> VERIFY
+    VERIFY --> RESULT[signature valid or invalid]
+```
+
 ### Relationship between a key, CSR, and certificate
 
-The normal flow is:
+Using the example files from this article, the server certificate flow is:
 
 ```text
-[private key] -> derives -> [public key]
-[public key + subject/SAN data] -> included in -> [CSR]
-[CA copies the approved identity and public-key data into an X.509 certificate] -> signs with -> [CA private key]
+[server.key] -> derives -> [public key]
+[public key + subject/SAN data] -> included in -> [server.csr]
+[demo CA signs server.csr with demo-ca.key] -> produces -> [server.crt]
 ```
 
 That means:
 
-1. the private key stays with the server, client, or CA owner
-2. the CSR is sent to the issuer
-3. the signed certificate comes back and is deployed together with the original private key
-4. the certificate is public, but the private key remains secret
+1. `server.key` remains on the server and is used during the TLS handshake to prove possession of the server key pair
+2. `server.csr` is the request sent to the issuer and contains the server public key plus requested identity fields such as subject and SAN
+3. `demo-ca.key` is the CA private key that signs the request, and `demo-ca.crt` is the CA certificate that clients trust for verification in these examples
+4. `server.crt` is the signed public server certificate deployed on the server and sent to clients during the TLS handshake
+5. the client validates `server.crt` through the CA path, for example against `demo-ca.crt`, and also checks the host name against SAN entries
+
+In the live handshake, the roles are:
+
+- the server uses `server.key` locally and does not send it to the client
+- the server sends `server.crt` and usually any required intermediate CA certificates
+- the client uses its trust store or `demo-ca.crt` in the local example to verify the certificate chain
+- if verification succeeds, the client uses the public key from `server.crt` to validate the server handshake signature
 
 ### Where files are usually stored
 
-| Object | Normal storage location |
-| --- | --- |
-| server private key | server filesystem, keystore, secret store, or HSM-backed key service |
-| server certificate | server filesystem and sent to clients during TLS |
-| intermediate CA certificates | server chain file and client trust path building |
-| root CA certificate | client or operating system trust store |
-| CA private key | tightly controlled CA system, not application servers |
+| Object | Normal storage location | Sample file name |
+| --- | --- | --- |
+| server private key | server filesystem, keystore, secret store, or HSM-backed key service | `server.key` |
+| server certificate | server filesystem and sent to clients during TLS | `server.crt` |
+| intermediate CA certificates | server chain file and client trust path building | `fullchain.pem` |
+| root CA certificate | client or operating system trust store | `demo-ca.crt` |
+| CA private key | tightly controlled CA system, not application servers | `demo-ca.key` |
 
 This separation is the core model behind HTTPS, internal CA-signed certificates, and mutual TLS.
 
@@ -223,15 +286,40 @@ openssl x509 -in server.crt -noout \
 
 File extensions are conventions, not guarantees. The content decides the real type.
 
+The common relationships between the main certificate file forms are:
+
+```mermaid
+graph TD
+    CERT[X.509 certificate<br/>example: server.crt, client.crt, demo-ca.crt]
+    CSR[certificate signing request<br/>example: server.csr, client.csr]
+    KEY[private key<br/>example: server.key, client.key, demo-ca.key]
+    CRL[certificate revocation list]
+
+    CERT --> DERCERT[DER binary<br/>example: cert.der]
+    CERT --> PEMCERT[PEM text<br/>example: server.crt]
+    CSR --> DERCSR[DER binary<br/>example: server.csr.der]
+    CSR --> PEMCSR[PEM text<br/>example: server.csr]
+    KEY --> DERKEY[DER binary<br/>example: server.key.der]
+    KEY --> PEMKEY[PEM text<br/>example: server.key]
+    CRL --> DERCRL[DER binary]
+    CRL --> PEMCRL[PEM text]
+
+    PEMCERT --> P12[PKCS#12 / PFX bundle<br/>example: bundle.pfx, client.p12]
+    PEMKEY --> P12
+    CERT --> P7B[PKCS#7 / P7B bundle]
+```
+
 ### PEM
 
-[PEM](https://en.wikipedia.org/wiki/Privacy-Enhanced_Mail) is Base64 text with delimiter blocks such as:
+[PEM](https://en.wikipedia.org/wiki/Privacy-Enhanced_Mail) is a text wrapper format. In practice, it usually contains Base64 text that represents the DER bytes of one ASN.1 object, surrounded by delimiter lines such as:
 
 ```text
 -----BEGIN CERTIFICATE-----
 ...
 -----END CERTIFICATE-----
 ```
+
+So PEM is not a different certificate or key object by itself. It is usually the text-armored form of the same certificate, CSR, CRL, or key material that could also be stored as raw DER binary. A PEM file may also contain multiple PEM blocks one after another, such as a certificate chain.
 
 Common PEM block types:
 
@@ -259,7 +347,14 @@ head -n 5 file.pem
 
 ### DER
 
-[DER](https://en.wikipedia.org/wiki/X.690#DER_encoding) is the binary [ASN.1](https://en.wikipedia.org/wiki/ASN.1) form of one object. A `.cer`, `.crt`, or `.der` file may contain DER rather than PEM.
+[DER](https://en.wikipedia.org/wiki/X.690#DER_encoding) is the binary [ASN.1](https://en.wikipedia.org/wiki/ASN.1) encoding of one object. It is commonly the underlying binary form that PEM wraps as Base64 text.
+
+That means the same certificate can often exist in two container forms:
+
+- **DER**: raw binary bytes
+- **PEM**: Base64 text representation of those bytes with `BEGIN` and `END` markers
+
+A `.cer`, `.crt`, or `.der` file may contain DER rather than PEM. Unlike PEM, a DER file usually holds a single binary object and is not human-readable in a text editor.
 
 Read a DER certificate:
 
@@ -305,14 +400,14 @@ openssl pkcs7 -in chain.p7b -print_certs -text -noout
 
 ## Mapping extensions to content
 
-| Extension | Common content | Notes |
-| --- | --- | --- |
-| `.key` | private key | PEM text in many Linux deployments |
-| `.crt` / `.cer` | certificate | PEM or DER |
-| `.pem` | any PEM object | extension does not reveal the contained object |
-| `.csr` | certificate signing request | PEM or DER |
-| `.p12` / `.pfx` | PKCS#12 bundle | often password-protected |
-| `.p7b` / `.p7c` | PKCS#7 certificate bundle | no private key in the normal case |
+| Extension | Common content | Notes | Sample file name |
+| --- | --- | --- | --- |
+| `.key` | private key | PEM text in many Linux deployments | `server.key`, `client.key`, `demo-ca.key` |
+| `.crt` / `.cer` | certificate | PEM or DER | `server.crt`, `client.crt`, `demo-ca.crt` |
+| `.pem` | any PEM object | extension does not reveal the contained object | `fullchain.pem` |
+| `.csr` | certificate signing request | PEM or DER | `server.csr`, `client.csr` |
+| `.p12` / `.pfx` | PKCS#12 bundle | often password-protected | `client.p12`, `bundle.pfx` |
+| `.p7b` / `.p7c` | PKCS#7 certificate bundle | no private key in the normal case | `chain.p7b` |
 
 ## Keys, passwords, and encryption at rest
 
