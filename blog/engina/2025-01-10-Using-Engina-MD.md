@@ -119,7 +119,69 @@ bash code/bash/start.sh
 
 Then open `http://127.0.0.1:8001/` in your browser.
 
-## 9. Open the site
+## 9. Configure VS Code tasks
+
+The repository scripts can also be exposed as VS Code tasks. To show `commit.sh` and `push.sh` as build tasks, add entries like these to `.vscode/tasks.json`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build: commit",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "-lc",
+        "./code/bash/commit.sh"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "windows": {
+        "command": "C:\\Program Files\\Git\\bin\\bash.exe"
+      }
+    },
+    {
+      "label": "build: push",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "-lc",
+        "./code/bash/push.sh"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "group": "build",
+      "windows": {
+        "command": "C:\\Program Files\\Git\\bin\\bash.exe"
+      }
+    }
+  ]
+}
+```
+
+Both tasks run Git Bash from the workspace root and call the repository scripts directly. After this file is saved, VS Code shows these entries in **Tasks: Run Task** and in the build-task list.
+
+To open the task picker with a keyboard shortcut, add this entry to `keybindings.json`:
+
+```json
+{
+  "key": "ctrl+shift+t",
+  "command": "workbench.action.tasks.runTask"
+}
+```
+
+This shortcut opens the task list and allows `build: commit`, `build: push`, and the other configured tasks to be selected from the keyboard.
+
+## 10. Open the site
 
 The site provides:
 
@@ -131,21 +193,21 @@ If `blog/about.md` exists, it is shown as a standalone About page and is not inc
 
 If `blog/cover.md` exists, it is used as the Home page. It does not need a date-based filename, date, or tags. If it contains `<!-- last -->`, the app replaces that marker with a section linking to up to five latest dated posts.
 
-## 10. YouTube embed Hints
+## 11. YouTube embed Hints
 
 - Use the embed form `https://www.youtube.com/embed/VIDEO_ID`.
 - A normal watch URL such as `https://www.youtube.com/watch?v=...` is not the same as an embed URL.
 - If the player says the video is unavailable, the video likely does not allow embedding.
 - If needed, test the same embed in a normal browser outside the editor.
 
-## 11. Useful tips
+## 12. Useful tips
 
 - Use dated filenames for normal posts.
 - Keep links and images relative to the current Markdown file.
 - Regenerate the index after changing titles, tags, filenames, or adding new posts.
 - Reload the browser after edits.
 
-## 12. Next steps
+## 13. Next steps
 
 After the first post works, the next steps can include:
 
