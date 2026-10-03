@@ -949,6 +949,120 @@ async def fetch_with_retry(client: httpx.AsyncClient, url: str) -> dict:
 
 That pattern fits the same FastAPI DI structure: inject the client once, keep the retry logic in the service layer, and let routes stay focused on HTTP input and output.
 
+## Long-running background services
+
+ASP.NET `IHostedService` maps most closely to FastAPI application lifespan hooks plus an `asyncio` task that starts when the app starts and is cancelled when the app shuts down.
+
+This pattern fits in-process background loops such as:
+
+- polling another service periodically
+- refreshing reference data
+- draining an in-memory queue
+- sending heartbeat or cleanup work on a timer
+
+Minimal example:
+
+```python
+import asyncio
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+
+async def sync_reference_data() -> None:
+    # One iteration of the background job.
+    print("syncing reference data")
+
+async def background_worker() -> None:
+    try:
+        while True:
+            await sync_reference_data()
+            # Wait before the next iteration.
+            await asyncio.sleep(60)
+    except asyncio.CancelledError:
+        # Shutdown path when the app stops.
+        print("background worker stopping")
+        raise
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Start one long-running task when the process starts.
+    worker_task = asyncio.create_task(background_worker())
+    app.state.worker_task = worker_task
+
+    try:
+        yield
+    finally:
+        # Cancel the task during shutdown and wait for it to exit.
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
+
+app = FastAPI(lifespan=lifespan)
+```
+
+In that structure, the FastAPI process starts the background loop once, keeps it running beside normal request handling, and stops it during application shutdown.
+
+If the background service needs shared objects such as configuration, a DB session factory, or an outbound HTTP client, those objects are usually created during startup and stored on `app.state`, then read by the worker loop.
+
+Example:
+
+```python
+import asyncio
+import httpx
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    engine = create_async_engine("postgresql+asyncpg://appuser:appsecret@localhost:5432/appdb")
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    http_client = httpx.AsyncClient(base_url="https://remote-api.example")
+
+    app.state.session_factory = session_factory
+    app.state.http_client = http_client
+    worker_task = asyncio.create_task(background_worker(app))
+
+    try:
+        yield
+    finally:
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
+        await http_client.aclose()
+        await engine.dispose()
+
+async def background_worker(app: FastAPI) -> None:
+    session_factory = app.state.session_factory
+    http_client = app.state.http_client
+
+    try:
+        while True:
+            async with session_factory() as db:
+                await run_background_step(db=db, http_client=http_client)
+            await asyncio.sleep(30)
+    except asyncio.CancelledError:
+        raise
+
+app = FastAPI(lifespan=lifespan)
+```
+
+This is the closest FastAPI shape to an application-hosted background service.
+
+The main runtime caveat is that the worker is process-local. If the application runs with multiple Uvicorn or Gunicorn workers, each worker process starts its own copy of the background loop.
+
+That behavior is acceptable for tasks that are intended to run once per process. For singleton jobs, durable queues, or work that must survive process restarts, a separate worker system is usually the clearer model.
+
+Common external worker options include:
+
+- [Celery](https://docs.celeryq.dev/)
+- [Dramatiq](https://dramatiq.io/)
+- [RQ](https://python-rq.org/)
+- [Arq](https://arq-docs.helpmanual.io/)
+
 ## Binary data, multipart form-data, and streaming
 
 This section covers request and response patterns where the HTTP body is not JSON, plus long-lived streaming transports. FastAPI can handle raw binary bodies, streamed request content, streamed binary responses, browser-style `multipart/form-data` uploads, Server-Sent Events, and WebSockets.
