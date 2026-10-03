@@ -28,7 +28,7 @@ The attached sketch can be summarized as two axes of interpretation:
 - the horizontal axis is the business timeline, represented by `ValueTime`
 - the observation point is chosen by `ViewportTime`
 
-A compact diagram:
+### Compact diagram
 
 ```text
 Business timeline (ValueTime)  --->
@@ -42,7 +42,7 @@ Different visible answers are possible because later imports can
 append newer versions for Jan or Feb.
 ```
 
-A diagram of the same idea:
+### Mermaid diagram
 
 ```mermaid
 graph LR
@@ -87,7 +87,7 @@ A dimension table stores the time-varying values. The `Value` column is JSON so 
 
 `IsDeleted` marks a logical deletion. `IsMissing` marks that the record exists as a known missing point rather than as a concrete value.
 
-A diagram of the main DB relations:
+### Main relation diagram
 
 ```mermaid
 erDiagram
@@ -157,7 +157,7 @@ This preserves the full history of corrections and visibility changes. It also k
 
 A raw dimension table contains all appended versions. Queries usually need a reduced view that keeps only the latest row for each `(EntityId, ValueTime)` pair.
 
-The first view resolves the latest visible version per business-time point.
+### First view: latest version per business-time point
 
 ```sql
 CREATE OR REPLACE VIEW EntityName_Ts AS
@@ -178,7 +178,7 @@ This ordering means:
 3. if needed, prefer the newest warehouse-visible version by `ViewportTime`
 4. use `_id` as a final stable tie-breaker
 
-The second view keeps only the latest business-time point per entity.
+### Second view: latest business-time point per entity
 
 ```sql
 CREATE OR REPLACE VIEW EntityName_Last AS
