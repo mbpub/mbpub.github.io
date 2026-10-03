@@ -119,6 +119,15 @@ Typical cases:
 - app container plus a local proxy
 - app container plus a log or metrics helper
 
+In practice, one complete Container App YAML definition usually contains:
+
+- top-level resource metadata such as `type`, `location`, and `identity`
+- `properties.managedEnvironmentId` to place the app in one Container Apps environment
+- `properties.configuration` for ingress, registries, secrets, and revision-related settings
+- `properties.template` for the workload itself: containers, environment variables, probes, volumes, and scale settings
+
+One such YAML file defines **one Container App resource**. It can contain several **containers** inside `template.containers`, but it does not usually define several different Container Apps at once. If the deployment has `frontend-app`, `backend-app`, and `worker-app`, that normally means three app definitions, whether those are stored as three YAML files or generated from a larger infrastructure template.
+
 Example with a Node.js Express container and a sidecar:
 
 > The YAML snippets in this post are usually **Container Apps resource fragments**, not standalone files. Read them as the `properties`, `configuration`, or `template` parts of a Container App definition. They show shape and field placement first, then the later deployment section shows one complete file that can be passed to Azure CLI.
