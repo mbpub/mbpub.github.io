@@ -42,6 +42,8 @@ The workload map describes the Graph resource families. The Python SDK layer use
 
 The examples in this page use concrete Azure Identity credentials that supply tokens to `GraphServiceClient`. `GraphServiceClient` is the main client class that application code instantiates, but most of the fluent surface used after that point is generated from the Graph description.
 
+The SDK also has an important sync-versus-async split. The Graph client used in this page is async-first, so Graph calls are awaited and the matching Azure Identity credentials come from `azure.identity.aio`. When code uses synchronous REST calls such as `requests`, the matching credential import comes from `azure.identity` instead.
+
 The practical shape of the SDK is:
 
 | SDK part | Role in the call path | Typical examples |
@@ -242,12 +244,12 @@ from msgraph import GraphServiceClient
 
 The main credential classes used in this page are:
 
-| Credential class | Import path | Access model |
+| Credential class | Async SDK import path used in this page | Access model |
 |---|---|---|
-| `DeviceCodeCredential` | `from azure.identity import DeviceCodeCredential` | delegated |
+| `DeviceCodeCredential` | `from azure.identity.aio import DeviceCodeCredential` | delegated |
 | `ClientSecretCredential` | `from azure.identity.aio import ClientSecretCredential` | app-only |
 
-The examples in this page use async Graph SDK calls. `GraphServiceClient` request methods are awaited, while the credential object supplies tokens to the client.
+The examples in this page use async Graph SDK calls. `GraphServiceClient` request methods are awaited, while the credential object supplies tokens to the client. For synchronous REST examples that use `requests`, the corresponding credential import comes from `azure.identity` instead of `azure.identity.aio`.
 
 ### Project bootstrap with uv
 
@@ -338,7 +340,7 @@ Minimal SDK pattern:
 import asyncio
 import os
 
-from azure.identity import DeviceCodeCredential
+from azure.identity.aio import DeviceCodeCredential
 from msgraph import GraphServiceClient
 
 TENANT_ID = os.environ["TENANT_ID"]
@@ -360,6 +362,8 @@ async def main() -> None:
 
     another_call = await client.me.get()
     print(another_call.user_principal_name)
+
+    await credential.close()
 
 
 if __name__ == "__main__":
@@ -561,7 +565,7 @@ This example signs in a user, reads the signed-in user profile, resolves a Share
 import asyncio
 import os
 
-from azure.identity import DeviceCodeCredential
+from azure.identity.aio import DeviceCodeCredential
 from msgraph import GraphServiceClient
 
 TENANT_ID = os.environ["TENANT_ID"]
@@ -607,6 +611,8 @@ async def main() -> None:
     for item in children.value:
         kind = "folder" if item.folder else "file"
         print(f"- {kind}: {item.name} ({item.id})")
+
+    await credential.close()
 
 
 if __name__ == "__main__":
@@ -1056,7 +1062,7 @@ uv add msgraph-sdk azure-identity
 import asyncio
 import os
 
-from azure.identity import DeviceCodeCredential
+from azure.identity.aio import DeviceCodeCredential
 from msgraph import GraphServiceClient
 
 TENANT_ID = os.environ["TENANT_ID"]
@@ -1085,6 +1091,8 @@ async def main() -> None:
     )
     print(f"Resolved site: {site.display_name}")
     print(f"Site ID: {site.id}")
+
+    await credential.close()
 
 
 if __name__ == "__main__":
@@ -1417,6 +1425,329 @@ The required permissions depend on both the access model and the operation.
 | download file content | `Files.Read` or `Files.Read.All` | `Files.Read.All` |
 
 In delegated access, the user must also have access to the site and files in SharePoint. In app-only access, the application permission grant controls the Graph authorization boundary.
+
+## Sending email with attachments
+
+This section covers the Graph objects, endpoints, and Python call pattern used to send an Outlook message that includes an attachment.
+
+### Message and attachment model
+
+Mail sending in Graph is centered on the [`message`](https://learn.microsoft.com/graph/api/resources/message?view=graph-rest-1.0) resource and the [`sendMail`](https://learn.microsoft.com/graph/api/user-sendmail?view=graph-rest-1.0) action. File content is carried as a [`fileAttachment`](https://learn.microsoft.com/graph/api/resources/fileattachment?view=graph-rest-1.0) when the attachment is included directly in the JSON request body.
+
+| Graph object | Meaning in mail sending |
+|---|---|
+| message | subject, body, recipients, and attachments |
+| recipient | `toRecipients`, `ccRecipients`, or `bccRecipients` entry |
+| fileAttachment | attached file content sent inline as base64 |
+| sendMail action | operation that submits the message to Exchange Online |
+
+```mermaid
+flowchart LR
+    A[Sender mailbox] --> B[Graph message]
+    B --> C[Recipients]
+    B --> D[Message body]
+    B --> E[fileAttachment]
+    B --> F[sendMail action]
+    F --> G[Exchange Online delivery pipeline]
+```
+
+### Endpoint shape by access model
+
+The endpoint depends on whether the token represents a signed-in user or only the application.
+
+| Access model | Typical endpoint | Meaning |
+|---|---|---|
+| delegated | `POST /me/sendMail` | send from the signed-in user's mailbox |
+| delegated for another mailbox | `POST /users/{user-id-or-upn}/sendMail` | send from another mailbox when the delegated permission and mailbox rights allow it |
+| app-only | `POST /users/{user-id-or-upn}/sendMail` | send from the selected mailbox in application context |
+
+`/me/sendMail` is only valid when a signed-in user exists in the token. App-only flows use a concrete user mailbox path such as `/users/alex@contoso.com/sendMail`.
+
+### Small file attachment example in Python
+
+For small attachments, the message and the file attachment can be sent in one JSON request. The attachment bytes are base64-encoded into `contentBytes`.
+
+```bash
+uv add azure-identity requests
+```
+
+```python
+import base64
+import mimetypes
+import os
+from pathlib import Path
+
+import requests
+from azure.identity import DeviceCodeCredential
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+RECIPIENT = os.environ["RECIPIENT"]                        # user@contoso.com
+ATTACHMENT_PATH = Path(os.environ["ATTACHMENT_PATH"])      # ./report.txt
+
+SCOPES = ["Mail.Send"]
+
+
+def main() -> None:
+    credential = DeviceCodeCredential(
+        tenant_id=TENANT_ID,
+        client_id=CLIENT_ID,
+    )
+    token = credential.get_token(*SCOPES).token
+
+    content_type, _ = mimetypes.guess_type(ATTACHMENT_PATH.name)
+    if content_type is None:
+        content_type = "application/octet-stream"
+
+    attachment_bytes = ATTACHMENT_PATH.read_bytes()
+
+    payload = {
+        "message": {
+            "subject": "Graph API attachment example",
+            "body": {
+                "contentType": "Text",
+                "content": "This message was sent through Microsoft Graph.",
+            },
+            "toRecipients": [
+                {
+                    "emailAddress": {
+                        "address": RECIPIENT,
+                    }
+                }
+            ],
+            "attachments": [
+                {
+                    "@odata.type": "#microsoft.graph.fileAttachment",
+                    "name": ATTACHMENT_PATH.name,
+                    "contentType": content_type,
+                    "contentBytes": base64.b64encode(attachment_bytes).decode("ascii"),
+                }
+            ],
+        },
+        "saveToSentItems": True,
+    }
+
+    response = requests.post(
+        "https://graph.microsoft.com/v1.0/me/sendMail",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=30,
+    )
+    response.raise_for_status()
+    print("Mail submitted.")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+The same message body shape is used with app-only access. The endpoint changes from `/me/sendMail` to `/users/{user-id-or-upn}/sendMail`, and the token is obtained through the app-only client credentials flow with `Mail.Send` application permission.
+
+### Large attachment flow
+
+Large attachments use a different Graph pattern. Instead of sending the full file inline in one `sendMail` request, the application creates a draft message, creates an [attachment upload session](https://learn.microsoft.com/graph/outlook-large-attachments?view=graph-rest-1.0), uploads the file in chunks, and then sends the draft.
+
+```mermaid
+sequenceDiagram
+    participant App as Python application
+    participant Graph as Microsoft Graph
+    participant Mailbox as Exchange Online mailbox
+
+    App->>Graph: POST /me/messages
+    Graph-->>App: Draft message ID
+    App->>Graph: POST /me/messages/{id}/attachments/createUploadSession
+    Graph-->>App: Upload URL
+    App->>Graph: PUT file chunks to upload URL
+    Graph-->>App: Attachment upload complete
+    App->>Graph: POST /me/messages/{id}/send
+    Graph-->>Mailbox: Submit message for delivery
+```
+
+The Graph objects involved in that flow are:
+
+| Step | Graph resource or action |
+|---|---|
+| create the draft | `POST /me/messages` or `POST /users/{id}/messages` |
+| open upload session | `attachment/createUploadSession` on the draft message |
+| upload content | `PUT` requests to the returned upload URL |
+| send the prepared draft | `POST /me/messages/{id}/send` or `POST /users/{id}/messages/{id}/send` |
+
+### Permission mapping for mail sending
+
+The permission shape changes with the sender context.
+
+| Operation | Delegated permission example | Application permission example |
+|---|---|---|
+| send from the signed-in user's mailbox | `Mail.Send` | not applicable to `/me` |
+| send from another mailbox in delegated access | `Mail.Send.Shared` plus the mailbox rights required by Exchange | not applicable |
+| send from a specific mailbox in app-only access | not applicable | `Mail.Send` |
+
+## OneDrive file and folder access
+
+This section covers the Graph objects and Python call pattern used to list folders and files in OneDrive and to download a selected file.
+
+### Drive and drive item model
+
+In Graph, a OneDrive account is exposed as a [`drive`](https://learn.microsoft.com/graph/api/resources/drive?view=graph-rest-1.0). Files and folders inside that drive are represented as [`driveItem`](https://learn.microsoft.com/graph/api/resources/driveitem?view=graph-rest-1.0) objects.
+
+| Graph object | Meaning in OneDrive |
+|---|---|
+| drive | a user's OneDrive container |
+| drive item with `folder` facet | folder in OneDrive |
+| drive item with `file` facet | file in OneDrive |
+| `root` drive item | top-level folder of the drive |
+
+```mermaid
+flowchart TD
+    A[User OneDrive] --> B[Drive]
+    B --> C[root drive item]
+    C --> D[Folder]
+    C --> E[File]
+    D --> F[Child folder]
+    D --> G[Child file]
+```
+
+### Endpoint shape by access model
+
+The resource path depends on which drive is being accessed.
+
+| Access target | Typical endpoint shape | Meaning |
+|---|---|---|
+| signed-in user's OneDrive root | `GET /me/drive/root/children` | list top-level items in the signed-in user's drive |
+| signed-in user's OneDrive item by path | `GET /me/drive/root:/Documents/report.txt:/content` | download a file by path |
+| specific user's OneDrive | `GET /users/{user-id-or-upn}/drive/...` | access another user's drive when permissions allow it |
+
+The `/me/drive/...` path is only valid for delegated access with a signed-in user. App-only access uses a concrete user path such as `/users/alex@contoso.com/drive/root/children`.
+
+### Listing folders and files in Python
+
+The Graph SDK can list the root folder or any child folder through the drive and drive item builders using the [list children operation](https://learn.microsoft.com/graph/api/driveitem-list-children?view=graph-rest-1.0). A folder is identified by the presence of the `folder` facet, while a file is identified by the `file` facet.
+
+```bash
+uv add msgraph-sdk azure-identity
+```
+
+```python
+import asyncio
+import os
+
+from azure.identity.aio import DeviceCodeCredential
+from msgraph import GraphServiceClient
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+SCOPES = ["Files.Read"]
+
+
+async def main() -> None:
+    credential = DeviceCodeCredential(
+        tenant_id=TENANT_ID,
+        client_id=CLIENT_ID,
+    )
+    client = GraphServiceClient(credentials=credential, scopes=SCOPES)
+
+    children = await client.me.drive.root.children.get()
+
+    print("Root items:")
+    for item in children.value:
+        if item.folder:
+            kind = "folder"
+        elif item.file:
+            kind = "file"
+        else:
+            kind = "item"
+        print(f"- {kind}: {item.name} ({item.id})")
+
+    await credential.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+The same pattern can be applied to a subfolder by switching from `root.children` to a concrete folder item ID:
+
+```python
+children = await (
+    client.me
+    .drive
+    .items
+    .by_drive_item_id("<folder-item-id>")
+    .children
+    .get()
+)
+```
+
+### Downloading a file
+
+File content is returned from the [`driveItem content endpoint`](https://learn.microsoft.com/graph/api/driveitem-get-content?view=graph-rest-1.0). The SDK path uses the file item's ID and the `.content.get()` operation.
+
+```python
+import asyncio
+import os
+from pathlib import Path
+
+from azure.identity.aio import DeviceCodeCredential
+from msgraph import GraphServiceClient
+
+TENANT_ID = os.environ["TENANT_ID"]
+CLIENT_ID = os.environ["CLIENT_ID"]
+FILE_ITEM_ID = os.environ["FILE_ITEM_ID"]                  # item id returned by the listing call
+OUTPUT_PATH = Path(os.environ["OUTPUT_PATH"])              # ./downloaded.bin
+
+SCOPES = ["Files.Read"]
+
+
+async def main() -> None:
+    credential = DeviceCodeCredential(
+        tenant_id=TENANT_ID,
+        client_id=CLIENT_ID,
+    )
+    client = GraphServiceClient(credentials=credential, scopes=SCOPES)
+
+    content = await (
+        client.me
+        .drive
+        .items
+        .by_drive_item_id(FILE_ITEM_ID)
+        .content
+        .get()
+    )
+
+    OUTPUT_PATH.write_bytes(content)
+    print(f"Downloaded to {OUTPUT_PATH}")
+
+    await credential.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+The overall access path is:
+
+```mermaid
+flowchart LR
+    A[Signed-in user] --> B["/me/drive"]
+    B --> C[root or folder drive item]
+    C --> D[children]
+    D --> E[file drive item]
+    E --> F[content]
+```
+
+### Permission mapping for OneDrive access
+
+The required permissions depend on whether the code reads only the signed-in user's drive or a different user's drive in application context.
+
+| Operation | Delegated permission example | Application permission example |
+|---|---|---|
+| list the signed-in user's drive items | `Files.Read` | not applicable to `/me` |
+| download a file from the signed-in user's drive | `Files.Read` | not applicable to `/me` |
+| read another user's drive in delegated access | `Files.Read.All` or another broader delegated file permission required by the endpoint | not applicable |
+| read a user's drive in app-only access | not applicable | `Files.Read.All` |
 
 ## Common failure patterns
 
