@@ -246,7 +246,7 @@ For a simple `{ timestamp, value }` collection, these four patterns cover common
 
 | Pattern | Core stage |
 | --- | --- |
-| Dense time series | `$densify` + `$fill` |
-| Time buckets | `$bucketAuto` on `timestamp` |
-| Value histogram | `$bucketAuto` on `value` |
-| Cumulative sum | `$setWindowFields` |
+| Dense time series | [`$densify`](https://www.mongodb.com/docs/manual/reference/operator/aggregation/densify/) + [`$fill`](https://www.mongodb.com/docs/manual/reference/operator/aggregation/fill/) |
+| Time buckets | [`$bucketAuto`](https://www.mongodb.com/docs/manual/reference/operator/aggregation/bucketAuto/) on `timestamp` |
+| Value histogram | [`$bucketAuto`](https://www.mongodb.com/docs/manual/reference/operator/aggregation/bucketAuto/) on `value` |
+| Cumulative sum | [`$setWindowFields`](https://www.mongodb.com/docs/manual/reference/operator/aggregation/setWindowFields/) |
