@@ -1,6 +1,6 @@
 # About
 
-This web site contains personal technical notes and reference pages on software, cloud, and related topics. Content is created with AI assistance.
+This web site contains *personal* technical notes and reference pages on software, cloud, and related topics. Content is created with AI assistance.
 
 > The dates in post links are used for ordering and may not match the time when a page was drafted.
 
