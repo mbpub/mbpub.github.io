@@ -36,6 +36,59 @@ flowchart TD
     G --> H[Security-related Graph data]
 ```
 
+The workload map describes the Graph resource families. The Python SDK layer used to reach those resources is smaller and is organized around credentials, the Graph client, generated request builders, and generated model types.
+
+### Main Python SDK classes and relationships
+
+The examples in this page use concrete Azure Identity credentials that supply tokens to `GraphServiceClient`. `GraphServiceClient` is the main client class that application code instantiates, but most of the fluent surface used after that point is generated from the Graph description.
+
+The practical shape of the SDK is:
+
+| SDK part | Role in the call path | Typical examples |
+|---|---|---|
+| Azure Identity credential classes | obtain and refresh tokens | `DeviceCodeCredential`, `ClientSecretCredential`, `AuthorizationCodeCredential` |
+| `GraphServiceClient` | root client entry point created by application code | `client = GraphServiceClient(...)` |
+| generated request builders | expose Graph resource paths through the fluent API | `client.me`, `client.users`, `client.sites`, `.by_site_id(...)`, `.drive` |
+| generated operation methods | execute HTTP operations on the current builder | `.get()`, `.post()`, `.patch()`, `.delete()` |
+| generated request configuration and query parameter classes | carry headers, query parameters, and request options | per-operation `...RequestConfiguration` and `...QueryParameters` types |
+| generated models and response types | represent request bodies and parsed responses | `User`, `Site`, `Drive`, `DriveItem`, collection response types |
+
+In code, the call chain usually starts at `GraphServiceClient`, moves through generated builders such as `client.sites.by_site_id(site_id).drive`, and ends at an operation method such as `.get()`. The returned JSON payload is then mapped into generated model or response classes.
+
+```mermaid
+flowchart LR
+    subgraph Auth[Authentication layer]
+        T[TokenCredential interface]
+        D[DeviceCodeCredential]
+        C[ClientSecretCredential]
+        A[AuthorizationCodeCredential]
+        D --> T
+        C --> T
+        A --> T
+    end
+
+    subgraph Client[Graph SDK layer]
+        G[GraphServiceClient<br/>root client entry point]
+        R[Generated request builders<br/>client.me / client.users / client.sites]
+        O[Generated operation methods<br/>get post patch delete]
+        Q[Generated request configuration<br/>and query parameter classes]
+        M[Generated models and response types]
+    end
+
+    subgraph Api[Graph service]
+        X[Microsoft Graph REST endpoints]
+    end
+
+    T -->|supplies access tokens| G
+    G -->|starts fluent path| R
+    R -->|path selection such as by_site_id and drive| R
+    R -->|invokes| O
+    O -->|optional headers query params options| Q
+    O -->|serializes bodies and parses responses with| M
+    O -->|sends HTTP request to| X
+    X -->|returns payloads mapped into| M
+```
+
 ## Quick mental model
 
 The main Graph objects in this tutorial fit into a small authentication and resource model.
