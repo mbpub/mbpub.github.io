@@ -152,6 +152,45 @@ while page:
 
 That paging loop follows the server-provided next link directly. When Graph uses a skip token or another continuation token internally, the token stays inside the next-link URL rather than being built manually in application code.
 
+#### HTTP batch requests
+
+The Python SDK also supports Graph HTTP batching through the `/$batch` endpoint. In the current SDK layout, the batch helpers come from `msgraph-core`, while `GraphServiceClient` still provides the `.batch.post(...)` entry point that sends the combined request.
+
+The main helper types are:
+
+| Batch helper | Role |
+|---|---|
+| `BatchRequestItem` | one request inside the batch |
+| `BatchRequestContent` | one concrete batch payload |
+| `BatchRequestContentCollection` | a collection that can span multiple concrete batches |
+| `BatchResponseContent` | parsed batch response container |
+
+Microsoft Graph JSON batching has a maximum of **20 requests per batch**. In the Python core package, `BatchRequestContent.MAX_REQUESTS` is `20`. When application code uses `BatchRequestContentCollection`, requests beyond that limit are split into additional batches before execution.
+
+```python
+from msgraph.generated.models.user import User
+from msgraph_core.requests.batch_request_content import BatchRequestContent
+from msgraph_core.requests.batch_request_item import BatchRequestItem
+
+me_request = client.me.to_get_request_information()
+users_request = client.users.to_get_request_information()
+
+me_step = BatchRequestItem(request_information=me_request)
+users_step = BatchRequestItem(request_information=users_request)
+
+batch = BatchRequestContent({
+    me_step.id: me_step,
+    users_step.id: users_step,
+})
+
+response = await client.batch.post(batch_request_content=batch)
+
+me = response.get_response_by_id(me_step.id, User)
+status_codes = response.get_response_status_codes()
+```
+
+The request builders still produce ordinary `RequestInformation` objects first. Those request objects are then packed into a batch payload and sent as one HTTP call to Graph. Each subrequest keeps its own response ID and status code inside the batch result, so individual failures are inspected per request rather than only at the outer HTTP response level. When more than 20 requests need to be grouped, `BatchRequestContentCollection` is the helper that splits them into multiple concrete `BatchRequestContent` payloads before posting them.
+
 ## Quick mental model
 
 The main Graph objects in this tutorial fit into a small authentication and resource model.
