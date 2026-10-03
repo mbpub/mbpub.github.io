@@ -125,6 +125,8 @@ The main credential classes used in this page are:
 | `DeviceCodeCredential` | `from azure.identity import DeviceCodeCredential` | delegated |
 | `ClientSecretCredential` | `from azure.identity.aio import ClientSecretCredential` | app-only |
 
+The examples in this page use async Graph SDK calls. `GraphServiceClient` request methods are awaited, while the credential object supplies tokens to the client.
+
 ## Delegated access with device code flow
 
 This section covers a terminal-style application that signs in a user and then calls Graph in that user context.
@@ -148,6 +150,35 @@ sequenceDiagram
     App->>Graph: Call /me and other delegated endpoints
     Graph-->>App: Data allowed by app scopes and user rights
 ```
+
+### Delegated token semantics
+
+In the normal delegated pattern, the application does not exchange the user token for an app-only token. The result of the delegated OAuth flow is already the Graph access token used for Graph calls. That token represents:
+
+- the application that requested the token
+- the signed-in user
+- the delegated scopes granted to the application
+
+The application then sends that delegated token directly to Microsoft Graph.
+
+```mermaid
+flowchart LR
+    A[User signs in] --> B[Entra ID issues delegated Graph token]
+    B --> C[Application sends token to Graph]
+    C --> D[Graph evaluates scopes and user rights]
+```
+
+An app-only token is a separate token type obtained through the client credentials flow. It is used for background services and automation when no signed-in user participates in the request.
+
+The main delegated variants are:
+
+| Pattern | Token used to call Graph | Typical use |
+|---|---|---|
+| client app calling Graph directly | delegated Graph access token | CLI tools, desktop apps, web apps |
+| API calling Graph on behalf of the signed-in user | delegated downstream Graph token | middle-tier APIs using the [on-behalf-of flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-on-behalf-of-flow) |
+| background process | app-only Graph token | daemons, schedulers, ingestion |
+
+In the on-behalf-of pattern, the API still does not convert the user context into an app-only token. It exchanges one delegated token for another delegated token scoped to the downstream API. The user context remains part of the downstream token.
 
 ### Registration settings
 
@@ -252,6 +283,44 @@ Several Graph rules follow from the token model:
 | client secret | not required for device code flow |
 | consent | depends on the delegated scopes being requested |
 
+### Delegated tokens for documents and object access
+
+The delegated Graph token can be used directly for documents, sites, drives, and drive items when the delegated scopes include the required file or site permissions.
+
+| Resource area | Common delegated scopes | Example endpoint shape |
+|---|---|---|
+| signed-in user profile | `User.Read` | `/me` |
+| SharePoint sites | `Sites.Read.All` | `/sites/{site-id}` |
+| files and folders | `Files.Read` or `Files.Read.All` | `/drives/{drive-id}/items/{item-id}` |
+| file download | `Files.Read` or `Files.Read.All` | `/drives/{drive-id}/items/{item-id}/content` |
+
+For document access, the same delegated token is sent to Graph. Graph then checks both:
+
+- whether the token contains the required delegated scope
+- whether the signed-in user is actually allowed to access that site, library, folder, or file
+
+That means a token can contain `Files.Read` or `Sites.Read.All` and still receive an access-denied response if the user does not have access to the target content in SharePoint or OneDrive.
+
+### Delegated permission inspection
+
+Permission inspection in delegated access depends on the object type. Graph can expose some permission-related data, but it is not a single universal effective-permission endpoint for every workload.
+
+| Goal | Graph pattern | Result shape |
+|---|---|---|
+| inspect the signed-in user's directory groups | [`/me/memberOf`](https://learn.microsoft.com/graph/api/user-list-memberof?view=graph-rest-1.0) | directory roles and group membership references |
+| inspect sharing permissions on a file or folder | [`driveItem` permissions](https://learn.microsoft.com/graph/api/driveitem-list-permissions?view=graph-rest-1.0) | sharing links and item permission objects |
+| test whether the user can access a document | list, read, or download with the delegated token | success or access denied from Graph |
+
+For SharePoint and OneDrive files, the most reliable authorization check is often the Graph operation itself:
+
+- list the site or folder
+- read the item metadata
+- download the file content
+
+If the delegated token has the scope and the user has access, the operation succeeds. If either condition is missing, Graph returns an authorization failure.
+
+The `driveItem` permission APIs describe permissions or sharing entries on that item, but they do not always represent the full effective access picture by themselves. Effective access can also depend on inheritance, site membership, Microsoft 365 group membership, SharePoint groups, and broader site configuration.
+
 ### MSAL in delegated access
 
 [MSAL for Python](https://learn.microsoft.com/entra/msal/python/) is the lower-level Microsoft authentication library for OAuth 2.0 and OpenID Connect token acquisition against Entra ID. In delegated access, MSAL is commonly used when the application needs direct control over sign-in flow selection, token acquisition, or token cache handling.
@@ -271,6 +340,21 @@ For delegated user-context applications, both approaches are valid:
 
 In both cases, the token still represents the signed-in user and the application. MSAL does not change the Graph permission model. It changes how the token is acquired and managed in the client application.
 
+### Python client choice in one view
+
+The Python authentication and Graph libraries fit different layers in the call path.
+
+| Approach | Main libraries | Typical use |
+|---|---|---|
+| generated Graph client | `azure-identity` + `msgraph-sdk` | Python applications that want typed request builders and Graph SDK patterns |
+| direct token acquisition plus HTTP calls | `msal` + `requests` | applications that need direct control over token acquisition and then call Graph REST endpoints directly |
+
+The two approaches can be mixed in one application, but the concepts stay separate:
+
+- MSAL acquires tokens from Entra ID
+- `azure-identity` exposes credential objects used by SDK clients
+- `msgraph-sdk` calls Graph APIs
+
 ### Delegated access with MSAL device code flow
 
 This example uses [MSAL device code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-device-code) for a terminal application. The user signs in through the browser, Entra ID returns a delegated access token, and the Python script uses that token to call Graph as the signed-in user.
@@ -287,6 +371,8 @@ import requests
 
 TENANT_ID = os.environ["TENANT_ID"]
 CLIENT_ID = os.environ["CLIENT_ID"]
+SHAREPOINT_HOSTNAME = os.environ["SHAREPOINT_HOSTNAME"]      # contoso.sharepoint.com
+TEAM_SITE_PATH = os.environ["TEAM_SITE_PATH"]                # /teams/PlatformTeam
 
 AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
 SCOPES = ["User.Read", "Files.Read", "Sites.Read.All"]
@@ -322,7 +408,7 @@ def main() -> None:
     site_response = requests.get(
         (
             "https://graph.microsoft.com/v1.0/"
-            "sites/contoso.sharepoint.com:/teams/PlatformTeam"
+            f"sites/{SHAREPOINT_HOSTNAME}:{TEAM_SITE_PATH}"
         ),
         headers={"Authorization": f"Bearer {token}"},
         timeout=30,
@@ -335,6 +421,26 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+```
+
+### Bash
+
+```bash
+export TENANT_ID="<tenant-guid>"
+export CLIENT_ID="<app-client-id>"
+export SHAREPOINT_HOSTNAME="contoso.sharepoint.com"
+export TEAM_SITE_PATH="/teams/PlatformTeam"
+uv run python delegated_graph_msal.py
+```
+
+### PowerShell
+
+```powershell
+$env:TENANT_ID="<tenant-guid>"
+$env:CLIENT_ID="<app-client-id>"
+$env:SHAREPOINT_HOSTNAME="contoso.sharepoint.com"
+$env:TEAM_SITE_PATH="/teams/PlatformTeam"
+uv run python delegated_graph_msal.py
 ```
 
 The same delegated rules still apply:
@@ -438,6 +544,30 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+### Bash
+
+```bash
+export TENANT_ID="<tenant-guid>"
+export CLIENT_ID="<app-client-id>"
+export CLIENT_SECRET="<client-secret>"
+export TARGET_USER_UPN="user@contoso.com"
+export SHAREPOINT_HOSTNAME="contoso.sharepoint.com"
+export TEAM_SITE_PATH="/teams/PlatformTeam"
+uv run python app_only_graph.py
+```
+
+### PowerShell
+
+```powershell
+$env:TENANT_ID="<tenant-guid>"
+$env:CLIENT_ID="<app-client-id>"
+$env:CLIENT_SECRET="<client-secret>"
+$env:TARGET_USER_UPN="user@contoso.com"
+$env:SHAREPOINT_HOSTNAME="contoso.sharepoint.com"
+$env:TEAM_SITE_PATH="/teams/PlatformTeam"
+uv run python app_only_graph.py
+```
+
 ### App-only access notes
 
 The app-only model has a different endpoint and permission shape from delegated access.
@@ -448,6 +578,8 @@ The app-only model has a different endpoint and permission shape from delegated 
 | user lookup | use `/users/{id}` |
 | scope in code | `.default` |
 | content access | controlled by granted Graph application permissions |
+
+For a web application that calls Graph in the signed-in user context, the usual delegated pattern is the [authorization code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow). That flow keeps the same delegated model described earlier, but the browser redirect and callback replace the device-code prompt used by terminal applications.
 
 ## Delegated and app-only comparison
 
