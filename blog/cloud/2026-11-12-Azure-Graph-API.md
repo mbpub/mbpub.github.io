@@ -95,6 +95,44 @@ For delegated access, a terminal or CLI application commonly uses [device code f
 
 For app-only access, the application authenticates directly with Entra ID through the [client credentials flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-client-creds-grant-flow). The resulting token does not contain a user context.
 
+### Minimal Entra setup checklists
+
+The setup path differs slightly between delegated CLI tools, delegated web apps, and app-only background services.
+
+#### Delegated CLI application
+
+For a terminal application that uses device code flow:
+
+1. create an [app registration](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app)
+2. record the **Application (client) ID** and **Directory (tenant) ID**
+3. under **API permissions**, add delegated Microsoft Graph permissions such as `User.Read`, `Files.Read`, and `Sites.Read.All`
+4. under **Authentication**, enable the public-client flow setting used for desktop or mobile applications
+5. grant consent if the selected scopes require it in the tenant
+6. use the tenant ID and client ID in the Python script
+
+#### Delegated web application
+
+For a web application that uses authorization code flow:
+
+1. create an [app registration](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app)
+2. record the **Application (client) ID** and **Directory (tenant) ID**
+3. under **Authentication**, add a **Web** platform redirect URI such as `http://localhost:8000/callback` or the deployed HTTPS callback
+4. under **API permissions**, add delegated Microsoft Graph permissions required by the application
+5. create a client secret if the web app is acting as a confidential client
+6. grant consent if the selected scopes require it in the tenant
+7. use the tenant ID, client ID, redirect URI, and client secret if applicable in the application configuration
+
+#### App-only background service
+
+For a daemon or scheduled process that uses client credentials flow:
+
+1. create an [app registration](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app)
+2. record the **Application (client) ID** and **Directory (tenant) ID**
+3. create a client secret or configure a certificate credential
+4. under **API permissions**, add Graph application permissions such as `User.Read.All`, `Files.Read.All`, or `Sites.Read.All`
+5. grant [admin consent](https://learn.microsoft.com/entra/identity-platform/v2-admin-consent) for those application permissions
+6. use the tenant ID, client ID, and client secret or certificate settings in the application configuration
+
 ### Scope model
 
 The scope strings differ between the two models.
@@ -105,6 +143,21 @@ The scope strings differ between the two models.
 | app-only | `.default` for the application permissions granted to the app | `["https://graph.microsoft.com/.default"]` |
 
 For delegated access, the app asks for concrete scopes. For app-only access, `.default` means the set of Graph application permissions already granted to the app registration.
+
+### Permission selection guide
+
+Permission selection becomes simpler when it starts from the operation being implemented.
+
+| Operation | Delegated permission example | Application permission example |
+|---|---|---|
+| read the signed-in user profile | `User.Read` | not applicable for `/me` |
+| read another user object | `User.ReadBasic.All` or broader delegated directory permission depending on the call | `User.Read.All` |
+| resolve a SharePoint site | `Sites.Read.All` | `Sites.Read.All` |
+| list files in a drive | `Files.Read` or `Files.Read.All` | `Files.Read.All` |
+| download file content | `Files.Read` or `Files.Read.All` | `Files.Read.All` |
+| read mailbox data | mail delegated permissions for the selected endpoint | mail application permissions for the selected endpoint |
+
+The smallest useful permission set is determined by both the Graph endpoint and the access model. In delegated access, the user must still have rights over the target object even when the delegated scope is present.
 
 ## Python SDK setup
 
@@ -126,6 +179,47 @@ The main credential classes used in this page are:
 | `ClientSecretCredential` | `from azure.identity.aio import ClientSecretCredential` | app-only |
 
 The examples in this page use async Graph SDK calls. `GraphServiceClient` request methods are awaited, while the credential object supplies tokens to the client.
+
+### Project bootstrap with uv
+
+A minimal Python project can be created with `uv` and then extended with one of the examples in this page.
+
+```bash
+mkdir graph-python-sample
+cd graph-python-sample
+uv init
+uv add msgraph-sdk azure-identity
+```
+
+For the MSAL example, add the alternate dependencies instead:
+
+```bash
+uv add msal requests
+```
+
+A small starting layout is:
+
+```text
+graph-python-sample/
+├─ pyproject.toml
+├─ delegated_graph.py
+├─ delegated_graph_msal.py
+└─ app_only_graph.py
+```
+
+The scripts in this page read settings from environment variables so they can run without an additional configuration file.
+
+### Credential handling and secret storage
+
+Credential handling differs by access model.
+
+| Access model | Typical secret material |
+|---|---|
+| delegated device code | no client secret in the sample flow |
+| delegated web app | client secret or certificate for confidential-client setups |
+| app-only daemon | client secret or certificate |
+
+For local development, environment variables are enough for first tests. For shared or deployed environments, client secrets belong in a secret store such as a CI secret manager, [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/general/overview), or another managed secret system. The public-client delegated flow used in the CLI example avoids storing a client secret because the sign-in is interactive and the app is not acting as a confidential client.
 
 ## Delegated access with device code flow
 
@@ -283,6 +377,30 @@ Several Graph rules follow from the token model:
 | client secret | not required for device code flow |
 | consent | depends on the delegated scopes being requested |
 
+### Delegated web application flow
+
+The same delegated authorization model also applies to browser-based web applications. The main difference is the token acquisition flow.
+
+```mermaid
+sequenceDiagram
+    participant Browser as Browser
+    participant WebApp as Python web app
+    participant Entra as Entra ID
+    participant Graph as Microsoft Graph
+
+    Browser->>WebApp: Open protected route
+    WebApp-->>Browser: Redirect to Entra ID
+    Browser->>Entra: User signs in
+    Entra-->>Browser: Redirect back with authorization code
+    Browser->>WebApp: Send callback request
+    WebApp->>Entra: Exchange code for delegated token
+    Entra-->>WebApp: Delegated token
+    WebApp->>Graph: Call Graph as the signed-in user
+    Graph-->>WebApp: Data allowed by scopes and user rights
+```
+
+For a web application, the usual delegated pattern is the [authorization code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow). The app registration needs a web redirect URI, and confidential-client web apps usually also need a client secret or certificate. The resulting Graph token is still a delegated token that carries the signed-in user context.
+
 ### Delegated tokens for documents and object access
 
 The delegated Graph token can be used directly for documents, sites, drives, and drive items when the delegated scopes include the required file or site permissions.
@@ -391,6 +509,7 @@ def main() -> None:
         authority=AUTHORITY,
     )
 
+    # The returned message contains the verification URL and user code.
     flow = app.initiate_device_flow(scopes=SCOPES)
     if "user_code" not in flow:
         raise RuntimeError(f"Device flow initialization failed: {flow}")
@@ -604,6 +723,7 @@ async def main() -> None:
         kind = "folder" if item.folder else "file"
         print(f"- {kind}: {item.name} ({item.id})")
 
+    # The async credential keeps network resources open until closed.
     await credential.close()
 
 
@@ -645,8 +765,6 @@ The app-only model has a different endpoint and permission shape from delegated 
 | user lookup | use `/users/{id}` |
 | scope in code | `.default` |
 | content access | controlled by granted Graph application permissions |
-
-For a web application that calls Graph in the signed-in user context, the usual delegated pattern is the [authorization code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow). That flow keeps the same delegated model described earlier, but the browser redirect and callback replace the device-code prompt used by terminal applications.
 
 ## Delegated and app-only comparison
 
@@ -705,6 +823,23 @@ site = await (
     .get()
 )
 ```
+
+### Finding the SharePoint hostname and team-site path
+
+The hostname and team-site path usually come from an existing SharePoint or Teams URL.
+
+| Example URL | Hostname | Team-site path |
+|---|---|---|
+| `https://contoso.sharepoint.com/sites/ArchitectureTeam/Shared%20Documents/Forms/AllItems.aspx` | `contoso.sharepoint.com` | `/sites/ArchitectureTeam` |
+| `https://contoso.sharepoint.com/teams/PlatformTeam/Shared%20Documents/Forms/AllItems.aspx` | `contoso.sharepoint.com` | `/teams/PlatformTeam` |
+
+The rule is:
+
+- take the URL host as `SHAREPOINT_HOSTNAME`
+- keep the site portion that starts with `/sites/...` or `/teams/...`
+- remove the document library and file browser suffix such as `/Shared%20Documents/...`
+
+That extracted site path is the value used in Graph site resolution.
 
 After the site is resolved, the default document library can be accessed through [`site.drive`](https://learn.microsoft.com/graph/api/resources/site?view=graph-rest-1.0).
 
@@ -770,14 +905,35 @@ The required permissions depend on both the access model and the operation.
 
 In delegated access, the user must also have access to the site and files in SharePoint. In app-only access, the application permission grant controls the Graph authorization boundary.
 
+## Common failure patterns
+
+A first implementation usually fails on tenant configuration, permission shape, or endpoint selection rather than on the Python code itself.
+
+| Symptom | Common cause | Typical correction |
+|---|---|---|
+| `invalid_grant` or sign-in failure | wrong tenant, expired sign-in, wrong redirect URI, or unsupported flow configuration | verify tenant ID, redirect URI, and the selected OAuth flow |
+| consent or permission error | required delegated or application permission missing | add the permission on the app registration and grant consent where required |
+| access denied on a file or site in delegated access | the user lacks rights to the SharePoint content | verify the user's actual site, folder, or file access |
+| `/me` fails in app-only flow | `/me` requires a signed-in user | use `/users/{id}` or another app-only compatible endpoint |
+| app-only token works but returns too little data | wrong application permission set | verify the Graph application permissions granted to the app |
+| site lookup fails | wrong SharePoint hostname or site path | derive the hostname and `/sites/...` or `/teams/...` path from the actual SharePoint URL |
+| Graph call fails with scope-related error | delegated scopes and app-only `.default` usage mixed incorrectly | use explicit delegated scopes for delegated flow and `.default` for app-only flow |
+
+These failures are usually diagnosed by checking four things in order:
+
+1. token type: delegated or app-only
+2. endpoint compatibility with that token type
+3. app registration permissions and consent state
+4. target-object access rights, especially for SharePoint content
+
 ## Flow selection summary
 
 These patterns map directly to the common Graph access choices.
 
-| Scenario | Graph access model | Python credential class |
+| Scenario | Graph access model | Typical Python auth path |
 |---|---|---|
 | terminal tool acting as the signed-in employee | delegated | `DeviceCodeCredential` |
-| web app calling Graph for the signed-in user | delegated | authorization code flow credential path |
+| web app calling Graph for the signed-in user | delegated | authorization code flow with backend token exchange |
 | daemon reading tenant data on a schedule | app-only | `ClientSecretCredential` |
 | service reading files from a SharePoint team site without user interaction | app-only | `ClientSecretCredential` |
 
