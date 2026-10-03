@@ -2,12 +2,38 @@
 
 # Using GitHub Copilot CLI with Azure Foundry Models
 
-[Azure Foundry](https://learn.microsoft.com/azure/ai-foundry/) can expose both of the following endpoint forms:
+[Azure Foundry](https://learn.microsoft.com/azure/ai-foundry/) can expose several related endpoint forms. The differences are along three axes: host family, REST surface, and whether the request is addressed to a model or to a deployment.
 
+| Form | Meaning |
+| --- | --- |
+| `https://<your-resource>.services.ai.azure.com/openai/v1/` | Azure AI Foundry OpenAI-compatible v1 base URL. This is the `/v1` surface used by tools and SDKs that expect an OpenAI-style endpoint. See [Azure OpenAI in Microsoft Foundry Models v1 API](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle) and the [Azure OpenAI REST API reference](https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/chat?view=rest-microsoft-foundry-v1-preview&preserve-view=true). |
+| `https://<your-resource>.cognitiveservices.azure.com/openai/responses?api-version=2025-04-01-preview` | Azure AI Services or Foundry endpoint on the `cognitiveservices.azure.com` host. This is an Azure-native REST route for the Responses API, versioned with `api-version` in the query string. See the [Azure OpenAI REST API preview reference](https://learn.microsoft.com/en-us/azure/ai-services/openai/reference-preview-latest). |
+| `https://<your-resource>.services.ai.azure.com/models/chat/completions?api-version=2024-05-01-preview` | Azure AI Foundry model inference endpoint on the `services.ai.azure.com` host. This surface uses `/models/...` routes rather than deployment-scoped OpenAI routes. The selected model is sent in the JSON body as `"model": "<model-id>"`. See the [Azure AI Model Inference REST API](https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/modelinference/). |
+| `https://<your-resource>.openai.azure.com/openai/deployments/<deployment-id>` | Azure OpenAI resource path for a specific deployment. The deployment name is part of the URL path. See the [Azure OpenAI REST API reference](https://learn.microsoft.com/en-us/azure/ai-services/openai/reference) and the [preview reference](https://learn.microsoft.com/en-us/azure/ai-services/openai/reference-preview-latest). |
+| `https://<your-resource>.openai.azure.com/openai/deployments/<deployment-id>/chat/completions?api-version=2024-02-01` | Azure OpenAI REST chat completions endpoint for a deployment-scoped request. This is the classic Azure OpenAI route family. The deployment is selected from the URL path rather than a `model` field in the request body. See the [Azure OpenAI REST API reference](https://learn.microsoft.com/en-us/azure/ai-services/openai/reference) and the [preview reference](https://learn.microsoft.com/en-us/azure/ai-services/openai/reference-preview-latest). |
+
+`services.ai.azure.com` and `cognitiveservices.azure.com` are Azure AI Foundry or Azure AI Services endpoint families. `openai.azure.com` is the Azure OpenAI resource family. The `/models/...` routes are model-oriented inference endpoints. The `/openai/deployments/<deployment-id>/...` routes are deployment-oriented Azure OpenAI endpoints. The `/openai/v1/...` surface is OpenAI-compatible, while the `...?api-version=...` routes are Azure-native REST endpoints.
+
+The table only shows representative paths. Microsoft Learn also documents these additional path families on the same surfaces:
+
+| Family | Representative paths | Learn reference |
+| --- | --- | --- |
+| OpenAI-compatible v1 | `/openai/v1/responses`, `/openai/v1/chat/completions`, `/openai/v1/embeddings`, `/openai/v1/evals`, `/openai/v1/fine_tuning/alpha/graders/` | [API lifecycle guide](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle) and [Azure OpenAI REST API reference](https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/chat?view=rest-microsoft-foundry-v1-preview&preserve-view=true) |
+| Azure AI Model Inference | `.../models/chat/completions?api-version=...` plus the same inference surface for model info, text embeddings, and image embeddings | [Azure AI Model Inference REST API](https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/modelinference/) |
+| Deployment-scoped Azure OpenAI | `.../openai/deployments/<deployment-id>/chat/completions?api-version=...` plus the same deployment path family for embeddings and media operations documented in the Azure OpenAI references | [Azure OpenAI REST API reference](https://learn.microsoft.com/en-us/azure/ai-services/openai/reference) and [preview reference](https://learn.microsoft.com/en-us/azure/ai-services/openai/reference-preview-latest) |
+
+For request routing, the key distinction is where the selected model is carried. On `/models/...` endpoints, the model is identified in the request body, for example:
+
+```json
+{
+	"model": "<model-id>",
+	"messages": [
+		{ "role": "user", "content": "Hello" }
+	]
+}
 ```
-https://<your-hub-id>.services.ai.azure.com/
-https://<your-hub-id>.openai.azure.com/openai/v1
-```
+
+On `/openai/deployments/<deployment-id>/...` endpoints, the deployment is identified in the URL path. The request body then carries the conversation, generation parameters, and other operation fields instead of a deployment selector.
 
 In Azure Foundry, a `<deployment-id>` such as `gpt-5.4-deployment` refers to a deployment backed by an underlying `<model-id>` such as `gpt-5.4`.
 
@@ -91,7 +117,7 @@ export COPILOT_MODEL=<deployment-id>
 
 export COPILOT_OFFLINE=true
 
-copilot --disable-client-telemetry "$@"
+copilot --disable-client-telemetry --allow-all-urls "$@"
 }
 ```
 
@@ -104,7 +130,7 @@ export COPILOT_OFFLINE=true
 export MY_AZURE_COPILOT_API_KEY="..."
 export COPILOT_PROVIDERS_CONFIG="${2:-$HOME/.copilot/providers.json}"
 
-copilot --disable-client-telemetry --model my-provider/my-model "$@"
+copilot --disable-client-telemetry --allow-all-urls --model my-provider/my-model "$@"
 }
 ```
 
