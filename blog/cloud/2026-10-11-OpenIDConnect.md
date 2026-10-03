@@ -374,6 +374,8 @@ With tenant-specific values, `OIDC_CONFIG_URL` points to `https://login.microsof
 
 The same Entra ID sign-in flow can also be expressed through `Authlib`'s Starlette client integration. In this version, discovery, authorization-request construction, code exchange, and ID token parsing are delegated to the library instead of being written out step by step in the application code.
 
+This is still the OpenID Connect **authorization code flow** for a **confidential web application**: the browser is redirected to Entra ID, the callback receives an authorization code, and the FastAPI backend exchanges that code by using the client secret before creating its own application session.
+
 For a local setup, the Entra app registration is configured as a **Web** platform with redirect URI `http://localhost:8000/auth/callback`, and the shell environment provides:
 
 - `TENANT_ID`
@@ -401,6 +403,10 @@ uvicorn main:app --reload
 ```
 
 Then open `http://localhost:8000`.
+
+`SessionMiddleware` gives the FastAPI app a signed cookie-backed session exposed as `request.session`. The `SESSION_SECRET` value is the signing key for that session cookie. It allows the application to detect whether session data was modified on the client side before being sent back to the server.
+
+In the OIDC flow, the session connects the outbound `/login` request to the inbound callback request. During sign-in, the library stores request state in the session so the callback can be matched to the same browser session after the round trip through Entra ID. After a successful token exchange, the application stores the authenticated user in that session and uses it on later requests to determine whether the user is signed in.
 
 ```python
 import os
