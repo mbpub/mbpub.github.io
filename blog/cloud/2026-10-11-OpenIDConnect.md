@@ -25,7 +25,7 @@ Typical tokens involved:
 | browser SPA | authorization code flow with PKCE | no backend client secret in browser code |
 | backend API | token validation, not interactive login redirects | validates access tokens instead of starting login |
 
-This page focuses on a **server-side web app** that redirects the browser, handles the callback on the backend, and creates its own local session after login.
+This tutorial focuses on a **server-side web app** that redirects the browser, handles the callback on the backend, and creates its own local session after login.
 
 ### Token roles in one view
 
@@ -45,14 +45,14 @@ sequenceDiagram
     participant C as Web App
     participant I as Identity Provider
 
-    U->>C: Open protected page
+    U->>C: Open protected app route
     C-->>U: Redirect to authorization endpoint
     U->>I: Authenticate
     I-->>U: Redirect back with authorization code
     U->>C: Send callback request with code
     C->>I: Exchange code for tokens
     I-->>C: Return ID token, access token, optional refresh token
-    C-->>U: Create session and return app page
+    C-->>U: Create session and return app response
 ```
 
 ## Provider metadata and requests
@@ -622,6 +622,21 @@ A more complete Vue setup can use [`@azure/msal-browser`](https://www.npmjs.com/
 
 This example assumes a Vue 3 application and the `@azure/msal-browser` package in the frontend project.
 
+One possible frontend folder layout for the files shown below is:
+
+```text
+vue-spa/
+├─ package.json
+├─ vite.config.js
+├─ index.html
+└─ src/
+   ├─ main.js
+   ├─ App.vue
+   └─ msal.js
+```
+
+In that layout, `msal.js` contains the MSAL configuration and exported request objects, and `App.vue` contains the component that starts sign-in, acquires the API token, and calls the backend.
+
 The sequence below maps the browser-side and API-side steps to the main methods shown in the Vue and FastAPI examples:
 
 ```mermaid
@@ -655,7 +670,7 @@ The MSAL calls return the token strings directly:
 
 Those values are the raw token strings. In many Entra ID flows they are [JWT](https://www.rfc-editor.org/rfc/rfc7519) values with the familiar `header.payload.signature` shape.
 
-Vue MSAL configuration:
+Vue MSAL configuration in `src/msal.js`:
 
 ```js
 import { PublicClientApplication } from "@azure/msal-browser";
@@ -684,7 +699,7 @@ export const apiTokenRequest = {
 
 If the SPA and API are served from different origins, the FastAPI backend also needs a CORS policy that allows the SPA origin. That is configured in the API application, not in the Entra app registration.
 
-Vue component:
+Vue component in `src/App.vue`:
 
 ```html
 <script setup>
@@ -949,7 +964,7 @@ In this model, the ID token represents the signed-in user in the SPA, and the ac
 
 ### Typical authorization request
 
-The browser is redirected to the provider with parameters like these:
+This is the front-channel authorization request that the browser makes to the identity provider during sign-in, usually by following a redirect from the web app or SPA. The request sent to the provider contains parameters like these:
 
 - `client_id`
 - `response_type=code`
@@ -973,6 +988,23 @@ GET https://issuer.example.com/authorize?
   code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&
   code_challenge_method=S256
 ```
+
+In the authorization code flow, the provider does not usually send the ID token or access token directly to `redirect_uri` in this first browser redirect. Instead, after the user signs in, the provider redirects the browser back to the registered callback URL with an authorization response such as:
+
+```text
+GET https://app.example.com/callback?
+  code=SplxlOBeZQQYbYS6WxSbIA&
+  state=af0ifjsldkj
+```
+
+In that callback response:
+
+- `code` is the authorization code that the backend or SPA exchanges at the token endpoint
+- `state` is the original request-binding value that the client checks before continuing
+
+The ID token, access token, and optional refresh token arrive later from the token endpoint after the client sends that authorization code in a back-channel POST request.
+
+Other OIDC response types do exist. In older implicit or hybrid-style flows, the provider can send an `id_token`, an `access_token`, or both directly to the registered redirect URI as part of the front-channel browser response. That is not the pattern used in this tutorial. Here the examples use `response_type=code`, so the redirect carries the authorization code first, and the tokens arrive later from the token endpoint.
 
 ### PKCE: code verifier and code challenge
 
@@ -1004,6 +1036,31 @@ dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
 E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
 ```
 
+`state` and `nonce` are usually generated as fresh random values at the start of login and stored in the client session before the browser is redirected. A short Python-style sketch looks like this:
+
+```python
+import secrets
+
+state = secrets.token_urlsafe(24)
+nonce = secrets.token_urlsafe(24)
+
+session["state"] = state
+session["nonce"] = nonce
+
+params = {
+    "response_type": "code",
+    "client_id": CLIENT_ID,
+    "redirect_uri": REDIRECT_URI,
+    "scope": "openid profile email",
+    "state": state,
+    "nonce": nonce,
+    "code_challenge": challenge,
+    "code_challenge_method": "S256",
+}
+```
+
+After the provider redirects back, the app compares the returned `state` with the stored session value before exchanging the code, and later compares the ID token's `nonce` claim with the stored `nonce`. That keeps the callback and resulting ID token bound to the login request that originally started the flow.
+
 ### Token request example
 
 After the app receives the authorization code, the backend sends a POST request to the token endpoint.
@@ -1020,6 +1077,42 @@ code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
 ```
 
 Some providers and client types also require client authentication at the token endpoint, for example with a client secret. That depends on whether the application is treated as a confidential client or a public client.
+
+A successful token response typically looks like this:
+
+```json
+{
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "openid profile email",
+  "access_token": "eyJhbGciOiJSUzI1NiIs...",
+  "id_token": "eyJhbGciOiJSUzI1NiIs...",
+  "refresh_token": "def50200..."
+}
+```
+
+That same response is also where the client receives a refresh token when the provider issues one. It is not a separate first-step response in the authorization code flow.
+
+In that response:
+
+- `access_token` is used for downstream API calls
+- `id_token` contains identity claims for the signed-in user
+- `refresh_token` is optional and depends on provider behavior and requested scopes
+- `expires_in` gives the access-token lifetime in seconds
+
+If the provider does not issue a refresh token for this client or scope set, the response can look like this instead:
+
+```json
+{
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "openid profile email",
+  "access_token": "eyJhbGciOiJSUzI1NiIs...",
+  "id_token": "eyJhbGciOiJSUzI1NiIs..."
+}
+```
+
+Some providers also return additional fields such as `ext_expires_in`, `session_state`, or provider-specific metadata.
 
 ## Python implementation
 
@@ -1204,6 +1297,20 @@ The example keeps tokens in the server session instead of returning the raw acce
 
 A more realistic Python setup validates the ID token signature against the provider's JWKS document. A common approach is to use `PyJWT` together with `PyJWKClient`.
 
+JWKS stands for **JSON Web Key Set**. It is a JSON document that publishes one or more public signing keys for the identity provider. The format is defined in [RFC 7517](https://www.rfc-editor.org/rfc/rfc7517). OIDC clients use those public keys to verify that a JWT such as an ID token was actually signed by the provider and was not modified after signing.
+
+In practice, the validation flow works like this:
+
+1. the client reads `jwks_uri` from the OIDC discovery document
+2. the client downloads the JWKS document from that URL
+3. the ID token header contains a `kid` value that identifies which signing key was used
+4. the client selects the matching public key from the JWKS set
+5. the client verifies the JWT signature before trusting the claims
+
+The JWKS document contains public keys, not private keys. The provider keeps the private signing key secret and publishes only the public part needed for verification. That allows applications to validate tokens locally without calling the provider for every token check.
+
+Providers can rotate signing keys over time. Using `jwks_uri` instead of hardcoding one certificate or key lets the client pick up new public keys when rotation happens, while still accepting tokens signed by the currently published keys.
+
 ```python
 import jwt
 from jwt import PyJWKClient
@@ -1304,6 +1411,39 @@ Example payload:
 
 The client should not trust claims only because they look correct. The token signature and validation rules still matter.
 
+### Access token and refresh token structure
+
+Access tokens and refresh tokens serve different purposes from the ID token, and their formats are less uniform across providers.
+
+An **access token** is the token sent to a protected API. In many OIDC and OAuth deployments it is also a JWT, often with the same `header.payload.signature` shape. When it is a JWT, it commonly contains claims such as:
+
+- `iss`: token issuer
+- `sub`: subject identifier
+- `aud`: target API or resource identifier
+- `exp`: expiration time
+- `iat`: issued-at time
+- `scp`: delegated scopes
+- `roles`: application roles when used
+- `azp` or `appid`: client application identifier, depending on provider
+- tenant or directory identifiers such as `tid` in Entra ID
+
+Some providers do not expose access tokens as JWTs to the client at all, or they issue opaque bearer tokens whose contents are not meant to be inspected by the application. In that case, the client or API treats the token as an opaque string and relies on validation, introspection, or provider-specific middleware instead of decoding fields directly.
+
+A **refresh token** is usually an opaque long-lived credential rather than a JWT. It is sent only to the token endpoint to obtain new tokens. Clients normally do not inspect fields inside it. The important application-side behavior is:
+
+- store it only on the backend or in another protected store
+- send it only to the token endpoint
+- replace it if the provider rotates it
+- clear it when logout or refresh failure ends the session
+
+So the practical distinction is:
+
+- **ID token**: identity information for the signed-in user
+- **access token**: authorization to call an API
+- **refresh token**: credential used to obtain new tokens later
+
+Whether an access token is a JWT depends on the provider and resource. Whether a refresh token is a JWT depends on the provider too, but application code usually treats refresh tokens as opaque values.
+
 ### Logout flow
 
 OIDC logout support varies by provider, but a common pattern is:
@@ -1312,7 +1452,7 @@ OIDC logout support varies by provider, but a common pattern is:
 2. redirect the browser to the provider logout endpoint
 3. optionally send `id_token_hint`
 4. optionally send `post_logout_redirect_uri`
-5. return the user to a signed-out page
+5. return the user to a signed-out route
 
 A simplified sequence:
 
@@ -1327,7 +1467,7 @@ sequenceDiagram
     C-->>U: Redirect to end_session_endpoint
     U->>I: Request provider logout
     I-->>U: Redirect back to post_logout_redirect_uri
-    U->>C: Open signed-out page
+    U->>C: Open signed-out route
 ```
 
 Example logout request:
@@ -1337,6 +1477,8 @@ GET https://issuer.example.com/logout?
   id_token_hint=eyJ...&
   post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Fsigned-out
 ```
+
+The `id_token_hint` value usually comes from the ID token issued earlier during login. If the application keeps that ID token in the backend session, it can include the same value on logout as a hint to the provider about which signed-in session is being ended. Some providers accept logout without it, but when supported it helps bind the logout request to the earlier sign-in session.
 
 Some providers use `end_session_endpoint`, others use provider-specific logout URLs. The discovery document is the first place to check.
 
@@ -1377,6 +1519,14 @@ This keeps the same server-side pattern as the earlier examples: clear the local
 ### Refresh token flow
 
 When the access token expires, the application can sometimes use a refresh token to obtain a new access token without sending the user through the full login flow again.
+
+That refresh token is usually obtained earlier as part of the token endpoint response from the original authorization code exchange. In other words, after the user signs in and the client exchanges the authorization code, the provider can return:
+
+- an `id_token`
+- an `access_token`
+- optionally a `refresh_token`
+
+The refresh token is therefore not fetched through a completely separate initial flow in these examples. It is typically an additional field in the same token response shown earlier in **Token request example**. Whether it is returned depends on the provider, client type, and requested scopes. Many providers require the `offline_access` scope before issuing a refresh token.
 
 A simplified sequence:
 
@@ -1426,6 +1576,20 @@ def refresh_access_token(token_endpoint: str, refresh_token: str) -> dict:
     response.raise_for_status()
     return response.json()
 ```
+
+Example refresh response:
+
+```json
+{
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "scope": "openid profile email",
+  "access_token": "eyJhbGciOiJSUzI1NiIs...",
+  "refresh_token": "def50200..."
+}
+```
+
+After a refresh request, the provider commonly returns a new `access_token`, a new lifetime in `expires_in`, and sometimes a replacement `refresh_token`. Some providers also return a new `id_token`, while others do not.
 
 Important notes:
 
@@ -1501,6 +1665,39 @@ The refresh logic stays small:
 - store a rotated refresh token when the provider returns one
 
 For browser-only applications, refresh-token handling depends on the provider and security model. A backend-managed session is usually the simpler and safer pattern.
+
+### Token handling in browser-based SPAs
+
+In a browser-only SPA, token handling follows different constraints because JavaScript code runs in the same environment that stores and uses the tokens.
+
+The token roles stay separate:
+
+- keep the **ID token** for browser-side sign-in state and user identity display
+- send the **access token** only to the API or resource whose audience matches that token
+- use the **refresh token**, when the provider issues one to the SPA at all, only for token renewal through the library or token endpoint flow
+
+Browser storage choices change how long tokens persist and which scripts can read them:
+
+| Storage location | Typical behavior |
+| --- | --- |
+| in-memory only | cleared on full page reload, not shared across tabs |
+| `sessionStorage` | survives reload in the same tab, cleared when that tab or browser session ends |
+| `localStorage` | persists across reloads and browser restarts for the same origin, shared across tabs for that origin |
+
+Re-encoding a token does not protect it. JWT values are already encoded for transport, and Base64URL encoding is not encryption. If browser JavaScript can read a stored token, any other script running in that origin can attempt to read it too.
+
+That makes script execution in the SPA origin a direct token-exposure boundary. Browser-side token handling therefore depends on keeping the origin free of injected scripts, unsafe third-party script execution, and accidental token exposure through logs, error messages, copied URLs, or browser storage inspection.
+
+In many browser-based flows, libraries such as MSAL manage token caching internally and renew access tokens through silent token acquisition. Depending on provider behavior, that renewal can use a refresh token, an iframe-assisted silent sign-in step, or another provider-supported session mechanism.
+
+The practical handling pattern in a SPA is:
+
+- let the library manage token lifetimes and cache entries
+- treat stored tokens as bearer credentials that any script in the origin could use
+- avoid placing tokens in URLs or persistent application logs
+- keep token scopes and audiences narrow so each token is usable only for its intended API
+
+When the application keeps tokens only on the backend and gives the browser a session cookie instead, browser JavaScript does not directly hold the refresh token. That is the main storage boundary difference between a SPA token model and a backend-managed web-app session.
 
 ## Validation checklist
 
