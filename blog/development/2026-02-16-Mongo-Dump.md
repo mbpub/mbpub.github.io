@@ -209,7 +209,7 @@ The export path is efficient for two reasons:
 - MongoDB is queried as `RawBsonDocument`, so the driver does not need to deserialize into application DTOs.
 - The API writes the raw BSON bytes to the HTTP response stream, so there is no JSON conversion step.
 
-The response body is therefore just a sequence of BSON documents:
+The response body is therefore a sequence of BSON documents:
 
 $$
 stream = doc_1 || doc_2 || ... || doc_n
@@ -429,7 +429,7 @@ That is one reusable input buffer plus one cloned document buffer. Batch memory 
 
 ### The driver clone hack is important
 
-A direct `RawBsonDocument` created from the shared read buffer cannot simply be added to a batch and then followed by the next read. The next read overwrites the same byte array.
+A direct `RawBsonDocument` created from the shared read buffer cannot be added to a batch and then followed by the next read. The next read overwrites the same byte array.
 
 The implementation therefore performs an explicit byte copy before adding the document to the batch.
 

@@ -46,7 +46,7 @@ This does three things:
 
 1. it tells the browser where [`vue`](https://vuejs.org/), [`vue-router`](https://router.vuejs.org/), and [`vuex`](https://vuex.vuejs.org/) are located
 2. it keeps import statements inside application files short and stable
-3. it removes the need for bundling just to resolve package names
+3. it removes the need for bundling to resolve package names
 
 With that mapping in place, application modules can use normal imports:
 

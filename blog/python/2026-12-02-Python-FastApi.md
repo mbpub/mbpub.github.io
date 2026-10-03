@@ -48,8 +48,6 @@ Run the app locally with:
 uv run uvicorn app.main:app --reload
 ```
 
-Note the server is **[Uvicorn](https://www.uvicorn.org/)**, not "unicorn".
-
 ## Core structure
 
 ### Core ideas

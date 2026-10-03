@@ -218,7 +218,7 @@ That reduces drift between Dev, Test, and Prod.
 
 ## Using templates from code
 
-Templates are just YAML files stored in the repository. They are the normal way to avoid repeating the same steps or jobs across pipelines.
+Templates are YAML files stored in the repository. They are the normal way to avoid repeating the same steps or jobs across pipelines.
 
 A common layout is:
 

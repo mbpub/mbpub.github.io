@@ -464,7 +464,7 @@ Delete a stack:
 aws cloudformation delete-stack --stack-name acme-prod
 ```
 
-For nested stacks, remember deletion order and retention policies can matter.
+For nested stacks, deletion order and retention policies can matter.
 
 ## Operations and review
 
